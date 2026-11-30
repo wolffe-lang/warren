@@ -339,6 +339,10 @@ pub const BOLD: int = 1
 
 fn is_border(owner: List[int], cols: int, area: int, c: int, r: int) -> bool {
     if c < 1 || r < 1 || c > cols || r > area { return false }
+const FRAME_TL: int = 9484
+const FRAME_TR: int = 9488
+const FRAME_BL: int = 9492
+const FRAME_BR: int = 9496
     owner[(r - 1) * cols + c - 1] < 0
 }
 
@@ -395,4 +399,50 @@ fn text_width(text: str) -> int {
         n += vt.scalar_width(base)
     }
     n
+}
+
+/// Paint a shown float over the session's owner map and border cells: its
+/// inside to pane slot `slot`, each frame cell to the owner code -2 - `k`
+/// (`k` its place among the tab's floats, bottom first) with its glyph in
+/// `border`: the corners and edges, and ` pID ` in the top edge from its
+/// third column, cut at the corner. The frame is in the focus colour when
+/// the float is focused. Called after the tiled owner map and borders are
+/// made, so their junctions are the tiled layout's alone; cells off the
+/// tab area are skipped.
+fn paint_float(mut ses: Session, slot: int, id: int, col: int, row: int, cols: int, rows: int, focused: bool,
+    k: int) {
+    let width = ses.cols
+    let area = ses.rows - BAR_LINES
+    let fg = if focused then FOCUS_COLOUR else 0 - 1
+    let label = " p{id} ".bytes()
+    var r = row
+    while r < row + rows {
+        var c = col
+        while c < col + cols {
+            let i = (r - 1) * width + c - 1
+            if c >= 1 && c <= width && r >= 1 && r <= area && i < ses.owner.len && i < ses.border.len {
+                let top = r == row
+                let bottom = r == row + rows - 1
+                let left = c == col
+                let right = c == col + cols - 1
+                if top || bottom || left || right {
+                    var glyph = H_LINE
+                    if top && left { glyph = FRAME_TL } else if top && right { glyph = FRAME_TR }
+                    else if bottom && left { glyph = FRAME_BL } else if bottom && right { glyph = FRAME_BR }
+                    else if left || right { glyph = V_LINE }
+                    else if top {
+                        let at = c - col - 2
+                        if at >= 0 && at < label.len { glyph = label[at] as int }
+                    }
+                    ses.owner[i] = 0 - 2 - k
+                    ses.border[i] = chrome_cell(glyph, 0, fg)
+                } else {
+                    ses.owner[i] = slot
+                    ses.border[i] = blank_cell()
+                }
+            }
+            c += 1
+        }
+        r += 1
+    }
 }
