@@ -501,13 +501,16 @@ fn float_op(mut g: Rng, mut f: FloatRig) -> str {
 // the two floats, in random chunks; a float operation about one chunk in
 // eight. One client composes after every chunk and operation, another
 // after every third; after each image its shadow must equal the full
-// rescan. A difference is printed as `FAIL compose-floats-property`.
+// rescan, and the first client's image after an operation reads every
+// frame cell once (the layout's generation moved). A difference is
+// printed as `FAIL compose-floats-property`.
 fn floats_agree(rounds: int, count: int) -> bool {
     var g = Rng { state: 20261130 }
     let sizes = [7, 4, 13, 5, 20, 6]
     var streams = 0
     var images = 0
     var ops = 0
+    var op_reads = 0
     var k = 0
     while k < sizes.len && k < count * 2 {
         let cols = sizes[k]
@@ -536,9 +539,11 @@ fn floats_agree(rounds: int, count: int) -> bool {
             var left = 0
             for d in data { left += d.len }
             while left > 0 {
+                var moved = false
                 if next(mut g, 8) == 0 {
                     last = float_op(mut g, mut f)
                     ops += 1
+                    moved = true
                 } else {
                     var p = next(mut g, 5)
                     while at[p] >= data[p].len { p = (p + 1) % 5 }
@@ -552,6 +557,11 @@ fn floats_agree(rounds: int, count: int) -> bool {
                 }
                 one_seq = compose_floats(mut one, one_seq, f, one_seen)
                 one_seen = f.gen
+                if moved && one.reads != f.r.ses.cols * f.r.ses.rows {
+                    print("FAIL compose-floats-property size {cols}x{rows} round {round} after {last}: the image read {one.reads} cells, not every one of {f.r.ses.cols * f.r.ses.rows}")
+                    return false
+                }
+                if moved { op_reads += one.reads }
                 let a = differs(f.r.panes, f.r.ses, one)
                 if a >= 0 {
                     print("FAIL compose-floats-property size {cols}x{rows} round {round} client 1 after {last} chunk {chunk} cell {a}")
@@ -575,7 +585,7 @@ fn floats_agree(rounds: int, count: int) -> bool {
         }
         k += 2
     }
-    print("MEASURE compose-floats-property streams={streams} images={images} float-ops={ops}")
+    print("MEASURE compose-floats-property streams={streams} images={images} float-ops={ops} cells-read-after-ops={op_reads}")
     true
 }
 
