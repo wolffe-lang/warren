@@ -691,8 +691,9 @@ fn layout_changed(mut s: Server, si: int) {
 /// Every pane of the session whose rect (in any tab) is not empty gets
 /// that rect's size: the emulator first, then the terminal (its program
 /// hears the window change and redraws into the resized emulator). A
-/// hidden pane keeps its size. `shown` marks the active tab's visible
-/// panes.
+/// float's rect is its inside (its shown rect less the frame). A hidden
+/// pane, a float hidden with its tab's floats among them, keeps its size.
+/// `shown` marks the active tab's visible panes.
 fn sync_sizes(mut s: Server, si: int) {
     let cols = s.sessions[si].cols
     let area = s.sessions[si].rows - BAR_LINES
@@ -708,23 +709,27 @@ fn sync_sizes(mut s: Server, si: int) {
     var t = 0
     while t < s.sessions[si].layout.tabs.len {
         let tab = s.sessions[si].layout.tabs[t].id
-        let rs = layout.rects(s.sessions[si].layout, tab, cols, area)
-        for r in rs {
-            if r.cols > 0 && r.rows > 0 {
-                let p = slot_of(s, r.pane)
-                if p >= 0 {
-                    s.panes[p].at_col = r.col
-                    s.panes[p].at_row = r.row
-                    if tab == active { s.panes[p].shown = true }
-                    if s.panes[p].screen.cols != r.cols || s.panes[p].screen.rows != r.rows {
-                        let _r = vt.resize(mut s.panes[p].screen, r.cols, r.rows)
-                        if s.panes[p].master >= 0 { term_size(master_file(s.panes[p]), r.cols, r.rows) }
-                        s.panes[p].damage = s.panes[p].damage + 1
-                    }
-                }
-            }
+        for r in layout.rects(s.sessions[si].layout, tab, cols, area) { size_pane(mut s, r, tab == active) }
+        for f in layout.float_rects(s.sessions[si].layout, tab, cols, area) {
+            size_pane(mut s, layout.float_inside(f), tab == active)
         }
         t += 1
+    }
+}
+
+/// A pane at rect `r` when it is not empty: its place, shown when `shown`,
+/// and its size (the emulator, then the terminal).
+fn size_pane(mut s: Server, r: layout.Rect, shown: bool) {
+    if r.cols < 1 || r.rows < 1 { return }
+    let p = slot_of(s, r.pane)
+    if p < 0 { return }
+    s.panes[p].at_col = r.col
+    s.panes[p].at_row = r.row
+    if shown { s.panes[p].shown = true }
+    if s.panes[p].screen.cols != r.cols || s.panes[p].screen.rows != r.rows {
+        let _r = vt.resize(mut s.panes[p].screen, r.cols, r.rows)
+        if s.panes[p].master >= 0 { term_size(master_file(s.panes[p]), r.cols, r.rows) }
+        s.panes[p].damage = s.panes[p].damage + 1
     }
 }
 
