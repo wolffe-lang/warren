@@ -3926,10 +3926,14 @@ fn row_float_pane_limit(mut r: Rig) -> str {
         if !until_rect(mut p, "{n}", 1, 23, 80, 1, 5000) { return "tab {n} not listed: '" + cells(p.image, 23, 1, 80) + "'" }
     }
     let _c = prefix(p, 99)
-    if !until_rect(mut p, "32 panes", 1, 24, 80, 1, 3000) { return "the 33rd pane, a tab, was not refused by name: '" + cells(p.image, 24, 1, 80) + "'" }
-    drain(mut p, 300)
+    if !until_rect(mut p, "new tab refused: 32 panes", 1, 24, 80, 1, 3000) { return "the 33rd pane, a tab, was not refused by name: '" + cells(p.image, 24, 1, 80) + "'" }
+    // The tab's refusal leaves the hint line before the float is asked for.
+    let until = now_ms() + 5000
+    while rect_has(p.image, "refused", 1, 24, 80, 1) && now_ms() < until { let _k = client.step(mut p, 100) }
+    if rect_has(p.image, "refused", 1, 24, 80, 1) { return "the tab's refusal stayed on the hint line" }
     let _g = prefix(p, 102)
-    if !until_rect(mut p, "32 panes", 1, 24, 80, 1, 3000) { return "the 33rd pane, a float, was not refused by name: '" + cells(p.image, 24, 1, 80) + "'" }
+    if !until_rect(mut p, "float refused: 32 panes", 1, 24, 80, 1, 3000) { return "the 33rd pane, a float, was not refused by name: '" + cells(p.image, 24, 1, 80) + "'" }
+    drain(mut p, 500)
     if border_cells(p.image) != 0 { return "a float was made past the limit" }
     finish(mut r, mut p)
 }
