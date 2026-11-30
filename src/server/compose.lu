@@ -149,7 +149,7 @@ fn limit_row(mut scan: List[bool], ses: Session, p: int, pane: Pane, seen: int, 
     var c = pane.at_col
     while c < pane.at_col + pcols && c <= cols && start + c - 1 < ses.owner.len {
         let pc = c - pane.at_col
-        if ses.owner[start + c - 1] == p && (pc < first || pc > last) { scan[c] = false }
+        if pc < first || pc > last { scan[c] = false }
         c += 1
     }
 }
