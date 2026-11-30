@@ -126,6 +126,12 @@ pub const A_LAYOUT_SAVE: int = 38
 /// Open a layout file's tabs in the target session (`layout load NAME`),
 /// NAME read as `layout save` reads it.
 pub const A_LAYOUT_LOAD: int = 39
+/// Show or hide the active tab's floats; with none, make one (a shell at
+/// the default rect). Not a command line verb.
+pub const A_FLOATS: int = 40
+/// Make the focused float a tiled pane, or the focused tiled pane a float.
+/// Not a command line verb.
+pub const A_EMBED: int = 41
 
 const SHIFT: int = 1
 const ALT: int = 2
