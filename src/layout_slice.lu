@@ -1,10 +1,13 @@
 //! member: false
 //! The layout rows in slices, for the checked machine and the reference
 //! interpreter, whose step budgets hold a few dozen sequences a run. With
-//! no arguments: every golden. With `SIZE FIRST COUNT`: sequences FIRST ..
+//! no arguments: every golden, tiled and float, and the tiled goldens
+//! unchanged by a float. With `SIZE FIRST COUNT`: sequences FIRST ..
 //! FIRST+COUNT-1 at size SIZE (0 for 20x6, then 80x24, 81x25, 320x90 and
 //! 512x512), seeded as the native take's, with the constructed grids when
-//! FIRST is 0. A rig sums the slices; tests/layout/rig/slices.py is one.
+//! FIRST is 0; with `SIZE FIRST COUNT floats`, the float sequences instead,
+//! seeded as the native take's, painted at sampled cells. A rig sums the
+//! slices; tests/layout/rig/slices.py is one.
 
 use std.env
 use layout_rows
@@ -17,15 +20,21 @@ fn number(raw: List[List[byte]], i: int) -> int {
 fn main() -> int {
     let raw = env.args_bytes()
     if raw.len < 4 {
-        if layout_rows.goldens() > 0 { return 1 }
+        let bad = layout_rows.goldens() + layout_rows.float_goldens() + layout_rows.dump_compat()
+        if bad > 0 { return 1 }
         return 0
     }
     let index = number(raw, 1)
     let first = number(raw, 2)
     let count = number(raw, 3)
-    if index < 0 || index > 4 || first < 0 || count < 1 {
+    let floats = raw.len > 4 && (str_from_utf8(raw[4]) else "") == "floats"
+    if index < 0 || index > 4 || first < 0 || count < 1 || raw.len > 5 || raw.len == 5 && !floats {
         print("FAIL layout-slice-arguments size={index} first={first} count={count}")
         return 2
+    }
+    if floats {
+        if layout_rows.float_properties_at(index, first, count, false, false) > 0 { return 1 }
+        return 0
     }
     if layout_rows.properties_at(index, first, count, false) > 0 { return 1 }
     0
