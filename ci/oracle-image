@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Make the oracle image available to the engine under its recipe-keyed tag.
+
+The image is restored from CACHE/oracle-image.tar when that loads; else it is
+built from ci/oracle.Containerfile (whose package fetches are bounded and
+retry with backoff) and, with --cache, saved there for the cache. Its whole
+package list and each oracle binary are still held to ci/packages.txt and
+ci/oracle-binaries.lock by tools/in-container in every run, so a restored
+image is verified, not trusted. A build that fails because the package
+mirror did not answer exits 75 and says so; it is a fetch failure, not a gate
+verdict. Adapted from howl's ci/oracle-image (trunk 19060c2).
+
+    ci/oracle-image --print-tag
+    ci/oracle-image --tag TAG [--cache DIR]
+
+WARREN_ENGINE (docker by default, or podman), WARREN_CPUS and WARREN_MEMORY
+are tools/in-container's.
+"""
+import argparse
+import hashlib
+import os
+import pathlib
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+RECIPE = ('ci/oracle.Containerfile', 'ci/apt-retry')
+MARK = 'FETCH-FAILURE package mirror'
+
+
+def tag():
+    h = hashlib.sha256()
+    for name in RECIPE:
+        h.update((ROOT / name).read_bytes())
+    return 'wr00-oracle:' + h.hexdigest()[:20]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--print-tag', action='store_true')
+    parser.add_argument('--tag')
+    parser.add_argument('--cache', type=pathlib.Path)
+    args = parser.parse_args()
+    if args.print_tag:
+        print(tag())
+        return 0
+    if not args.tag:
+        parser.error('--tag is required')
+    engine = os.environ.get('WARREN_ENGINE') or 'docker'
+    memory = os.environ.get('WARREN_MEMORY') or '6g'
+    cpus = os.environ.get('WARREN_CPUS') or '0'
+    saved = None
+    if args.cache:
+        args.cache.mkdir(parents=True, exist_ok=True)
+        saved = args.cache / 'oracle-image.tar'
+        if saved.is_file():
+            loaded = subprocess.run([engine, 'load', '-i', str(saved)])
+            if loaded.returncode == 0 and subprocess.run([engine, 'image', 'inspect', args.tag],
+                                                         stdout=subprocess.DEVNULL).returncode == 0:
+                print('oracle-image: restored %s from the cache' % args.tag, flush=True)
+                return 0
+            print('oracle-image: the cached image did not load; building it instead', flush=True)
+            saved.unlink()
+    build = subprocess.Popen([engine, 'build', '--memory', memory, '--memory-swap', memory,
+                              '--build-arg', 'BUILD_CPUS=' + cpus, '-f', 'ci/oracle.Containerfile', '-t', args.tag,
+                              str(ROOT)],
+                             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
+    fetch_failed = False
+    for line in build.stdout:
+        sys.stdout.write(line)
+        if MARK in line:
+            fetch_failed = True
+    status = build.wait()
+    sys.stdout.flush()
+    if status != 0:
+        if fetch_failed:
+            print('::error title=Package mirror fetch failure::The package mirror did not answer '
+                  'after bounded retries; no gate leaf ran.')
+            print('FETCH-FAILURE oracle image: the package mirror did not answer after bounded retries. '
+                  'This is a fetch failure, not a gate verdict: no gate leaf ran.', flush=True)
+            return 75
+        print('FAIL oracle-image: %s build exited %d (not a package fetch failure)' % (engine, status), flush=True)
+        return 1
+    if saved is None:
+        print('oracle-image: built %s' % args.tag, flush=True)
+        return 0
+    partial = saved.with_suffix('.partial')
+    if subprocess.run([engine, 'save', '-o', str(partial), args.tag]).returncode != 0:
+        print('oracle-image: built %s; saving it for the cache failed, so the next run builds again' % args.tag)
+        partial.unlink(missing_ok=True)
+        return 0
+    os.replace(partial, saved)
+    print('oracle-image: built %s and saved it for the cache' % args.tag, flush=True)
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except OSError as error:
+        print('FAIL oracle-image: ' + str(error), flush=True)
+        raise SystemExit(1)
