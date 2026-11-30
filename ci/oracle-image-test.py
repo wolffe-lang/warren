@@ -131,8 +131,8 @@ def recipe():
 def fetches(text):
     """Each network fetch in the recipe: (attempts, kill, limit), the limit None when unbounded."""
     found = []
-    for m in re.finditer(r'apt-retry (\d+) (timeout --kill-after=(\d+) (\d+) )?\$apt (update|install --download-only)',
-                         text):
+    for m in re.finditer(r'apt-retry (\d+) (timeout --kill-after=(\d+) (\d+) )?\$apt (?:-o \S+ )*'
+                         r'(update|install --download-only)', text):
         found.append((int(m.group(1)), int(m.group(3) or 0), int(m.group(4)) if m.group(4) else None))
     return found
 
@@ -175,7 +175,7 @@ class FetchBudget(unittest.TestCase):
             self.assertIsNotNone(limit, 'every fetch attempt is bounded by timeout')
             self.assertGreater(kill, 0)
             self.assertGreaterEqual(attempts, 2)
-        uses = re.findall(r'\$apt ([a-z-]+(?: --[a-z-]+)?)', text)
+        uses = re.findall(r'\$apt (?:-o \S+ )*([a-z-]+(?: --[a-z-]+)?)', text)
         offline = [u for u in uses if u == 'install --no-download']
         self.assertEqual(len(offline), 2, 'each package set is installed from its fetched archives only')
         self.assertEqual(len(uses), len(found) + len(offline), 'no other apt-get call reaches the network')
