@@ -5,7 +5,10 @@
 //! chunks, two clients composing at different times each hold exactly the
 //! frame a full rescan computes. Native and the checked machine. The
 //! program's argument is the streams per size (one by default); the gate
-//! runs twelve.
+//! runs twelve. compose-floats-property: the same, with two floats over
+//! the split painted by the server's own painter, moved, resized, raised,
+//! hidden and shown between chunks (a layout change, which reads every
+//! cell, as the server's layout generation makes it).
 use std.env
 use server
 use vt
@@ -364,6 +367,223 @@ fn test_damage_equals_a_full_rescan() {
     assert(damage_agrees(1, 2), "damage-equals-rescan")
 }
 
+// ---- compose-floats-property: floats over the split ----
+
+// A float's outer rect in the session's tab area (frame included).
+struct Box { col: int, row: int, cols: int, rows: int }
+
+struct FloatRig {
+    r: Rig,
+    boxes: List[Box],
+    order: List[int],
+    shown: bool,
+    focus: int,
+    gen: int,
+}
+
+// A float's rect at random in an area of cols x rows, at least 4x3.
+fn random_box(mut g: Rng, cols: int, rows: int) -> Box {
+    let w = 4 + next(mut g, cols - 3)
+    let h = 3 + next(mut g, rows - 2)
+    Box { col: 1 + next(mut g, cols - w + 1), row: 1 + next(mut g, rows - h + 1), cols: w, rows: h }
+}
+
+// The session's owner map and border cells as the server makes them: the
+// split (its border column -1), then each shown float bottom first, over
+// it. Each float's pane is placed at its inside and sized to it (the
+// emulator resized, its damage moved, as sync_sizes does); a hidden
+// float's pane keeps its size and is not shown. The layout's generation
+// moves.
+fn lay_out(mut f: FloatRig) {
+    let width = f.r.ses.cols
+    let area = f.r.ses.rows - 2
+    let left = f.r.panes[0].screen.cols
+    var i = 0
+    while i < width * area {
+        let c = i % width
+        f.r.ses.owner[i] = if c < left then 0 else if c == left then 0 - 1 else 1
+        f.r.ses.border[i] = server.blank_cell()
+        i += 1
+    }
+    var k = 0
+    while k < f.order.len {
+        let slot = f.order[k]
+        let b = copy f.boxes[slot - 3]
+        f.r.panes[slot].shown = f.shown
+        f.r.panes[slot].at_col = b.col + 1
+        f.r.panes[slot].at_row = b.row + 1
+        if f.r.panes[slot].screen.cols != b.cols - 2 || f.r.panes[slot].screen.rows != b.rows - 2 {
+            let _r = vt.resize(mut f.r.panes[slot].screen, b.cols - 2, b.rows - 2)
+            f.r.panes[slot].damage += 1
+        }
+        if f.shown {
+            server.paint_float(mut f.r.ses, slot, f.r.panes[slot].id, b.col, b.row, b.cols, b.rows, slot == f.focus, k)
+        }
+        k += 1
+    }
+    f.gen += 1
+}
+
+// The split rig with two floats (pane slots 3 and 4, ids 4 and 5) at
+// random rects, shown, the top one focused.
+fn float_rig(mut g: Rng, cols: int, rows: int) -> FloatRig {
+    var r = split_rig(cols, rows)
+    let width = r.ses.cols
+    var i = 0
+    while i < width * rows {
+        (mut r.ses.border).push(server.blank_cell())
+        i += 1
+    }
+    var boxes = List[Box]()
+    var n = 0
+    while n < 2 {
+        let b = random_box(mut g, width, rows)
+        var p = pane(b.cols - 2, b.rows - 2)
+        p.id = 4 + n
+        (mut r.panes).push(p)
+        (mut boxes).push(b)
+        n += 1
+    }
+    let order: List[int] = [3, 4]
+    var f = FloatRig { r: r, boxes: boxes, order: order, shown: true, focus: 4, gen: 0 }
+    lay_out(mut f)
+    f
+}
+
+// Compose a client's next image as the server does: every cell when the
+// layout moved since its last image (`seen`), else the split's two rects
+// and each shown float's inside.
+fn compose_floats(mut sh: server.Shadow, seq: int, f: FloatRig, seen: int) -> int {
+    let cols = f.r.panes[0].screen.cols
+    let rows = f.r.ses.rows - 2
+    var scans: List[int] = [1, 1, cols, rows, cols + 2, 1, cols, rows]
+    if f.shown {
+        for slot in f.order {
+            (mut scans).push(f.r.panes[slot].at_col)
+            (mut scans).push(f.r.panes[slot].at_row)
+            (mut scans).push(f.r.panes[slot].screen.cols)
+            (mut scans).push(f.r.panes[slot].screen.rows)
+        }
+    }
+    let cursor: List[int] = [1, 1, 0, 1]
+    let image = server.compose_frame(mut sh, f.r.panes, f.r.ses, List[vt.Cell](), vt.new_view(), 0 - 1, seq + 1, false,
+        seen != f.gen, scans, cursor)
+    if image.len > 0 { return seq + 1 }
+    seq
+}
+
+// One float operation at random: a float moved and resized; the two
+// swapped in the stacking order (the new top focused); the floats hidden
+// or shown again.
+fn float_op(mut g: Rng, mut f: FloatRig) -> str {
+    let kind = next(mut g, 3)
+    if kind == 0 {
+        let which = next(mut g, 2)
+        f.boxes[which] = random_box(mut g, f.r.ses.cols, f.r.ses.rows - 2)
+        lay_out(mut f)
+        return "move {which + 3}"
+    }
+    if kind == 1 {
+        let bottom = f.order[0]
+        f.order[0] = f.order[1]
+        f.order[1] = bottom
+        f.focus = bottom
+        lay_out(mut f)
+        return "raise {bottom}"
+    }
+    f.shown = !f.shown
+    lay_out(mut f)
+    if f.shown { return "show" }
+    "hide"
+}
+
+// Seeded streams into the split's two panes, the other session's pane and
+// the two floats, in random chunks; a float operation about one chunk in
+// eight. One client composes after every chunk and operation, another
+// after every third; after each image its shadow must equal the full
+// rescan. A difference is printed as `FAIL compose-floats-property`.
+fn floats_agree(rounds: int, count: int) -> bool {
+    var g = Rng { state: 20261130 }
+    let sizes = [7, 4, 13, 5, 20, 6]
+    var streams = 0
+    var images = 0
+    var ops = 0
+    var k = 0
+    while k < sizes.len && k < count * 2 {
+        let cols = sizes[k]
+        let rows = sizes[k + 1]
+        var round = 0
+        while round < rounds {
+            var f = float_rig(mut g, cols, rows)
+            var data = List[List[byte]]()
+            var at = List[int]()
+            var q = 0
+            while q < 5 {
+                let pc = f.r.panes[q].screen.cols
+                let pr = f.r.panes[q].screen.rows
+                (mut data).push(stream(mut g, pr, pc))
+                (mut at).push(0)
+                q += 1
+            }
+            var one = server.no_shadow()
+            var one_seq = compose_split(mut one, 0, f.r, true)
+            var one_seen = f.gen
+            var two = server.no_shadow()
+            var two_seq = compose_split(mut two, 0, f.r, true)
+            var two_seen = f.gen
+            var chunk = 0
+            var last = "start"
+            var left = 0
+            for d in data { left += d.len }
+            while left > 0 {
+                if next(mut g, 8) == 0 {
+                    last = float_op(mut g, mut f)
+                    ops += 1
+                } else {
+                    var p = next(mut g, 5)
+                    while at[p] >= data[p].len { p = (p + 1) % 5 }
+                    var end = at[p] + 1 + next(mut g, 24)
+                    if end > data[p].len { end = data[p].len }
+                    vt.feed(mut f.r.panes[p].screen, data[p][at[p]..end])
+                    f.r.panes[p].damage += 1
+                    left -= end - at[p]
+                    at[p] = end
+                    last = "pane {p}"
+                }
+                one_seq = compose_floats(mut one, one_seq, f, one_seen)
+                one_seen = f.gen
+                let a = differs(f.r.panes, f.r.ses, one)
+                if a >= 0 {
+                    print("FAIL compose-floats-property size {cols}x{rows} round {round} client 1 after {last} chunk {chunk} cell {a}")
+                    return false
+                }
+                chunk += 1
+                images += 1
+                if chunk % 3 == 0 || left == 0 {
+                    two_seq = compose_floats(mut two, two_seq, f, two_seen)
+                    two_seen = f.gen
+                    let b = differs(f.r.panes, f.r.ses, two)
+                    if b >= 0 {
+                        print("FAIL compose-floats-property size {cols}x{rows} round {round} client 2 after {last} chunk {chunk} cell {b}")
+                        return false
+                    }
+                    images += 1
+                }
+            }
+            streams += 5
+            round += 1
+        }
+        k += 2
+    }
+    print("MEASURE compose-floats-property streams={streams} images={images} float-ops={ops}")
+    true
+}
+
+// The checked machine's step budget holds the smallest size.
+fn test_floats_damage_equals_a_full_rescan() {
+    assert(floats_agree(1, 1), "compose-floats-property")
+}
+
 fn main() -> int {
     test_a_whole_image_reads_each_cell_once()
     test_one_cell_reads_one()
@@ -375,5 +595,7 @@ fn main() -> int {
     if args.len > 0 { rounds = args[0].to_int() else 1 }
     if !damage_agrees(rounds, 6) { return 1 }
     print("PASS compose-damage")
+    if !floats_agree(rounds, 3) { return 1 }
+    print("PASS compose-floats-property")
     0
 }
