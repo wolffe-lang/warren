@@ -1,3 +1,4 @@
 *
 !ci/
 !ci/oracle.Containerfile
+!ci/apt-retry
