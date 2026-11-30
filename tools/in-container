@@ -1,24 +1,22 @@
 #!/usr/bin/env bash
-# Build the oracle image from its pins, hold it to them, and run the Linux gate inside.
-#   WARREN_ENGINE   docker (default) or podman
-#   WARREN_CPUS     CPUs for the build and the gate, as taskset takes them (default 0)
-#   WARREN_MEMORY   the container's memory limit (default 6g)
+# Restore or build the oracle image from its pins, hold it to them, and run the Linux gate inside.
+#   WARREN_ENGINE       docker (default) or podman
+#   WARREN_CPUS         CPUs for the build and the gate, as taskset takes them (default 0)
+#   WARREN_MEMORY       the container's memory limit (default 6g)
+#   WARREN_IMAGE_CACHE  a directory holding the image by its recipe (ci/oracle-image --cache);
+#                       unset, the image is built and nothing is saved
+# A package mirror that does not answer after the recipe's bounded retries ends
+# the oracle-image step with FETCH-FAILURE and exit 75: no gate step ran.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 engine=${WARREN_ENGINE:-docker}
 cpus=${WARREN_CPUS:-0}
 memory=${WARREN_MEMORY:-6g}
-key=$(python3 -I - "$root" <<'PY'
-import hashlib, pathlib, sys
-r = pathlib.Path(sys.argv[1]); h = hashlib.sha256()
-h.update((r / 'ci/oracle.Containerfile').read_bytes())
-print(h.hexdigest()[:20])
-PY
-)
-image="wr00-oracle:$key"
+image=$(python3 -I "$root/ci/oracle-image" --print-tag)
 mkdir -p "$root/target/oracle" "$root/target/gate"
 oracle_image() {
-  "$engine" build --memory "$memory" --build-arg "BUILD_CPUS=$cpus" -f "$root/ci/oracle.Containerfile" -t "$image" "$root" || return 1
+  WARREN_ENGINE=$engine WARREN_MEMORY=$memory WARREN_CPUS=$cpus \
+    python3 -I "$root/ci/oracle-image" --tag "$image" ${WARREN_IMAGE_CACHE:+--cache "$WARREN_IMAGE_CACHE"} || return
   "$engine" image inspect "$image" --format '{{.Id}}' | tee "$root/target/oracle/image-id.txt"
   for file in oracle-packages.txt oracle-binaries.txt; do
     "$engine" run --rm --memory "$memory" "$image" cat "/opt/$file" > "$root/target/oracle/$file" || return 1
@@ -31,7 +29,7 @@ oracle_image() {
 start=$SECONDS rc=0
 echo 'START oracle-image'
 oracle_image > "$root/target/gate/oracle-image.log" 2>&1 || rc=$?
-if [ "$rc" -eq 0 ]; then sed 's/^/  /' "$root/target/gate/oracle-image.log"; else awk '/^FAIL / {print; next} {print "  " $0}' "$root/target/gate/oracle-image.log"; fi
+if [ "$rc" -eq 0 ]; then sed 's/^/  /' "$root/target/gate/oracle-image.log"; else awk '/^(FAIL|FETCH-FAILURE) / {print; next} {print "  " $0}' "$root/target/gate/oracle-image.log"; fi
 echo "END oracle-image exit=$rc secs=$((SECONDS-start))"
 [ "$rc" -eq 0 ] || exit "$rc"
 if [ "${WARREN_PREPARE_ONLY:-0}" = 1 ]; then exit 0; fi
