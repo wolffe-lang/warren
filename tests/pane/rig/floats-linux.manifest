@@ -1,0 +1,8 @@
+# Run inside the preflighted pinned image, from a clean committed checkout of
+# the floats change: the whole Linux gate, then the pane rows the floats
+# plant's record is compared with, row by row.
+floor 35
+rig floats-step.sh sha256=cfc900ca9be4d241143b34b12c8ed11b09692be8e13cd84665590a5af820553c
+step floats-linux-gate tools=python3,cc script=floats-step.sh -- gate
+step floats-build tools=python3,cc script=floats-step.sh -- build
+step float-cursor-occluded needs=floats-build tools=python3 script=floats-step.sh -- rows
