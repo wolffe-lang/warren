@@ -4096,7 +4096,7 @@ fn compose_now(mut s: Server, index: int, now: int) {
         let row = s.panes[f].at_row + cr - 1
         let col = s.panes[f].at_col + cc - 1
         let at = (row - 1) * s.sessions[si].cols + col - 1
-        let mine = at >= 0 && at < s.sessions[si].owner.len && s.sessions[si].owner[at] == f
+        let mine = at >= 0 && at < s.sessions[si].owner.len
         (mut cursor).push(row)
         (mut cursor).push(col)
         (mut cursor).push(shape)
