@@ -10,9 +10,20 @@
 //!   close-tab TAB    select N    select-id TAB   next-tab    prev-tab
 //!   rename TAB NAME    size COLSxROWS    at COL ROW    plain
 //!
-//! A refusal reports `refused: OP: TAG`, a resize `resized: OP: CELLS` and
-//! `at` its pane; the text ends with `dump_at` at the current size, or
-//! `dump` after `plain`.
+//! Floats:
+//!
+//!   float TAB NEW                    float-at TAB NEW COL ROW WIDTH HEIGHT
+//!   fmove PANE DCOL DROW             fresize PANE DIRECTION CELLS
+//!   fplace PANE COL ROW WIDTH HEIGHT fcentre PANE    fmax PANE
+//!   show TAB    hide TAB             float-pane PANE    embed PANE
+//!   hit COL ROW                      float-probe NEW
+//!
+//! A refusal reports `refused: OP: TAG`, a resize `resized: OP: CELLS`,
+//! `at` its pane and `hit` what `hit_at` finds in the active tab (`float P
+//! PART`, `border cols|rows AT`, `pane P` or `none`). `float-probe` makes
+//! float NEW in the active tab at the default rect and closes it again,
+//! saying nothing unless the close is refused. The text ends with `dump_at`
+//! at the current size, or `dump` after `plain`.
 
 use layout
 
@@ -169,6 +180,120 @@ fn do_rename(mut l: layout.Layout, op: str, w: List[str]) -> str {
     ""
 }
 
+fn do_float(mut l: layout.Layout, op: str, w: List[str], cols: int, rows: int) -> str {
+    if w.len != 3 { return "bad op: {op}" }
+    layout.new_float(mut l, number(w[1]), number(w[2]), cols, rows) else |e| { return "refused: {op}: {e}" }
+    ""
+}
+
+fn do_float_at(mut l: layout.Layout, op: str, w: List[str], cols: int, rows: int) -> str {
+    if w.len != 7 { return "bad op: {op}" }
+    layout.new_float_at(
+        mut l,
+        number(w[1]),
+        number(w[2]),
+        number(w[3]),
+        number(w[4]),
+        number(w[5]),
+        number(w[6]),
+        cols,
+        rows,
+    ) else |e| {
+        return "refused: {op}: {e}"
+    }
+    ""
+}
+
+fn do_fmove(mut l: layout.Layout, op: str, w: List[str], cols: int, rows: int) -> str {
+    if w.len != 4 { return "bad op: {op}" }
+    layout.move_float(mut l, number(w[1]), number(w[2]), number(w[3]), cols, rows) else |e| {
+        return "refused: {op}: {e}"
+    }
+    ""
+}
+
+fn do_fresize(mut l: layout.Layout, op: str, w: List[str], cols: int, rows: int) -> str {
+    if w.len != 4 || direction(w[2]) < 0 { return "bad op: {op}" }
+    layout.resize_float(mut l, number(w[1]), direction(w[2]), number(w[3]), cols, rows) else |e| {
+        return "refused: {op}: {e}"
+    }
+    ""
+}
+
+fn do_fplace(mut l: layout.Layout, op: str, w: List[str], cols: int, rows: int) -> str {
+    if w.len != 6 { return "bad op: {op}" }
+    layout.place_float(mut l, number(w[1]), number(w[2]), number(w[3]), number(w[4]), number(w[5]), cols, rows) else |e| {
+        return "refused: {op}: {e}"
+    }
+    ""
+}
+
+fn do_fcentre(mut l: layout.Layout, op: str, w: List[str], cols: int, rows: int) -> str {
+    if w.len != 2 { return "bad op: {op}" }
+    layout.centre_float(mut l, number(w[1]), cols, rows) else |e| { return "refused: {op}: {e}" }
+    ""
+}
+
+fn do_fmax(mut l: layout.Layout, op: str, w: List[str]) -> str {
+    if w.len != 2 { return "bad op: {op}" }
+    layout.maximise_float(mut l, number(w[1])) else |e| { return "refused: {op}: {e}" }
+    ""
+}
+
+fn do_show(mut l: layout.Layout, op: str, w: List[str], shown: bool) -> str {
+    if w.len != 2 { return "bad op: {op}" }
+    layout.show_floats(mut l, number(w[1]), shown) else |e| { return "refused: {op}: {e}" }
+    ""
+}
+
+fn do_float_pane(mut l: layout.Layout, op: str, w: List[str], cols: int, rows: int) -> str {
+    if w.len != 2 { return "bad op: {op}" }
+    layout.float_pane(mut l, number(w[1]), cols, rows) else |e| { return "refused: {op}: {e}" }
+    ""
+}
+
+fn do_embed(mut l: layout.Layout, op: str, w: List[str], cols: int, rows: int) -> str {
+    if w.len != 2 { return "bad op: {op}" }
+    layout.embed_pane(mut l, number(w[1]), cols, rows) else |e| { return "refused: {op}: {e}" }
+    ""
+}
+
+/// A part's name as `hit` prints it.
+pub fn part_name(part: int) -> str {
+    if part == layout.PART_INSIDE { return "inside" }
+    if part == layout.PART_TOP { return "top" }
+    if part == layout.PART_LEFT { return "left" }
+    if part == layout.PART_RIGHT { return "right" }
+    if part == layout.PART_BOTTOM { return "bottom" }
+    if part == layout.PART_BOTTOM_LEFT { return "bottom-left" }
+    if part == layout.PART_BOTTOM_RIGHT { return "bottom-right" }
+    "none"
+}
+
+/// What `hit_at` finds, as `hit` prints it.
+pub fn hit_text(h: layout.Hit) -> str {
+    if h.kind == layout.HIT_FLOAT { return "float {h.pane} {part_name(h.part)}" }
+    if h.kind == layout.HIT_BORDER {
+        let axis = if h.border.axis == layout.COLS then "cols" else "rows"
+        return "border {axis} {h.border.position}"
+    }
+    if h.kind == layout.HIT_PANE { return "pane {h.pane}" }
+    "none"
+}
+
+fn do_hit(l: layout.Layout, op: str, w: List[str], cols: int, rows: int) -> str {
+    if w.len != 3 { return "bad op: {op}" }
+    "{op}: " + hit_text(layout.hit_at(l, l.active, cols, rows, number(w[1]), number(w[2])))
+}
+
+fn do_float_probe(mut l: layout.Layout, op: str, w: List[str], cols: int, rows: int) -> str {
+    if w.len != 2 { return "bad op: {op}" }
+    let id = number(w[1])
+    layout.new_float(mut l, l.active, id, cols, rows) else |_| { return "" }
+    layout.close(mut l, id) else |e| { return "refused: {op}: close: {e}" }
+    ""
+}
+
 /// Run a case's script; answer its whole text.
 pub fn run(c: Case) -> str {
     var cols = c.cols
@@ -231,6 +356,32 @@ pub fn run(c: Case) -> str {
             line = "{op}: {pane}"
         } else if w[0] == "plain" {
             plain = true
+        } else if w[0] == "float" {
+            line = do_float(mut l, op, w, cols, rows)
+        } else if w[0] == "float-at" {
+            line = do_float_at(mut l, op, w, cols, rows)
+        } else if w[0] == "fmove" {
+            line = do_fmove(mut l, op, w, cols, rows)
+        } else if w[0] == "fresize" {
+            line = do_fresize(mut l, op, w, cols, rows)
+        } else if w[0] == "fplace" {
+            line = do_fplace(mut l, op, w, cols, rows)
+        } else if w[0] == "fcentre" {
+            line = do_fcentre(mut l, op, w, cols, rows)
+        } else if w[0] == "fmax" {
+            line = do_fmax(mut l, op, w)
+        } else if w[0] == "show" {
+            line = do_show(mut l, op, w, true)
+        } else if w[0] == "hide" {
+            line = do_show(mut l, op, w, false)
+        } else if w[0] == "float-pane" {
+            line = do_float_pane(mut l, op, w, cols, rows)
+        } else if w[0] == "embed" {
+            line = do_embed(mut l, op, w, cols, rows)
+        } else if w[0] == "hit" {
+            line = do_hit(l, op, w, cols, rows)
+        } else if w[0] == "float-probe" {
+            line = do_float_probe(mut l, op, w, cols, rows)
         } else {
             line = "unknown op: {op}"
         }
