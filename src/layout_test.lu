@@ -3,7 +3,8 @@
 //! arena-free form's rows, one layout file round trip at the smallest and
 //! the largest size, and four property sequences with the constructed grids
 //! at each size, one test a size so that each fits the checked machine's
-//! step budget.
+//! step budget. The same for floats: their goldens, the tiled goldens
+//! unchanged by a float, and four float sequences a size.
 
 use layout_rows
 
@@ -41,4 +42,32 @@ fn test_layout_properties_320x90() {
 
 fn test_layout_properties_512x512() {
     assert(layout_rows.properties_at(4, 0, 4, true) == 0)
+}
+
+fn test_layout_float_goldens() {
+    assert(layout_rows.float_goldens() == 0)
+}
+
+fn test_layout_float_dump_compat() {
+    assert(layout_rows.dump_compat() == 0)
+}
+
+fn test_layout_float_properties_20x6() {
+    assert(layout_rows.float_properties_at(0, 0, 4, true, true) == 0)
+}
+
+fn test_layout_float_properties_80x24() {
+    assert(layout_rows.float_properties_at(1, 0, 4, true, false) == 0)
+}
+
+fn test_layout_float_properties_81x25() {
+    assert(layout_rows.float_properties_at(2, 0, 4, true, false) == 0)
+}
+
+fn test_layout_float_properties_320x90() {
+    assert(layout_rows.float_properties_at(3, 0, 4, true, false) == 0)
+}
+
+fn test_layout_float_properties_512x512() {
+    assert(layout_rows.float_properties_at(4, 0, 4, true, false) == 0)
 }
