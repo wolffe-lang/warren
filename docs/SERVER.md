@@ -799,6 +799,12 @@ the byte bound. No tab label, session name or clock cell is repainted by
 these focus changes. Optional `WARREN_FOCUS_CAPTURE=1` prints exact frame
 hex and per-run attribution after the measurements.
 
+The float-byte row (`float-bytes`) bounds a float's images at 80x24, one tiled
+shell and a fresh shell float (40x11 with its frame, at column 21, row 6), the
+prefix and its key sent together: showing the float again is 600 to 720
+bytes, hiding it 500 to 620, and a keystroke in the float exactly 54. As for
+focus changes, an image that repaints an unchanged cell fails below the bound.
+
 **Rows.** `src/pane_rows.lu` drives a real server through key events: split
 sizes, keys reaching the focused pane, the window change a pane's program hears
 after a split, a border move, zoom and a client resize (`--winch`), the hangup
