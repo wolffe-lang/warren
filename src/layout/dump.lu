@@ -56,7 +56,7 @@ fn describe(
     if n.kind == LEAF {
         put(mut buf, "pane {n.pane}")
         if geometry {
-            if t.zoomed && n.pane == t.focus && whole.cols > 0 {
+            if t.zoomed && n.pane == tiled_focus(t) && whole.cols > 0 {
                 put_box(mut buf, whole)
             } else if visible && !t.zoomed {
                 put_box(mut buf, b)
@@ -102,8 +102,31 @@ fn text(l: Layout, cols: int, rows: int, geometry: bool) -> str {
         put_name(mut buf, t.name)
         put(mut buf, "\n")
         describe(t, t.root, 1, whole, whole.cols > 0, geometry, whole, mut buf)
+        describe_floats(t, cols, rows, geometry, mut buf)
     }
     str_from_utf8(buf) else "<layout dump is not utf-8>"
+}
+
+/// A tab's floats after its tree, only when it has any: whether they show,
+/// then each bottom first with the rect it was given, ` max` when
+/// maximised, and with geometry where it shows (or ` hidden`).
+fn describe_floats(t: Tab, cols: int, rows: int, geometry: bool, mut buf: List[byte]) {
+    if t.floats.len == 0 { return }
+    put(mut buf, if t.floats_shown then "  floats shown\n" else "  floats hidden\n")
+    for f in t.floats {
+        put(mut buf, "  float {f.pane} at={f.col},{f.row} size={f.cols}x{f.rows}")
+        if f.max { put(mut buf, " max") }
+        if geometry {
+            let b = shown_box(f, cols, rows)
+            if t.floats_shown && b.cols > 0 {
+                put(mut buf, " shown")
+                put_box(mut buf, b)
+            } else {
+                put(mut buf, " hidden")
+            }
+        }
+        put(mut buf, "\n")
+    }
 }
 
 /// The canonical text of a layout.

@@ -113,13 +113,34 @@ fn remove_tab(mut l: Layout, ti: int) {
 }
 
 /// Close a pane: its sibling subtree takes its parent's place; the last
-/// pane of a tab closes the tab.
+/// tiled pane of a tab with floats gives its place to the top float; the
+/// last pane of a tab closes the tab. A float closes alone. Focus that was
+/// the closed pane's goes to the most recently focused pane on a shown
+/// layer.
 pub fn close(mut l: Layout, pane: int) -> () ! CloseRefusal {
     let w = locate(l, pane)
     if w.tab < 0 { return no_pane }
     let ti = w.tab
+    if w.float >= 0 {
+        drop_float(mut l.tabs[ti], w.float)
+        drop_from(mut l.tabs[ti].focus_order, pane)
+        settle_focus(mut l.tabs[ti])
+        return
+    }
     let s = l.tabs[ti].nodes[w.leaf].parent
     if s < 0 {
+        let top = l.tabs[ti].floats.len - 1
+        if top >= 0 {
+            // No program ends as a side effect: the top float is tiled in
+            // the closed pane's place.
+            let promoted = l.tabs[ti].floats[top].pane
+            drop_float(mut l.tabs[ti], top)
+            l.tabs[ti].nodes[w.leaf].pane = promoted
+            l.tabs[ti].zoomed = false
+            drop_from(mut l.tabs[ti].focus_order, pane)
+            settle_focus(mut l.tabs[ti])
+            return
+        }
         if l.tabs.len == 1 { return session_empty }
         remove_tab(mut l, ti)
         return
@@ -134,12 +155,11 @@ pub fn close(mut l: Layout, pane: int) -> () ! CloseRefusal {
     release(mut l.tabs[ti], s)
     release(mut l.tabs[ti], w.leaf)
     drop_from(mut l.tabs[ti].focus_order, pane)
-    l.tabs[ti].focus = l.tabs[ti].focus_order[0]
+    settle_focus(mut l.tabs[ti])
 }
 
 fn take_focus(mut t: Tab, pane: int) {
-    t.focus = pane
-    to_front(mut t.focus_order, pane)
+    focus_on(mut t, pane)
 }
 
 /// The rank of a pane in a focus order: 0 for the most recent.
@@ -168,12 +188,62 @@ fn neighbour(f: Rect, c: Rect, direction: int) -> bool {
     2 * c.col - 1 <= centre && centre <= 2 * (c.col + c.cols) + 1
 }
 
+/// The float to focus from the focused float in `direction`: among the
+/// other shown floats whose centre lies strictly that way, the least
+/// `along + 2 * across` (centres in half cells); between equals, the more
+/// recently focused. -1 for none.
+fn float_toward(t: Tab, from: int, direction: int, cols: int, rows: int) -> int {
+    let f = shown_box(t.floats[from], cols, rows)
+    if f.cols == 0 { return -1 }
+    let fx = 2 * f.col + f.cols
+    let fy = 2 * f.row + f.rows
+    var best = -1
+    var best_score = 0
+    var best_rank = 0
+    var i = 0
+    while i < t.floats.len {
+        let c = shown_box(t.floats[i], cols, rows)
+        if i != from && c.cols > 0 {
+            let cx = 2 * c.col + c.cols
+            let cy = 2 * c.row + c.rows
+            var along = 0
+            var across = 0
+            if direction == LEFT || direction == RIGHT {
+                along = if direction == RIGHT then cx - fx else fx - cx
+                across = if cy > fy then cy - fy else fy - cy
+            } else {
+                along = if direction == DOWN then cy - fy else fy - cy
+                across = if cx > fx then cx - fx else fx - cx
+            }
+            if along > 0 {
+                let score = along + 2 * across
+                let r = rank(t.focus_order, t.floats[i].pane)
+                if best < 0 || score < best_score || score == best_score && r < best_rank {
+                    best = t.floats[i].pane
+                    best_score = score
+                    best_rank = r
+                }
+            }
+        }
+        i += 1
+    }
+    best
+}
+
 /// Move focus to the neighbour in `direction`, by the unzoomed geometry;
-/// between two, the more recently focused.
+/// between two, the more recently focused. From a float, among the shown
+/// floats (`float_toward`); from a tiled pane, among the tiled panes.
 pub fn focus(mut l: Layout, tab: int, direction: int, cols: int, rows: int) -> () ! FocusRefusal {
     assert(direction >= LEFT && direction <= DOWN, "layout-focus-direction")
     let ti = tab_index(l, tab)
     if ti < 0 { return no_tab }
+    let from = float_of(l.tabs[ti], l.tabs[ti].focus)
+    if from >= 0 {
+        let to = float_toward(l.tabs[ti], from, direction, cols, rows)
+        if to < 0 { return no_neighbour }
+        take_focus(mut l.tabs[ti], to)
+        return
+    }
     let rs = tab_rects(l.tabs[ti], cols, rows, false)
     var f = rect(0, nothing())
     for r in rs {
@@ -195,17 +265,35 @@ pub fn focus(mut l: Layout, tab: int, direction: int, cols: int, rows: int) -> (
     take_focus(mut l.tabs[ti], best)
 }
 
-/// Focus a pane by id; its tab becomes active.
+/// Focus a pane by id; its tab becomes active. A float's tab shows its
+/// floats, and the float is raised.
 pub fn focus_pane(mut l: Layout, pane: int) -> () ! {no_pane} {
     let w = locate(l, pane)
     if w.tab < 0 { return no_pane }
     l.active = l.tabs[w.tab].id
+    if w.float >= 0 { l.tabs[w.tab].floats_shown = true }
     take_focus(mut l.tabs[w.tab], pane)
 }
 
+/// From a float: forward, the bottom float is raised and takes focus;
+/// backward, the focused float goes to the bottom and the top one takes
+/// focus. Each walks every float, and one undoes the other. From a tiled
+/// pane: the next or previous pane in tree order.
 fn step_focus(mut l: Layout, tab: int, forward: bool) -> () ! {no_tab} {
     let ti = tab_index(l, tab)
     if ti < 0 { return no_tab }
+    let from = float_of(l.tabs[ti], l.tabs[ti].focus)
+    if from >= 0 {
+        if forward {
+            let bottom = l.tabs[ti].floats[0].pane
+            take_focus(mut l.tabs[ti], bottom)
+        } else {
+            lower(mut l.tabs[ti], from)
+            let top = l.tabs[ti].floats[l.tabs[ti].floats.len - 1].pane
+            take_focus(mut l.tabs[ti], top)
+        }
+        return
+    }
     var ps = List[int]()
     leaves(l.tabs[ti], l.tabs[ti].root, mut ps)
     let at = rank(ps, l.tabs[ti].focus)
@@ -235,7 +323,7 @@ pub fn resize(
 ) -> int ! ResizeRefusal {
     assert(direction >= LEFT && direction <= DOWN, "layout-resize-direction")
     let w = locate(l, pane)
-    if w.tab < 0 { return no_pane }
+    if w.tab < 0 || w.leaf < 0 { return no_pane }
     let ti = w.tab
     let axis = if direction == LEFT || direction == RIGHT then COLS else ROWS
     let near_first = direction == RIGHT || direction == DOWN
