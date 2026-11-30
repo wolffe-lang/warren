@@ -418,7 +418,7 @@ fn text_width(text: str) -> int {
 /// the float is focused. Called after the tiled owner map and borders are
 /// made, so their junctions are the tiled layout's alone; cells off the
 /// tab area are skipped.
-fn paint_float(mut ses: Session, slot: int, id: int, col: int, row: int, cols: int, rows: int, focused: bool,
+pub fn paint_float(mut ses: Session, slot: int, id: int, col: int, row: int, cols: int, rows: int, focused: bool,
     k: int) {
     let width = ses.cols
     let area = ses.rows - BAR_LINES
