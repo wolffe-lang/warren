@@ -3979,12 +3979,17 @@ fn compose_now(mut s: Server, index: int, now: int) {
         (mut cursor).push(0)
         (mut cursor).push(0)
     } else if f >= 0 && s.panes[f].shown {
-        // The pane's cursor is not drawn over a window looking back.
+        // The pane's cursor is not drawn over a window looking back, nor on
+        // a cell the owner map gives another (a float over a tiled pane).
         let (cr, cc, shape, visible) = cursor_of(s.panes[f].screen)
-        (mut cursor).push(s.panes[f].at_row + cr - 1)
-        (mut cursor).push(s.panes[f].at_col + cc - 1)
+        let row = s.panes[f].at_row + cr - 1
+        let col = s.panes[f].at_col + cc - 1
+        let at = (row - 1) * s.sessions[si].cols + col - 1
+        let mine = at >= 0 && at < s.sessions[si].owner.len && s.sessions[si].owner[at] == f
+        (mut cursor).push(row)
+        (mut cursor).push(col)
         (mut cursor).push(shape)
-        (mut cursor).push(if f == vslot then 0 else visible)
+        (mut cursor).push(if f == vslot || !mine then 0 else visible)
     } else {
         (mut cursor).push(1)
         (mut cursor).push(1)
