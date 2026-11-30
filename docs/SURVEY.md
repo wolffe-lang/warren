@@ -77,6 +77,32 @@ than being a pane.
 cell count, so a resize of the client is a pure function of the tree and the
 new size.
 
+### Floating panes, read again for the second version (2026-11-30)
+
+From tmux's manual and change log at 3.8, zellij's user documentation,
+default key preset and change log, and herdr's configuration page and change
+log ([SOURCES](SOURCES.md), Consulted for floating panes).
+
+| | tmux 3.7 and 3.8 | zellij | herdr 0.9.5 |
+|---|---|---|---|
+| What a float is | a pane above the tiled layout, not modal (3.7); per-client modal pop-ups are separate | a pane in its tab's floating layer, which shows and hides as a group | a session-modal pop-up pane that takes all input until its command exits |
+| Make one | `new-pane`, bound to `*`; size in cells or %, cascaded from the top left; Ctrl and a drag draws one (3.8) | pane mode `a`; `w` toggles the layer, opening one when there is none; Ctrl and a drag draws one | a key binding of type `popup`, half size by default, cells or % |
+| Move, resize | by mouse in 3.7; keys and named positions in 3.8 | drag the frame; Ctrl and a drag on an edge resizes | not documented |
+| Order | a z-index with front, back, forward and backward | focus raises; a pinned float stays on top | one pop-up |
+| Between tiled and floating | `break-pane` floats a tiled pane, `join-pane` tiles a float (3.8) | `e` embeds or floats the focused pane | not documented |
+| Zoom | floats hide under zoom unless made to stay | floats may sit over a fullscreen pane | not documented |
+
+**Decided** (the second version): a float is a pane of its tab, above the
+split tree, in its tab's layer that shows and hides as one, as zellij's does.
+Focus raises, and that is the only change of order. A float keeps the rect it
+was given in cells and shows it held to the area, so a smaller terminal never
+loses where it was. Floats show over a zoomed pane. A tiled pane can be
+floated and a float tiled. When a tab's last tiled pane closes, its top float
+takes the pane's place and no program ends as a side effect. Not taken now:
+modal floats, pinning, a z-order of its own beyond raising, and per-client
+pop-ups. The pure half is in [LAYOUT](LAYOUT.md), Floats; drawing, keys and
+the mouse follow.
+
 ## 4. Keys and modes
 
 | | tmux | zellij | herdr |
