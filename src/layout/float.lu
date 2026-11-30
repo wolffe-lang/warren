@@ -1,0 +1,133 @@
+//! member: true
+//! Floats: panes above a tab's split tree (docs/LAYOUT.md, Floats). The
+//! surface only, for now: no float is made or changed, and nothing is found
+//! at a cell.
+
+/// Why a float was refused: the id is below 1 (`bad_id`); no such tab
+/// (`no_tab`); the id is a live pane already (`duplicate_id`); a rect
+/// starting before column or row 1, or smaller than a float's minimum
+/// (`bad_rect`); an area too small to show any float (`too_small`).
+pub error NewFloatRefusal = {bad_id, no_tab, duplicate_id, bad_rect, too_small}
+
+/// Why an operation on one float refused: no such pane (`no_pane`); the pane
+/// is tiled (`not_float`).
+pub error FloatRefusal = {no_pane, not_float}
+
+/// Why `show_floats` refused: no such tab (`no_tab`); the tab has no float
+/// (`no_floats`).
+pub error ShowRefusal = {no_tab, no_floats}
+
+/// Why `float_pane` refused: no such pane (`no_pane`); the pane is a float
+/// already (`not_tiled`); it is its tab's only tiled pane (`last_tiled`);
+/// the area is too small to show a float (`too_small`).
+pub error FloatPaneRefusal = {no_pane, not_tiled, last_tiled, too_small}
+
+/// Why `embed_pane` refused: no such pane (`no_pane`); the pane is tiled
+/// (`not_float`); the pane it would split from is hidden or too small to
+/// halve (`too_small`).
+pub error EmbedRefusal = {no_pane, not_float, too_small}
+
+/// What a cell holds for the pointer: `kind` HIT_NONE, HIT_FLOAT (`pane`
+/// and `part`), HIT_BORDER (`border`) or HIT_PANE (`pane`).
+pub struct Hit {
+    kind: int,
+    pane: int,
+    part: int,
+    border: BorderHit,
+}
+
+/// The tab's floats' shown rects at a size, bottom first; none for now.
+pub fn float_rects(l: Layout, tab: int, cols: int, rows: int) -> List[Rect] {
+    List[Rect]()
+}
+
+/// A float's inside: its rect less the frame; the zero rect for now.
+pub fn float_inside(r: Rect) -> Rect {
+    rect(r.pane, nothing())
+}
+
+/// The tab's floats' panes, bottom first; none for now.
+pub fn floats(l: Layout, tab: int) -> List[int] {
+    List[int]()
+}
+
+/// Whether the tab's floats show; false for now.
+pub fn floats_shown(l: Layout, tab: int) -> bool {
+    false
+}
+
+/// The topmost shown float holding the cell, and its part; none for now.
+pub fn float_at(l: Layout, tab: int, cols: int, rows: int, col: int, row: int) -> FloatHit {
+    FloatHit { pane: -1, part: PART_NONE }
+}
+
+/// What the pointer finds at a cell, top down; nothing for now.
+pub fn hit_at(l: Layout, tab: int, cols: int, rows: int, col: int, row: int) -> Hit {
+    Hit { kind: HIT_NONE, pane: -1, part: PART_NONE, border: no_border_hit() }
+}
+
+/// A new float at the default rect; nothing is made for now.
+pub fn new_float(mut l: Layout, tab: int, pane: int, cols: int, rows: int) -> () ! NewFloatRefusal {
+}
+
+/// A new float given its rect; nothing is made for now.
+pub fn new_float_at(
+    mut l: Layout,
+    tab: int,
+    pane: int,
+    col: int,
+    row: int,
+    width: int,
+    height: int,
+    cols: int,
+    rows: int,
+) -> () ! NewFloatRefusal {
+}
+
+/// Move a float; nothing moves for now.
+pub fn move_float(mut l: Layout, pane: int, dcol: int, drow: int, cols: int, rows: int) -> () ! FloatRefusal {
+}
+
+/// Move one edge of a float; nothing moves for now.
+pub fn resize_float(
+    mut l: Layout,
+    pane: int,
+    direction: int,
+    cells: int,
+    cols: int,
+    rows: int,
+) -> () ! FloatRefusal {
+}
+
+/// Give a float a rect; nothing changes for now.
+pub fn place_float(
+    mut l: Layout,
+    pane: int,
+    col: int,
+    row: int,
+    width: int,
+    height: int,
+    cols: int,
+    rows: int,
+) -> () ! FloatRefusal {
+}
+
+/// Centre a float; nothing moves for now.
+pub fn centre_float(mut l: Layout, pane: int, cols: int, rows: int) -> () ! FloatRefusal {
+}
+
+/// Maximise a float, or restore it; nothing changes for now.
+pub fn maximise_float(mut l: Layout, pane: int) -> () ! FloatRefusal {
+}
+
+/// Show or hide a tab's floats; nothing changes for now.
+pub fn show_floats(mut l: Layout, tab: int, shown: bool) -> () ! ShowRefusal {
+}
+
+/// Make a tiled pane a float; nothing changes for now.
+pub fn float_pane(mut l: Layout, pane: int, cols: int, rows: int) -> () ! FloatPaneRefusal {
+}
+
+/// Tile a float; nothing changes for now.
+pub fn embed_pane(mut l: Layout, pane: int, cols: int, rows: int) -> () ! EmbedRefusal {
+}

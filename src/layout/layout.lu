@@ -68,9 +68,28 @@ pub struct Node {
     parent: int,
 }
 
+/// The fewest columns a float takes, its frame included: two inside.
+pub const FLOAT_MIN_COLS: int = 4
+
+/// The fewest rows a float takes, its frame included: one inside.
+pub const FLOAT_MIN_ROWS: int = 3
+
+/// A float: a pane above the tab's split tree. `col`, `row`, `cols` and
+/// `rows` are the rect it was given (1-based cells in the tab area, its
+/// frame included), which the area may show short of; `max` says it is
+/// maximised to the whole area.
+pub struct Float {
+    pane: int,
+    col: int,
+    row: int,
+    cols: int,
+    rows: int,
+    max: bool,
+}
+
 /// A tab: its id, its name's bytes, the arena and root of its split tree,
-/// the focused pane, the zoom flag, and every pane most recently focused
-/// first.
+/// the focused pane (tiled or a float), the zoom flag, every pane most
+/// recently focused first, its floats bottom first, and whether they show.
 pub struct Tab {
     id: int,
     name: List[byte],
@@ -79,6 +98,51 @@ pub struct Tab {
     focus: int,
     zoomed: bool,
     focus_order: List[int],
+    floats: List[Float],
+    floats_shown: bool,
+}
+
+/// A float's part under a cell: none.
+pub const PART_NONE: int = 0
+
+/// A float's inside.
+pub const PART_INSIDE: int = 1
+
+/// A float's top edge, both top corners included: the move handle.
+pub const PART_TOP: int = 2
+
+/// A float's left side, between its corners.
+pub const PART_LEFT: int = 3
+
+/// A float's right side, between its corners.
+pub const PART_RIGHT: int = 4
+
+/// A float's bottom edge, between its corners.
+pub const PART_BOTTOM: int = 5
+
+/// A float's bottom-left corner.
+pub const PART_BOTTOM_LEFT: int = 6
+
+/// A float's bottom-right corner.
+pub const PART_BOTTOM_RIGHT: int = 7
+
+/// What a cell holds for the pointer: nothing (outside the area, or an
+/// unknown tab).
+pub const HIT_NONE: int = 0
+
+/// A cell of a shown float.
+pub const HIT_FLOAT: int = 1
+
+/// A cell of a drawn border of the split tree.
+pub const HIT_BORDER: int = 2
+
+/// A tiled pane's cell.
+pub const HIT_PANE: int = 3
+
+/// The float under a cell and its part; pane -1 and PART_NONE for none.
+pub struct FloatHit {
+    pane: int,
+    part: int,
 }
 
 /// A session's tabs, the active tab's id and the next tab id to hand out.
