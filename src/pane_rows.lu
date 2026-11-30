@@ -1041,6 +1041,11 @@ fn percentile(sorted: List[int], pct: int) -> int {
 // Type count characters at the right pane's prompt, each timed from the
 // KEY's send to the image showing it; Ctrl-U every 30.
 fn keystrokes(mut q: client.Peer, count: int, gap_ms: int) -> List[int] {
+    keystrokes_in(mut q, count, gap_ms, 41, 1, 40, AREA)
+}
+
+// As keystrokes, at the prompt in the rect col,row cols x rows.
+fn keystrokes_in(mut q: client.Peer, count: int, gap_ms: int, col: int, row: int, cols: int, rows: int) -> List[int] {
     var times = List[int]()
     var typed = ""
     var n = 0
@@ -1050,14 +1055,14 @@ fn keystrokes(mut q: client.Peer, count: int, gap_ms: int) -> List[int] {
         let t0 = time.monotonic_ns()
         let _k = client.key(q, 0, 0, 97 + n % 26)
         typed = typed + ch
-        if !until_rect_line(mut q, "$ " + typed, 41, 1, 40, AREA, 10000) {
+        if !until_rect_line(mut q, "$ " + typed, col, row, cols, rows, 10000) {
             eprint("keystroke {n} not shown:\n" + client.screen_text(q))
             return List[int]()
         }
         (mut times).push((time.monotonic_ns() - t0) / 1000)
         if typed.len == 30 {
             let _u = client.key(q, 4, 0, 117)
-            if !until_rect_line(mut q, "$", 41, 1, 40, AREA, 10000) { return List[int]() }
+            if !until_rect_line(mut q, "$", col, row, cols, rows, 10000) { return List[int]() }
             typed = ""
         }
         n += 1
@@ -4024,6 +4029,43 @@ fn until_base(mut p: client.Peer, index: int, base: int, ms: int) -> bool {
     p.image.valid && index < p.image.base.len && p.image.base[index] == base
 }
 
+// MEASURE only: keystrokes in a split and then in a float over it, each
+// timed from the KEY to the image showing it; then the float hidden and
+// shown again 30 times, each show timed from the prefix and key to the
+// image holding its frame and prompt.
+fn row_float_latency(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "") else |e| { return "dial-{e}" }
+    let _s = prefix(p, 124)
+    if !until_rect_line(mut p, "$", 41, 1, 40, AREA, 5000) { return "no prompt in the new pane" }
+    let tiled_keys = keystrokes(mut p, 120, 25)
+    if tiled_keys.len == 0 { return "a keystroke in the split was not shown" }
+    let _a = report("float-latency keys-in-split gap-ms=25", tiled_keys)
+    let w = new_default_float(mut p, 3)
+    if w.len > 0 { return w }
+    let float_keys = keystrokes_in(mut p, 120, 25, FLOAT_COL + 1, FLOAT_ROW + 1, FLOAT_COLS - 2, FLOAT_ROWS - 2)
+    if float_keys.len == 0 { return "a keystroke in the float was not shown" }
+    let _b = report("float-latency keys-in-float gap-ms=25", float_keys)
+    var shows = List[int]()
+    var n = 0
+    while n < 30 {
+        let _h = coalesced_focus_prefix(p, 102)
+        if !until_box_cells(mut p, AREA, 3000) { return "hide {n}: the float did not hide" }
+        drain(mut p, 50)
+        let t0 = time.monotonic_ns()
+        let _f = coalesced_focus_prefix(p, 102)
+        let f = until_frame(mut p, FLOAT_COL, FLOAT_ROW, FLOAT_COLS, FLOAT_ROWS, 3, GREEN, 3000)
+        if f.len > 0 { return "show {n}: " + f }
+        (mut shows).push((time.monotonic_ns() - t0) / 1000)
+        n += 1
+    }
+    var sorted = copy shows
+    sort.sort_ints(mut sorted)
+    print("MEASURE float-latency re-show 80x24 shows={shows.len} p50-us={percentile(sorted, 50)} p90-us={percentile(sorted, 90)} max-us={percentile(sorted, 100)}")
+    finish(mut r, mut p)
+}
+
 // A tiled wide glyph under each of the float's side edges: its visible
 // left half is sent one column wide, its covered left half leaves the
 // visible right half blank; the client applies every image.
@@ -4255,6 +4297,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "float-two-clients" { why = row_float_two_clients(mut r) }
     else if name == "float-pane-limit" { why = row_float_pane_limit(mut r) }
     else if name == "float-bytes" { why = row_float_bytes(mut r) }
+    else if name == "float-latency" { why = row_float_latency(mut r) }
     else if name == "float-wide-edges" { why = row_float_wide_edges(mut r) }
     else if name == "float-hidden-mark" { why = row_float_hidden_mark(mut r) }
     else if name == "float-rss-flat" { why = row_float_rss_flat(mut r) }
@@ -4270,7 +4313,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "mouse-tab-snapshot-sgr mouse-tab-snapshot-x10 mouse-tab-removed-sgr mouse-tab-removed-x10 mouse-tab-identity-frame mouse-border-sgr mouse-border-legacy scroll-wheel-sgr scroll-wheel-legacy scroll-keys scroll-live-edit scroll-reporting-child scroll-two-clients scroll-alternate select-drag-sgr select-drag-legacy select-reporting-child select-origin-clamp select-two-clients select-in-scroll paste-bracketed clip-copy clip-program-default clip-program-config config-refused source-applies-live source-refused-keeps source-named-file source-missing-file source-no-file-defaults source-clears-start-refusal source-at-command-line prefix-configured-splits prefix-configured-space-passes prefix-configured-twice-sends-it prefix-source-changes-it prefix-refused-keeps-it prefix-wins-in-scroll layout-at-command-line select-ends-when-its-pane-goes search-older search-repeat search-newer search-live search-wrapped search-not-found search-cancel mouse-sgr-off mouse-sgr-sgr mouse-sgr-legacy mouse-tabs-sgr mouse-legacy-off mouse-legacy-sgr mouse-legacy-legacy mouse-tabs-legacy split-sizes keys-reach-focused sigwinch-on-change close-hangs-up exit-closes-pane tabs resize-all-tabs zoom too-small pane-memory frame-golden damage-in-rect focus-bytes focus-prefix-bytes keys-in-split split-latency mode-field hint-line prefix-twice locked pane-mode tab-mode resize-mode session-mode confirm-close rename-tab command-mode modes-per-client input-in-modes help-overlay help-overlay-minute bar-line-one zoom-mark activity-marks clock clock-tick float-new float-keys-reach float-hide-show float-clamp-resize float-cursor-occluded float-embed float-tiled-to-float float-close-last-tiled float-tab-switch float-zoom float-max float-two-clients float-bytes float-wide-edges float-hidden-mark".split(" ") {
+    for n in "mouse-tab-snapshot-sgr mouse-tab-snapshot-x10 mouse-tab-removed-sgr mouse-tab-removed-x10 mouse-tab-identity-frame mouse-border-sgr mouse-border-legacy scroll-wheel-sgr scroll-wheel-legacy scroll-keys scroll-live-edit scroll-reporting-child scroll-two-clients scroll-alternate select-drag-sgr select-drag-legacy select-reporting-child select-origin-clamp select-two-clients select-in-scroll paste-bracketed clip-copy clip-program-default clip-program-config config-refused source-applies-live source-refused-keeps source-named-file source-missing-file source-no-file-defaults source-clears-start-refusal source-at-command-line prefix-configured-splits prefix-configured-space-passes prefix-configured-twice-sends-it prefix-source-changes-it prefix-refused-keeps-it prefix-wins-in-scroll layout-at-command-line select-ends-when-its-pane-goes search-older search-repeat search-newer search-live search-wrapped search-not-found search-cancel mouse-sgr-off mouse-sgr-sgr mouse-sgr-legacy mouse-tabs-sgr mouse-legacy-off mouse-legacy-sgr mouse-legacy-legacy mouse-tabs-legacy split-sizes keys-reach-focused sigwinch-on-change close-hangs-up exit-closes-pane tabs resize-all-tabs zoom too-small pane-memory frame-golden damage-in-rect focus-bytes focus-prefix-bytes keys-in-split split-latency mode-field hint-line prefix-twice locked pane-mode tab-mode resize-mode session-mode confirm-close rename-tab command-mode modes-per-client input-in-modes help-overlay help-overlay-minute bar-line-one zoom-mark activity-marks clock clock-tick float-new float-keys-reach float-hide-show float-clamp-resize float-cursor-occluded float-embed float-tiled-to-float float-close-last-tiled float-tab-switch float-zoom float-max float-two-clients float-bytes float-latency float-wide-edges float-hidden-mark".split(" ") {
         (mut x).push(n)
     }
     x
