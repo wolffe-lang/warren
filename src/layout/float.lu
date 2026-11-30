@@ -1,7 +1,8 @@
 //! member: true
-//! Floats: panes above a tab's split tree (docs/LAYOUT.md, Floats). The
-//! surface only, for now: no float is made or changed, and nothing is found
-//! at a cell.
+//! Floats: panes above a tab's split tree (docs/LAYOUT.md, Floats). A
+//! float keeps the rect it was given and shows it held to the area; the
+//! tab's floats show or hide together, bottom first, the focused one on
+//! top. `float_at` and `hit_at` answer what a cell holds, top down.
 
 /// Why a float was refused: the id is below 1 (`bad_id`); no such tab
 /// (`no_tab`); the id is a live pane already (`duplicate_id`); a rect
@@ -36,41 +37,167 @@ pub struct Hit {
     border: BorderHit,
 }
 
-/// The tab's floats' shown rects at a size, bottom first; none for now.
-pub fn float_rects(l: Layout, tab: int, cols: int, rows: int) -> List[Rect] {
-    List[Rect]()
-}
-
-/// A float's inside: its rect less the frame; the zero rect for now.
-pub fn float_inside(r: Rect) -> Rect {
-    rect(r.pane, nothing())
-}
-
-/// The tab's floats' panes, bottom first; none for now.
-pub fn floats(l: Layout, tab: int) -> List[int] {
-    List[int]()
-}
-
-/// Whether the tab's floats show; false for now.
-pub fn floats_shown(l: Layout, tab: int) -> bool {
-    false
-}
-
-/// The topmost shown float holding the cell, and its part; none for now.
-pub fn float_at(l: Layout, tab: int, cols: int, rows: int, col: int, row: int) -> FloatHit {
+fn no_float_hit() -> FloatHit {
     FloatHit { pane: -1, part: PART_NONE }
 }
 
-/// What the pointer finds at a cell, top down; nothing for now.
-pub fn hit_at(l: Layout, tab: int, cols: int, rows: int, col: int, row: int) -> Hit {
+fn no_hit() -> Hit {
     Hit { kind: HIT_NONE, pane: -1, part: PART_NONE, border: no_border_hit() }
 }
 
-/// A new float at the default rect; nothing is made for now.
-pub fn new_float(mut l: Layout, tab: int, pane: int, cols: int, rows: int) -> () ! NewFloatRefusal {
+/// `v` held to `low` .. `high`; `low` wins when they cross.
+fn hold(v: int, low: int, high: int) -> int {
+    if v > high && high >= low { return high }
+    if v < low { return low }
+    v
 }
 
-/// A new float given its rect; nothing is made for now.
+/// A float's shown box at a size: its rect held to the area (its size cut to
+/// the area's, then moved in), or the whole area while maximised; nothing
+/// when the area is smaller than a float's minimum.
+fn shown_box(f: Float, cols: int, rows: int) -> Box {
+    if cols < FLOAT_MIN_COLS || rows < FLOAT_MIN_ROWS { return nothing() }
+    if f.max { return area(cols, rows) }
+    let w = if f.cols > cols then cols else f.cols
+    let h = if f.rows > rows then rows else f.rows
+    Box { col: hold(f.col, 1, cols - w + 1), row: hold(f.row, 1, rows - h + 1), cols: w, rows: h }
+}
+
+/// The tab's floats' shown rects at a size, bottom first, each its frame
+/// included; the zero rect while the tab's floats are hidden or the area
+/// is too small. Empty for an unknown tab.
+pub fn float_rects(l: Layout, tab: int, cols: int, rows: int) -> List[Rect] {
+    var out = List[Rect]()
+    let ti = tab_index(l, tab)
+    if ti < 0 { return out }
+    for f in l.tabs[ti].floats {
+        if l.tabs[ti].floats_shown {
+            (mut out).push(rect(f.pane, shown_box(f, cols, rows)))
+        } else {
+            (mut out).push(rect(f.pane, nothing()))
+        }
+    }
+    out
+}
+
+/// A float's inside: its rect less the frame; the zero rect for the zero
+/// rect.
+pub fn float_inside(r: Rect) -> Rect {
+    if r.cols < FLOAT_MIN_COLS || r.rows < FLOAT_MIN_ROWS { return rect(r.pane, nothing()) }
+    Rect { pane: r.pane, col: r.col + 1, row: r.row + 1, cols: r.cols - 2, rows: r.rows - 2 }
+}
+
+/// The tab's floats' panes, bottom first; empty for an unknown tab.
+pub fn floats(l: Layout, tab: int) -> List[int] {
+    var out = List[int]()
+    let ti = tab_index(l, tab)
+    if ti >= 0 {
+        for f in l.tabs[ti].floats { (mut out).push(f.pane) }
+    }
+    out
+}
+
+/// Whether the tab's floats show; false for an unknown tab.
+pub fn floats_shown(l: Layout, tab: int) -> bool {
+    let ti = tab_index(l, tab)
+    ti >= 0 && l.tabs[ti].floats_shown
+}
+
+/// The part of a float's shown box `b` under a cell inside it.
+fn part_of(b: Box, col: int, row: int) -> int {
+    let c = col - b.col
+    let r = row - b.row
+    if r == 0 { return PART_TOP }
+    if r == b.rows - 1 {
+        if c == 0 { return PART_BOTTOM_LEFT }
+        if c == b.cols - 1 { return PART_BOTTOM_RIGHT }
+        return PART_BOTTOM
+    }
+    if c == 0 { return PART_LEFT }
+    if c == b.cols - 1 { return PART_RIGHT }
+    PART_INSIDE
+}
+
+/// The topmost shown float holding the cell, and its part; pane -1 for
+/// none, a hidden layer, a cell outside the area or an unknown tab.
+pub fn float_at(l: Layout, tab: int, cols: int, rows: int, col: int, row: int) -> FloatHit {
+    let ti = tab_index(l, tab)
+    if ti < 0 || !l.tabs[ti].floats_shown || col < 1 || row < 1 || col > cols || row > rows {
+        return no_float_hit()
+    }
+    var i = l.tabs[ti].floats.len - 1
+    while i >= 0 {
+        let b = shown_box(l.tabs[ti].floats[i], cols, rows)
+        if b.cols > 0 && col >= b.col && col < b.col + b.cols && row >= b.row && row < b.row + b.rows {
+            return FloatHit { pane: l.tabs[ti].floats[i].pane, part: part_of(b, col, row) }
+        }
+        i -= 1
+    }
+    no_float_hit()
+}
+
+/// What the pointer finds at a cell, top down: a shown float (top first),
+/// then a drawn border of the split tree, then a tiled pane.
+pub fn hit_at(l: Layout, tab: int, cols: int, rows: int, col: int, row: int) -> Hit {
+    let ti = tab_index(l, tab)
+    if ti < 0 || col < 1 || row < 1 || col > cols || row > rows { return no_hit() }
+    let f = float_at(l, tab, cols, rows, col, row)
+    if f.pane >= 0 { return Hit { kind: HIT_FLOAT, pane: f.pane, part: f.part, border: no_border_hit() } }
+    let b = border_at(l, tab, cols, rows, col, row)
+    if b.node >= 0 { return Hit { kind: HIT_BORDER, pane: -1, part: PART_NONE, border: b } }
+    let p = pane_at(l, tab, cols, rows, col, row)
+    if p >= 0 { return Hit { kind: HIT_PANE, pane: p, part: PART_NONE, border: no_border_hit() } }
+    no_hit()
+}
+
+/// Whether some float of the tab was given exactly this rect.
+fn taken(t: Tab, b: Box) -> bool {
+    for f in t.floats {
+        if f.col == b.col && f.row == b.row && f.cols == b.cols && f.rows == b.rows { return true }
+    }
+    false
+}
+
+/// A new float's rect: half the area each way (at least a float's minimum),
+/// centred; where a float has that rect already, 2 columns right and 1 row
+/// down until free, and centred again when that would leave the area. The
+/// area holds a float's minimum.
+fn default_box(t: Tab, cols: int, rows: int) -> Box {
+    var w = cols / 2
+    if w < FLOAT_MIN_COLS { w = FLOAT_MIN_COLS }
+    var h = rows / 2
+    if h < FLOAT_MIN_ROWS { h = FLOAT_MIN_ROWS }
+    let centred = Box { col: (cols - w) / 2 + 1, row: (rows - h) / 2 + 1, cols: w, rows: h }
+    var b = copy centred
+    while taken(t, b) {
+        b.col += 2
+        b.row += 1
+        if b.col + w - 1 > cols || b.row + h - 1 > rows { return centred }
+    }
+    b
+}
+
+/// A float on top of the tab's floats, which show; it takes focus.
+fn add_float(mut t: Tab, pane: int, b: Box) {
+    (mut t.floats).push(Float { pane: pane, col: b.col, row: b.row, cols: b.cols, rows: b.rows, max: false })
+    t.floats_shown = true
+    focus_on(mut t, pane)
+}
+
+/// A new float in tab `tab` at the default rect for the area: on top,
+/// focused, the tab's floats shown. The active tab does not change.
+pub fn new_float(mut l: Layout, tab: int, pane: int, cols: int, rows: int) -> () ! NewFloatRefusal {
+    if pane < 1 { return bad_id }
+    let ti = tab_index(l, tab)
+    if ti < 0 { return no_tab }
+    if locate(l, pane).tab >= 0 { return duplicate_id }
+    if cols < FLOAT_MIN_COLS || rows < FLOAT_MIN_ROWS { return too_small }
+    let b = default_box(l.tabs[ti], cols, rows)
+    add_float(mut l.tabs[ti], pane, b)
+}
+
+/// A new float given its rect (frame included; the area may show it held
+/// in), as `new_float` makes one.
 pub fn new_float_at(
     mut l: Layout,
     tab: int,
@@ -82,13 +209,61 @@ pub fn new_float_at(
     cols: int,
     rows: int,
 ) -> () ! NewFloatRefusal {
+    if pane < 1 { return bad_id }
+    let ti = tab_index(l, tab)
+    if ti < 0 { return no_tab }
+    if locate(l, pane).tab >= 0 { return duplicate_id }
+    if col < 1 || row < 1 || width < FLOAT_MIN_COLS || height < FLOAT_MIN_ROWS { return bad_rect }
+    if cols < FLOAT_MIN_COLS || rows < FLOAT_MIN_ROWS { return too_small }
+    add_float(mut l.tabs[ti], pane, Box { col: col, row: row, cols: width, rows: height })
 }
 
-/// Move a float; nothing moves for now.
+/// The float's index in its tab, or a refusal.
+struct Found {
+    tab: int,
+    float: int,
+}
+
+fn find_float(l: Layout, pane: int) -> Found ! FloatRefusal {
+    let w = locate(l, pane)
+    if w.tab < 0 { return no_pane }
+    if w.float < 0 { return not_float }
+    Found { tab: w.tab, float: w.float }
+}
+
+/// The float's shown box with its maximised state dropped: what a move or a
+/// resize starts from.
+fn restored_box(f: Float, cols: int, rows: int) -> Box {
+    var g = copy f
+    g.max = false
+    shown_box(g, cols, rows)
+}
+
+/// Give the float the rect `b`, no longer maximised.
+fn set_box(mut f: Float, b: Box) {
+    f.col = b.col
+    f.row = b.row
+    f.cols = b.cols
+    f.rows = b.rows
+    f.max = false
+}
+
+/// Move a float by `dcol` columns and `drow` rows from where it shows,
+/// held to the area; the rect it shows at is the one it keeps. A maximised
+/// float is restored first. Nothing changes in an area too small to show
+/// it.
 pub fn move_float(mut l: Layout, pane: int, dcol: int, drow: int, cols: int, rows: int) -> () ! FloatRefusal {
+    let at = find_float(l, pane)?
+    let b = restored_box(l.tabs[at.tab].floats[at.float], cols, rows)
+    if b.cols == 0 { return }
+    let moved = Box { col: hold(b.col + dcol, 1, cols - b.cols + 1), row: hold(b.row + drow, 1, rows - b.rows + 1),
+        cols: b.cols, rows: b.rows }
+    set_box(mut l.tabs[at.tab].floats[at.float], moved)
 }
 
-/// Move one edge of a float; nothing moves for now.
+/// Move the edge on `direction`'s side of a float by `cells` outward (a
+/// negative count inward), from where it shows: never past the area, never
+/// below a float's minimum. A maximised float is restored first.
 pub fn resize_float(
     mut l: Layout,
     pane: int,
@@ -97,9 +272,24 @@ pub fn resize_float(
     cols: int,
     rows: int,
 ) -> () ! FloatRefusal {
+    assert(direction >= LEFT && direction <= DOWN, "layout-resize-float-direction")
+    let at = find_float(l, pane)?
+    let b = restored_box(l.tabs[at.tab].floats[at.float], cols, rows)
+    if b.cols == 0 { return }
+    var c0 = b.col
+    var c1 = b.col + b.cols - 1
+    var r0 = b.row
+    var r1 = b.row + b.rows - 1
+    if direction == RIGHT { c1 = hold(c1 + cells, c0 + FLOAT_MIN_COLS - 1, cols) }
+    if direction == LEFT { c0 = hold(c0 - cells, 1, c1 - FLOAT_MIN_COLS + 1) }
+    if direction == DOWN { r1 = hold(r1 + cells, r0 + FLOAT_MIN_ROWS - 1, rows) }
+    if direction == UP { r0 = hold(r0 - cells, 1, r1 - FLOAT_MIN_ROWS + 1) }
+    set_box(mut l.tabs[at.tab].floats[at.float], Box { col: c0, row: r0, cols: c1 - c0 + 1, rows: r1 - r0 + 1 })
 }
 
-/// Give a float a rect; nothing changes for now.
+/// Give a float a rect: its size held to a float's minimum and to the area,
+/// then its corner held so that it lies in the area. Not maximised after.
+/// Nothing changes in an area too small to show it.
 pub fn place_float(
     mut l: Layout,
     pane: int,
@@ -110,24 +300,121 @@ pub fn place_float(
     cols: int,
     rows: int,
 ) -> () ! FloatRefusal {
+    let at = find_float(l, pane)?
+    if cols < FLOAT_MIN_COLS || rows < FLOAT_MIN_ROWS { return }
+    let w = hold(width, FLOAT_MIN_COLS, cols)
+    let h = hold(height, FLOAT_MIN_ROWS, rows)
+    let b = Box { col: hold(col, 1, cols - w + 1), row: hold(row, 1, rows - h + 1), cols: w, rows: h }
+    set_box(mut l.tabs[at.tab].floats[at.float], b)
 }
 
-/// Centre a float; nothing moves for now.
+/// Centre a float in the area at the size it shows at (restored first when
+/// maximised).
 pub fn centre_float(mut l: Layout, pane: int, cols: int, rows: int) -> () ! FloatRefusal {
+    let at = find_float(l, pane)?
+    let b = restored_box(l.tabs[at.tab].floats[at.float], cols, rows)
+    if b.cols == 0 { return }
+    let c = Box { col: (cols - b.cols) / 2 + 1, row: (rows - b.rows) / 2 + 1, cols: b.cols, rows: b.rows }
+    set_box(mut l.tabs[at.tab].floats[at.float], c)
 }
 
-/// Maximise a float, or restore it; nothing changes for now.
+/// Maximise a float to the whole area, or restore it; its rect is kept.
 pub fn maximise_float(mut l: Layout, pane: int) -> () ! FloatRefusal {
+    let at = find_float(l, pane)?
+    l.tabs[at.tab].floats[at.float].max = !l.tabs[at.tab].floats[at.float].max
 }
 
-/// Show or hide a tab's floats; nothing changes for now.
+/// Show a tab's floats, focusing the most recently focused one (raised), or
+/// hide them, focus going to the most recently focused tiled pane.
 pub fn show_floats(mut l: Layout, tab: int, shown: bool) -> () ! ShowRefusal {
+    let ti = tab_index(l, tab)
+    if ti < 0 { return no_tab }
+    if l.tabs[ti].floats.len == 0 { return no_floats }
+    l.tabs[ti].floats_shown = shown
+    if !shown {
+        settle_focus(mut l.tabs[ti])
+        return
+    }
+    var pick = -1
+    var i = 0
+    while i < l.tabs[ti].focus_order.len && pick < 0 {
+        if float_of(l.tabs[ti], l.tabs[ti].focus_order[i]) >= 0 { pick = l.tabs[ti].focus_order[i] }
+        i += 1
+    }
+    if pick >= 0 { focus_on(mut l.tabs[ti], pick) }
 }
 
-/// Make a tiled pane a float; nothing changes for now.
+/// Lift a tiled pane out of its tree (its sibling takes its parent's place,
+/// as a close leaves it) and make it the top float at the default rect,
+/// focused, the tab's floats shown. Its tab is unzoomed.
 pub fn float_pane(mut l: Layout, pane: int, cols: int, rows: int) -> () ! FloatPaneRefusal {
+    let w = locate(l, pane)
+    if w.tab < 0 { return no_pane }
+    if w.float >= 0 { return not_tiled }
+    let ti = w.tab
+    let s = l.tabs[ti].nodes[w.leaf].parent
+    if s < 0 { return last_tiled }
+    if cols < FLOAT_MIN_COLS || rows < FLOAT_MIN_ROWS { return too_small }
+    let b = default_box(l.tabs[ti], cols, rows)
+    l.tabs[ti].zoomed = false
+    let sibling = if l.tabs[ti].nodes[s].first == w.leaf {
+        l.tabs[ti].nodes[s].second
+    } else {
+        l.tabs[ti].nodes[s].first
+    }
+    replace_child(mut l.tabs[ti], l.tabs[ti].nodes[s].parent, s, sibling)
+    release(mut l.tabs[ti], s)
+    release(mut l.tabs[ti], w.leaf)
+    add_float(mut l.tabs[ti], pane, b)
 }
 
-/// Tile a float; nothing changes for now.
+/// Put `pane` in a new leaf after `leaf`, which becomes a split at share
+/// 5000 along `axis`.
+fn graft(mut t: Tab, leaf: int, axis: int, pane: int) {
+    let parent = t.nodes[leaf].parent
+    let s = alloc(mut t, take Node {
+        kind: SPLIT,
+        pane: 0,
+        axis: axis,
+        first: -1,
+        second: -1,
+        share: SHARE_HALF,
+        parent: parent,
+    })
+    let n = alloc(mut t, take Node {
+        kind: LEAF,
+        pane: pane,
+        axis: COLS,
+        first: -1,
+        second: -1,
+        share: 0,
+        parent: s,
+    })
+    t.nodes[s].first = leaf
+    t.nodes[s].second = n
+    replace_child(mut t, parent, leaf, s)
+    t.nodes[leaf].parent = s
+}
+
+/// Tile a float: it is split in after the most recently focused tiled pane,
+/// side by side when that pane is more than twice as wide as it is tall (in
+/// cells), stacked otherwise, and keeps focus. Refused as `split` refuses a
+/// pane too small to halve. Its tab is unzoomed.
 pub fn embed_pane(mut l: Layout, pane: int, cols: int, rows: int) -> () ! EmbedRefusal {
+    let w = locate(l, pane)
+    if w.tab < 0 { return no_pane }
+    if w.float < 0 { return not_float }
+    let ti = w.tab
+    let target = tiled_focus(l.tabs[ti])
+    let leaf = leaf_of(l.tabs[ti], target)
+    if leaf < 0 { return too_small }
+    let b = node_box(l.tabs[ti], leaf, cols, rows)
+    let axis = if b.cols > 2 * b.rows then COLS else ROWS
+    let extent = if axis == COLS then b.cols else b.rows
+    if extent < 2 * minimum(axis) + 1 { return too_small }
+    drop_float(mut l.tabs[ti], w.float)
+    l.tabs[ti].zoomed = false
+    graft(mut l.tabs[ti], leaf, axis, pane)
+    if l.tabs[ti].floats.len == 0 { l.tabs[ti].floats_shown = true }
+    focus_on(mut l.tabs[ti], pane)
 }

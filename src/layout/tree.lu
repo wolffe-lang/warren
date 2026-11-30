@@ -1,10 +1,12 @@
 //! member: true
 //! Finding tabs and panes, walking a tab's tree, and the arena's slots.
 
-/// Where a pane lives: its tab's index and its leaf's slot, or -1s.
+/// Where a pane lives: its tab's index and its leaf's slot, or for a float
+/// its index among the tab's floats (the other -1); all -1 for none.
 struct Where {
     tab: int,
     leaf: int,
+    float: int,
 }
 
 /// The index of the tab with this id, or -1.
@@ -27,14 +29,103 @@ fn leaf_of(t: Tab, pane: int) -> int {
     -1
 }
 
+/// The index of the float holding `pane` among the tab's floats, or -1.
+fn float_of(t: Tab, pane: int) -> int {
+    var i = 0
+    while i < t.floats.len {
+        if t.floats[i].pane == pane { return i }
+        i += 1
+    }
+    -1
+}
+
+/// A pane's tab and its leaf, or its float: every pane id, tiled or
+/// floating, is found here, so an id is unique across both.
 fn locate(l: Layout, pane: int) -> Where {
     var ti = 0
     while ti < l.tabs.len {
         let leaf = leaf_of(l.tabs[ti], pane)
-        if leaf >= 0 { return Where { tab: ti, leaf: leaf } }
+        if leaf >= 0 { return Where { tab: ti, leaf: leaf, float: -1 } }
+        let f = float_of(l.tabs[ti], pane)
+        if f >= 0 { return Where { tab: ti, leaf: -1, float: f } }
         ti += 1
     }
-    Where { tab: -1, leaf: -1 }
+    Where { tab: -1, leaf: -1, float: -1 }
+}
+
+/// Whether the pane is on a layer the tab shows: tiled, or a float while
+/// the tab's floats show.
+fn on_shown_layer(t: Tab, pane: int) -> bool {
+    if leaf_of(t, pane) >= 0 { return true }
+    t.floats_shown && float_of(t, pane) >= 0
+}
+
+/// The most recently focused tiled pane: the focus when it is tiled, the
+/// pane a zoomed tab shows, and the one a float embeds beside.
+fn tiled_focus(t: Tab) -> int {
+    for p in t.focus_order {
+        if leaf_of(t, p) >= 0 { return p }
+    }
+    t.focus
+}
+
+/// Raise the float at index `f` to the top of its tab's floats.
+fn raise(mut t: Tab, f: int) {
+    if f < 0 || f >= t.floats.len - 1 { return }
+    let top = copy t.floats[f]
+    var i = f
+    while i + 1 < t.floats.len {
+        t.floats[i] = copy t.floats[i + 1]
+        i += 1
+    }
+    t.floats[t.floats.len - 1] = top
+}
+
+/// Lower the float at index `f` to the bottom of its tab's floats.
+fn lower(mut t: Tab, f: int) {
+    if f <= 0 || f >= t.floats.len { return }
+    let bottom = copy t.floats[f]
+    var i = f
+    while i > 0 {
+        t.floats[i] = copy t.floats[i - 1]
+        i -= 1
+    }
+    t.floats[0] = bottom
+}
+
+/// Remove the float at index `f`; the floats above it move down.
+fn drop_float(mut t: Tab, f: int) {
+    var i = f
+    while i + 1 < t.floats.len {
+        t.floats[i] = copy t.floats[i + 1]
+        i += 1
+    }
+    let _gone = (mut t.floats).pop() else { return }
+}
+
+/// Focus on a shown layer: with no floats the layer flag goes back to
+/// shown; a focus on a hidden layer (or on a pane gone) moves to the most
+/// recently focused pane on a shown layer, and a float taking focus is
+/// raised.
+fn settle_focus(mut t: Tab) {
+    if t.floats.len == 0 { t.floats_shown = true }
+    var pick = -1
+    var i = 0
+    while i < t.focus_order.len && pick < 0 {
+        if on_shown_layer(t, t.focus_order[i]) { pick = t.focus_order[i] }
+        i += 1
+    }
+    if pick >= 0 { focus_on(mut t, pick) }
+}
+
+/// The pane takes its tab's focus and goes first in its focus order; a
+/// float that takes focus is raised (the focused float is always the top
+/// one).
+fn focus_on(mut t: Tab, pane: int) {
+    t.focus = pane
+    to_front(mut t.focus_order, pane)
+    let f = float_of(t, pane)
+    raise(mut t, f)
 }
 
 /// The id of the tab holding `pane`, or -1.

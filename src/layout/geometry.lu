@@ -92,16 +92,17 @@ fn place(t: Tab, i: int, b: Box, visible: bool, mut out: List[Rect]) {
 }
 
 /// One rect per pane in tree order; with `zoom`, a zoomed tab shows only
-/// its focused pane.
+/// its most recently focused tiled pane (the focus, unless a float has it).
 fn tab_rects(t: Tab, cols: int, rows: int, zoom: bool) -> List[Rect] {
     var out = List[Rect]()
     let whole = area(cols, rows)
     let visible = whole.cols > 0
     if zoom && t.zoomed {
+        let shown = tiled_focus(t)
         var ps = List[int]()
         leaves(t, t.root, mut ps)
         for p in ps {
-            if p == t.focus && visible {
+            if p == shown && visible {
                 (mut out).push(rect(p, whole))
             } else {
                 (mut out).push(rect(p, nothing()))
@@ -148,12 +149,13 @@ pub fn borders(l: Layout, tab: int, cols: int, rows: int) -> List[Border] {
     out
 }
 
-/// The pane whose rect holds the cell; -1 for a border, a cell outside
-/// the area or an unknown tab.
+/// The tiled pane whose rect holds the cell; -1 for a border, a cell
+/// outside the area or an unknown tab. Floats are not seen here: `hit_at`
+/// looks at them first.
 pub fn pane_at(l: Layout, tab: int, cols: int, rows: int, col: int, row: int) -> int {
     let ti = tab_index(l, tab)
     if ti < 0 || col < 1 || row < 1 || col > cols || row > rows { return -1 }
-    if l.tabs[ti].zoomed { return l.tabs[ti].focus }
+    if l.tabs[ti].zoomed { return tiled_focus(l.tabs[ti]) }
     var i = l.tabs[ti].root
     var b = area(cols, rows)
     loop {
