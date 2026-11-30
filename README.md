@@ -77,7 +77,9 @@ in panes may write the clipboard too; by default they may not. `vt-dump` is a di
   cursor shapes, and the device attribute and status answers. No sixel and no
   images. Its screens are held, cell for cell, to a pinned reference emulator.
 - **Panes and tabs.** A split tree inside tabs, with layouts as a declarative
-  file from the start. Floating panes come later.
+  file from the start. Floating panes come next: the layout module holds
+  them (docs/LAYOUT.md, Floats); drawing them, their keys and the mouse are
+  planned.
 - **Keys you can see.** Modes with an always-visible hint bar, plus a
   configurable prefix (Ctrl-Space by default).
 - **Mouse on by default,** passed through to a program that asks for reports.
