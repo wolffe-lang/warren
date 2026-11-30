@@ -818,7 +818,7 @@ and after that wait went, in turn, twice each: a keystroke in a split went from
 2.6 ms to 0.5 ms (p50), and beside the flooding neighbour, which still streams,
 from 19 ms to 17 ms. A client's mode
 change repaints only its own bar: revealing the prefix table (the mode field
-and hint line) is 626 bytes at 80x24, and entering pane mode 854 bytes. Resize
+and hint line) is 626 bytes at 80x24, and entering pane mode 888 bytes (854 before its hint line counted the two float keys). Resize
 mode has no idle timeout; its arrows and letter keys keep resizing until
 Escape, Enter or the prefix leaves it.
 
