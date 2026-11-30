@@ -140,6 +140,9 @@ pub fn structure(l: layout.Layout) -> str {
             if n.kind != layout.FREE { live += 1 }
         }
         if live != visited { return "tab {t.id} arena holds {live} nodes, {visited} reachable" }
+        let tiled = panes.len
+        let float_why = floats_whole(t, mut seen, mut panes)
+        if float_why.len > 0 { return float_why }
         if t.focus_order.len != panes.len {
             return "tab {t.id} focus order has {t.focus_order.len} of {panes.len} panes"
         }
@@ -154,8 +157,43 @@ pub fn structure(l: layout.Layout) -> str {
         for p in panes {
             if (order[p] else 0) != 1 { return "tab {t.id} focus order lacks {p}" }
         }
+        let focus_why = focus_shown(t, tiled, panes)
+        if focus_why.len > 0 { return focus_why }
     }
     if !active { return "active tab {l.active} does not exist" }
+    ""
+}
+
+/// A tab's floats: ids at least 1 and unique among every pane seen so far
+/// (each added to `panes`), rects starting at column and row 1 or after and
+/// at least a float's minimum, and a tab with no float showing its (empty)
+/// layer.
+fn floats_whole(t: layout.Tab, mut seen: Map[int, int], mut panes: List[int]) -> str {
+    for f in t.floats {
+        if f.pane < 1 { return "float id {f.pane} below 1" }
+        if (seen[f.pane] else 0) == 1 { return "pane {f.pane} appears twice" }
+        seen[f.pane] = 1
+        (mut panes).push(f.pane)
+        if f.col < 1 || f.row < 1 { return "float {f.pane} at {f.col},{f.row}" }
+        if f.cols < layout.FLOAT_MIN_COLS || f.rows < layout.FLOAT_MIN_ROWS {
+            return "float {f.pane} is {f.cols}x{f.rows}, below the minimum"
+        }
+    }
+    if t.floats.len == 0 && !t.floats_shown { return "tab {t.id} hides floats it does not have" }
+    ""
+}
+
+/// The focus is on a shown layer: a tiled pane (the first `tiled` of
+/// `panes`), or the top float while the tab's floats show.
+fn focus_shown(t: layout.Tab, tiled: int, panes: List[int]) -> str {
+    var i = 0
+    while i < tiled {
+        if panes[i] == t.focus { return "" }
+        i += 1
+    }
+    if !t.floats_shown { return "tab {t.id} focus {t.focus} is a float while its floats are hidden" }
+    let top = t.floats.len - 1
+    if top < 0 || t.floats[top].pane != t.focus { return "tab {t.id} focus {t.focus} is not the top float" }
     ""
 }
 
@@ -333,6 +371,23 @@ pub fn same_layout(a: layout.Layout, b: layout.Layout) -> bool {
         if !same_ints(a.tabs[i].focus_order, b.tabs[i].focus_order) { return false }
         if !same_bytes(a.tabs[i].name, b.tabs[i].name) { return false }
         if !same_tree(a.tabs[i], a.tabs[i].root, b.tabs[i], b.tabs[i].root) { return false }
+        if !same_floats(a.tabs[i], b.tabs[i]) { return false }
+        i += 1
+    }
+    true
+}
+
+/// The same floats, in the same order, and the same layer flag.
+fn same_floats(a: layout.Tab, b: layout.Tab) -> bool {
+    if a.floats_shown != b.floats_shown || a.floats.len != b.floats.len { return false }
+    var i = 0
+    while i < a.floats.len {
+        let x = copy a.floats[i]
+        let y = copy b.floats[i]
+        if x.pane != y.pane || x.col != y.col || x.row != y.row || x.cols != y.cols || x.rows != y.rows ||
+            x.max != y.max {
+            return false
+        }
         i += 1
     }
     true
