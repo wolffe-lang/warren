@@ -65,8 +65,54 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tools/gate unit
-  linux:
+  # The oracle image, cached by its recipe (ci/oracle.Containerfile and the
+  # ci/apt-retry it copies in), in a job of its own: the Linux nightly's gate
+  # step alone takes 345 of a hosted job's 360 minutes, so a cold build's fetch
+  # ladder cannot share the linux job. The linux job restores what this job
+  # restored or built, and tools/in-container still holds it to the package
+  # and binary pins there. A package mirror that does not answer after the
+  # bounded retries ends this job with FETCH-FAILURE (exit 75), and the tier's
+  # verdict names it so: no gate step ran.
+  image:
     needs: plan
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'linux') }}
+    runs-on: ubuntu-24.04
+    # The image step's 180 minutes, plus 10 for the checkout and the cache.
+    timeout-minutes: 190
+    outputs:
+      fetch: ${{ steps.image.outputs.fetch }}
+    env:
+      WARREN_ENGINE: docker
+      WARREN_CPUS: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the oracle image
+        id: image-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/oracle-image
+          key: warren-oracle-image-${{ hashFiles('ci/oracle.Containerfile', 'ci/apt-retry') }}
+      # Worst case of the fetch ladder in ci/oracle.Containerfile: 9,900 s
+      # (165 min), plus 12.5 min for the base image, the offline install, the
+      # layer export and the image save, so an exhausted ladder ends in its
+      # FETCH-FAILURE exit 75 before this timeout. ci/oracle-image-test.py
+      # holds the two together.
+      - name: Restore or build the oracle image (package fetch)
+        id: image
+        timeout-minutes: 180
+        run: |
+          status=0
+          python3 -I ci/oracle-image --tag "$(python3 -I ci/oracle-image --print-tag)" --cache "$RUNNER_TEMP/oracle-image" || status=$?
+          if [ "$status" = 75 ]; then echo 'fetch=failure' >> "$GITHUB_OUTPUT"; fi
+          exit "$status"
+      - name: Save the oracle image for later runs
+        if: ${{ steps.image-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/oracle-image
+          key: ${{ steps.image-cache.outputs.cache-primary-key }}
+  linux:
+    needs: [plan, image]
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'linux') }}
     runs-on: ubuntu-24.04
     # The gate step's limit is ci/tiers.py's LIMITS, or NIGHTLY_LIMITS for the
@@ -79,6 +125,12 @@ jobs:
       minutes: ${{ steps.limit.outputs.minutes }}
     steps:
       - uses: actions/checkout@v4
+      - name: Restore the oracle image the image job restored or built
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/oracle-image
+          key: warren-oracle-image-${{ hashFiles('ci/oracle.Containerfile', 'ci/apt-retry') }}
+          fail-on-cache-miss: true
       - id: gate
         timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.profile == 'nightly') && 345 || 110 }}
         run: |
@@ -87,6 +139,7 @@ jobs:
         env:
           WARREN_ENGINE: docker
           WARREN_CPUS: '0'
+          WARREN_IMAGE_CACHE: ${{ runner.temp }}/oracle-image
           WARREN_FUZZ_PROFILE: ${{ (github.event_name == 'schedule' || inputs.profile == 'nightly') && 'nightly' || 'pull-request' }}
       - id: limit
         if: ${{ always() }}
@@ -123,7 +176,7 @@ jobs:
           path: target/gate
   tier:
     name: tier ${{ needs.plan.outputs.tier }}
-    needs: [plan, plan-test, linux, macos]
+    needs: [plan, plan-test, image, linux, macos]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
