@@ -454,7 +454,7 @@ runs the goldens, tiled and float, and the compatibility row, or a slice of
 sequences at one size (`SIZE FIRST COUNT`, the same seeds; `SIZE FIRST COUNT
 floats` for the float sequences), for the checked machine and the reference
 interpreter, whose step budgets hold a few dozen sequences a run
-(`tests/layout/rig/slices.py` sums 200 a size and 40 float sequences on the
+(`tests/layout/rig/slices.py` sums 200 a size and 20 float sequences on the
 first, 50 and 10 on the second); `src/layout_test.lu` puts the goldens, the
 arena-free form's rows, four sequences with the constructed grids at each size,
 and the float goldens, the compatibility row and four float sequences at each
