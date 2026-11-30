@@ -575,7 +575,8 @@ its table:
 | `h j k l`, arrows | focus left, down, up, right |
 | `o` | focus the next pane |
 | `H J K L` | move a border of the focused pane left, down, up, right (its own on that side, else the one on the other side), 2 columns or 1 row |
-| `z` | zoom the focused pane, or unzoom |
+| `z` | zoom the focused pane, or unzoom; a focused float is maximised to the whole area, or put back |
+| `f` | show or hide the tab's floats; with none, a new float |
 | `=` | every split of the tab back to halves |
 | `x` | close the focused pane, after `y` |
 | `c` | a new tab |
@@ -590,7 +591,8 @@ its table:
 
 A key that is not in the table is dropped. The four sticky modes keep taking
 their keys until Esc or Enter (Ctrl-Space goes to the prefix from them): pane
-mode `| - h j k l` (and arrows) `x z o =`; tab mode `h l` (arrows, `n p`)
+mode `| - h j k l` (and arrows) `x z o =`, `f` the floats as after the
+prefix, `e` embed the focused float or float the focused tiled pane; tab mode `h l` (arrows, `n p`)
 previous and next, `c` new, `x` close, `r` rename, `1`-`9`; resize mode `h j k
 l` (arrows, `H J K L`) and `=`; session mode `d`. Locked mode passes every key
 to the pane, the prefix included, and is left only with Ctrl-g. A close (`x`)
@@ -609,6 +611,39 @@ normal and locked mode, and are dropped in the others.
 A refused split or new tab (too small, the pane limit, the memory budget, a
 program that did not start) leaves everything as it was and is named on that
 client's hint line for 2 s; a focus move with no neighbour does nothing.
+
+**Floats.** A tab's floats (LAYOUT.md, Floats) are panes drawn over its tiled
+panes, bottom first, the focused one on top. The prefix's `f` (and pane mode's)
+shows or hides them together; showing focuses the most recently focused float,
+hiding the most recently focused tiled pane. In a tab with none, `f` makes one:
+a shell, in the focused pane's directory as a split's is, at the default rect
+(half the tab area each way with its frame, centred), on top and focused. It
+counts in the session's 32 panes, and is refused as a split is (`float
+refused: 32 panes a session`, the memory budget, a program that did not
+start). Pane mode's `e` tiles the focused float beside the most recently
+focused tiled pane, or makes the focused tiled pane a float at the default
+rect (never the tab's last tiled pane). `z` on a focused float maximises it to
+the whole area and `z` again puts it back; the tab's zoom is not touched, and a
+shown float is drawn over a zoomed pane. When the tab's last tiled pane closes,
+its top float takes its place in the tree. A float's program hears its
+inside's size (its rect less the frame); a float the area cannot hold is held
+to it, and is back where it was when the area grows. A float hidden, or in a
+tab not shown, keeps its size. A tab whose floats are hidden carries `^` on
+the bar, after its other marks.
+
+The owner map gives each frame cell of the tab's float k (bottom first) the
+code -2 - k, and the frame's glyphs are border cells: `┌ ─ ┐ │ └ ┘`, with
+` pN ` (the pane's id) in the top edge from its third column, cut at the
+corner, in the focus colour when the float is focused (no tiled border is lit
+while a float has the focus). A tiled pane's cells under a float are not
+composed; when the float hides, moves or closes they are composed from the
+pane's live emulator, which went on being fed: nothing beneath is asked to
+redraw. A tiled wide glyph whose right half a float covers is sent one
+column wide, and one whose left half a float covers leaves its right half
+blank in its rendition. The cursor is drawn only on a cell the owner map gives
+the focused pane, so the cursor of a focused tiled pane beneath a float is not
+drawn. A mouse press is still hit-tested against the tiled panes alone: a
+press on a float's cell focuses the tiled pane beneath it.
 
 Alt+w closes other panes immediately but asks before the final close:
 Escape or any non-yes key keeps the session, and `y` confirms. The warning
@@ -770,8 +805,9 @@ too (`scroll-live-edit` in the pane rows: a line the pane wrote while the
 window looked back is drawn when the window closes, and none of its rows
 stays).
 Each frame cell is computed once an image (`src/compose_damage_test.lu`; the
-damage-limited image equals a full rescan for two clients over seeded streams
-and over every corpus stream, `src/compose_corpus_rows.lu`).
+damage-limited image equals a full rescan for two clients over seeded streams,
+with two floats over a split moved, resized, raised, hidden and shown between
+the chunks too, and over every corpus stream, `src/compose_corpus_rows.lu`).
 Measured on Linux (`MEASURE` in the pane rows): a focus change between two
 panes side by side at 80x24 is a 600-byte image and among three panes 314
 bytes; a keystroke's image holds only the focused pane's cells; a split's new
@@ -822,9 +858,16 @@ exact frame, across a minute too (every cell but the clock's, which reads the
 host's time); line one at 20, 80 and 200 columns and with nine tabs at 40, the
 zoom mark, the activity and bell marks, the clock and its minute, and (with
 /proc) the threads and resident size a pane and a pane's resident cost from
-1 to 32 tabs. The gate runs every row in the
-pane rows' default list, the mouse rows among them, then the pane-count refusal
-and, on Linux, the rows that read /proc. The client rows drive the same
+1 to 32 tabs; and floats: a new float's frame, label and size, keys reaching
+it, hiding and showing it over a tiled pane that wrote beneath it, the clamp
+to a small client and back, the occluded cursor, embedding a float and
+floating a tiled pane, the last tiled pane's close, tabs, zoom, maximise, two
+clients, the bytes of a show, a hide and a keystroke, wide glyphs under its
+edges and the `^` mark, then (with /proc) a flat resident size over 200 float
+opens and closes and a float's resident cost from 1 to 31 floats. The gate
+runs every row in the pane rows' default list, the mouse rows among them, then
+the pane-count refusals (tabs, and a float) and, on Linux, the rows that read
+/proc. The client rows drive the same
 split end to end through the real client. The key table itself is held by `src/keys_test.lu` (every binding's
 step, the hint lines at 80 and 40 columns, the key list, the command line),
 natively, on the checked machine and under lupin. Differences from tmux, by ruling:
