@@ -31,6 +31,10 @@ the screen: they are taken out before the replay.
   C10 (after C7) saved and restored: `warren new -s keep` in one directory, `warren split-right -c` another typed in
      its pane, a detach and `warren kill-server`; then `warren new -d -s probe` says it restored keep, and in
      `warren attach -t keep` each pane's `pwd` is its own directory, the border drawn
+  C11 (after C9, before its detach) a float: Ctrl-Space and f draw a frame whose top edge reads back as
+     `┌─ pN ─…┐` and whose bottom corners as `└` and `┘` (box-drawing glyphs, never `?`); a command typed in it
+     prints inside the frame from a shell that is neither the console's nor a tiled pane's; Ctrl-Space and f
+     again hide it, no corner left
 ROWS is a comma list (default all). Each row prints PASS or FAIL by name with the firmware and keyboard. The last
 line says how the run ended:
   CONSOLE-ROWS FIRMWARE KEYBOARD: PASS (N rows: …)   every asked row passed: exit 0 (exit 1 when no row ran)
@@ -57,7 +61,7 @@ ap.add_argument('iso', type=Path)
 ap.add_argument('work', type=Path)
 ap.add_argument('firmware', choices=['bios', 'uefi'])
 ap.add_argument('keyboard', choices=['usb', 'ps2'])
-ap.add_argument('rows', nargs='?', default='C0,C1,C2,C3,C4,C5,C6,C7,C8,C9,C10')
+ap.add_argument('rows', nargs='?', default='C0,C1,C2,C3,C4,C5,C6,C7,C8,C9,C10,C11')
 args = ap.parse_args()
 ROWS = args.rows.split(',')
 FW, KBD = args.firmware, args.keyboard
@@ -356,6 +360,23 @@ try:
         row('C9', st9 is not None and st9[1] == '0' and st9[2] == 'has',
             f'warren capture-pane -p -t p2 typed in a pane: exit {st9[1] if st9 else "?"}; the other pane\'s C3 line '
             f'{"held" if st9 and st9[2] == "has" else "not held"}')
+    prefix_then('f')
+    pump(2)
+    top = until_screen(r'┌─ p(\d+) ─+┐', 15)
+    lines = screen()
+    bottom = shown(r'└─+┘', lines)
+    typed(b'echo C11-$$-F\r')
+    inside = until_screen(r'│C11-(\d+)-F', 15)
+    prefix_then('f')
+    pump(2)
+    lines = screen()
+    gone = shown('┌', lines) is None and shown('┘', lines) is None
+    if 'C11' in ROWS:
+        tiled = {right[1] if right else '', left[1] if left else '', console_pid}
+        ok = top is not None and bottom is not None and inside is not None and inside[1] not in tiled and gone
+        row('C11', ok, f'Ctrl-Space and f: top edge {top[0][:24] if top else "not read"}…, bottom corners '
+            f'{bottom is not None}; the float\'s shell {inside[1] if inside else "?"} (tiled {sorted(tiled)}); hidden '
+            f'again: {gone}' + ('' if ok else '; screen: ' + ' | '.join(line for line in lines if line)[-400:]))
     prefix_then('d')
     until_stream(r'\[detached from con\]', 20, s81)
     until_stream(r'[$#] $', 10, s81)
