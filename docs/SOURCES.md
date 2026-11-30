@@ -319,6 +319,28 @@ The protocol lane did not read multiplexers' protocols or any source on the
 never-read list. Its codec/model rows open no socket, pty or child process;
 existing oracle gates remain black-box binary runs.
 
+## Consulted for floating panes (fetched 2026-11-30)
+
+Documents only, each fetched with an undisguised client. Three are new. The
+rest were read again and still have the digests listed above: tmux's
+CHANGES at 3.8, zellij's change log and default key preset at 0.46.0, and its
+keybinding actions, command line actions, layout and mouse binding pages;
+herdr's change log and configuration and keyboard pages at 0.9.5. zellij's
+documentation is published from the site's `main`, so two of its pages read
+differently from the survey's copies.
+
+| Document | Source | Bytes | SHA-256 |
+|---|---|---|---|
+| tmux.1 at 3.8 | https://raw.githubusercontent.com/tmux/tmux/3.8/tmux.1 | 228082 | `d6611e8b8f3f0a1ad6a15eef62035a083f16c1d6778ee39baf63229e6af2476f` |
+| zellij docs/options.md | https://raw.githubusercontent.com/zellij-org/zellij-org.github.io/main/docs/src/options.md | 31737 | `762b72db424c409f885418e9a122459430f117da17b85786023ccbb4510e1f85` |
+| zellij docs/SUMMARY.md | https://raw.githubusercontent.com/zellij-org/zellij-org.github.io/main/docs/src/SUMMARY.md | 3796 | `bc596426eef16c32490d07d01e7f490b1953bc0d80689f327f21730a30dc2b81` |
+
+PAX's console and screen were read as org code, as the clean room allows:
+`kernel/console/console.lu` (the pointer and its reports),
+`kernel/screen/screen.lu` (its description of glyphs, colours, the pointer and
+drawing), `font/extent.txt` and the socket size in `kernel/files/files.lu`, at
+pax trunk `6906a44`.
+
 ## Incidental exposure
 
 None. No file of source code from the never-read list was opened or shown.
