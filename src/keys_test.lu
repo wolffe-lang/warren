@@ -87,6 +87,7 @@ fn test_the_prefix_table() {
         d += 1
     }
     assert(key_is(scalar(k, p, 122), config.A_ZOOM, 0, n), "z")
+    assert(key_is(scalar(k, p, 102), config.A_FLOATS, 0, n), "f shows or hides the tab's floats")
     assert(key_is(scalar(k, p, 120), config.A_CONFIRM, config.A_CLOSE, config.MODE_CONFIRM), "x")
     assert(key_is(scalar(k, p, 111), config.A_FOCUS_NEXT, 0, n), "o")
     assert(key_is(scalar(k, p, 61), config.A_EQUALIZE, 0, n), "=")
@@ -119,6 +120,8 @@ fn test_the_sticky_modes() {
     assert(key_is(scalar(k, w, 122), config.A_ZOOM, 0, w), "pane z")
     assert(key_is(scalar(k, w, 111), config.A_FOCUS_NEXT, 0, w), "pane o")
     assert(key_is(scalar(k, w, 61), config.A_EQUALIZE, 0, w), "pane =")
+    assert(key_is(scalar(k, w, 102), config.A_FLOATS, 0, w), "pane f shows or hides the floats")
+    assert(key_is(scalar(k, w, 101), config.A_EMBED, 0, w), "pane e embeds a float or floats a pane")
     assert(key_is(named(k, w, 14), config.A_NONE, 0, config.MODE_NORMAL), "pane Esc")
     assert(key_is(named(k, w, 13), config.A_NONE, 0, config.MODE_NORMAL), "pane Enter")
     assert(key_is(ctrl(k, w, 32), config.A_NONE, 0, config.MODE_PREFIX), "pane prefix")
@@ -250,12 +253,13 @@ fn test_scroll_mode() {
 
 fn test_the_hint_lines() {
     let k = config.defaults()
-    let prefix = " C-Space prefix  M-\\ M-| |- split  M-t c new tab  M-w x close  ? keys  +17"
+    let prefix = " C-Space prefix  M-\\ M-| |- split  M-t c new tab  M-w x close  ? keys  +18"
     assert(config.hint_text(k, config.MODE_NORMAL, 80) == " C-Space prefix", "idle has only the prefix at 80")
     assert(config.hint_text(k, config.MODE_PREFIX, 80) == prefix, "prefix at 80")
     assert(config.hint_text(k, config.MODE_NORMAL, 40) == " C-Space prefix", "idle has only the prefix at 40")
-    assert(config.hint_text(k, config.MODE_PREFIX, 40) == " C-Space prefix  M-\\ M-| |- split  +20", "prefix at 40")
-    assert(config.hint_text(k, config.MODE_PANE, 80) == " |- split  hjkl focus  x close  z zoom  o next pane  = equalize  Esc back", "pane")
+    assert(config.hint_text(k, config.MODE_PREFIX, 40) == " C-Space prefix  M-\\ M-| |- split  +21", "prefix at 40")
+    assert(config.hint_text(k, config.MODE_PANE, 80) == " |- split  hjkl focus  x close  z zoom  o next pane  = equalize  Esc back  +2", "pane")
+    assert(config.hint_text(k, config.MODE_PANE, 120) == " |- split  hjkl focus  x close  z zoom  o next pane  = equalize  Esc back  f floats  e embed", "pane at 120: the float keys after the way back")
     assert(config.hint_text(k, config.MODE_TAB, 80) == " hl prev/next  c new  x close  r rename  1-9 go to  Esc back", "tab")
     assert(config.hint_text(k, config.MODE_RESIZE, 80) == " hjkl resize  = equalize  Esc back", "resize")
     assert(config.hint_text(k, config.MODE_SESSION, 80) == " d detach  Esc back", "session")
@@ -286,8 +290,11 @@ fn test_the_key_list() {
         if line == "  RESIZE   Left       resize left" { seen += 1 }
         if line == "  CONFIRM  y          yes" { seen += 1 }
         if line == "  HELP     Esc        back" { seen += 1 }
+        if line == "  PREFIX   f          show or hide floats" { seen += 1 }
+        if line == "  PANE     f          show or hide floats" { seen += 1 }
+        if line == "  PANE     e          embed or float the pane" { seen += 1 }
     }
-    assert(seen == 8, "the key list's lines")
+    assert(seen == 11, "the key list's lines")
     assert(lines.len == config.defaults().bindings.len, "one line a binding")
 }
 
