@@ -1179,6 +1179,110 @@ fn act_split_in(mut s: Server, index: int, si: int, axis: int, dir: str, argv: L
     DONE
 }
 
+/// Whether the session's focused pane is a float (shown: a hidden layer
+/// never holds the focus).
+fn focus_is_float(s: Server, si: int) -> bool {
+    let id = focus_id(s, si)
+    if id < 0 { return false }
+    for p in layout.floats(s.sessions[si].layout, s.sessions[si].layout.active) {
+        if p == id { return true }
+    }
+    false
+}
+
+/// Show or hide the active tab's floats (showing focuses the most recently
+/// focused one, hiding the most recently focused tiled pane); with none, a
+/// new float.
+fn act_floats(mut s: Server, index: int, si: int) -> int {
+    let tab = s.sessions[si].layout.active
+    if layout.floats(s.sessions[si].layout, tab).len == 0 { return act_new_float(mut s, index, si) }
+    let from = focused_slot(s, si)
+    let shown = layout.floats_shown(s.sessions[si].layout, tab)
+    layout.show_floats(mut s.sessions[si].layout, tab, !shown) else |_| { return DONE }
+    layout_changed(mut s, si)
+    focus_moved(mut s, si, from)
+    DONE
+}
+
+/// A new float in the active tab at the default rect (half the area each
+/// way, centred, frame included), on top and focused, running a shell in
+/// the focused pane's directory; refused past the session's panes or the
+/// memory budget, as a split is. LATER when its slot is made between turns.
+fn act_new_float(mut s: Server, index: int, si: int) -> int {
+    let tab = s.sessions[si].layout.active
+    let cols = s.sessions[si].cols
+    let area = s.sessions[si].rows - BAR_LINES
+    if pane_count(s, si) >= MAX_PANES {
+        tell(mut s, index, "float refused: {MAX_PANES} panes a session")
+        return DONE
+    }
+    let id = s.next_pane
+    var trial = copy s.sessions[si].layout
+    var refusal = ""
+    layout.new_float(mut trial, tab, id, cols, area) else |e| { refusal = "{e}" }
+    if refusal.len > 0 {
+        if refusal == "too_small" { tell(mut s, index, "too small for a float") } else { tell(mut s, index, "float refused: {refusal}") }
+        return DONE
+    }
+    var nc = 0
+    var nr = 0
+    for r in layout.float_rects(trial, tab, cols, area) {
+        if r.pane == id {
+            let inside = layout.float_inside(r)
+            nc = inside.cols
+            nr = inside.rows
+        }
+    }
+    if nc < 1 || nr < 1 {
+        tell(mut s, index, "too small for a float")
+        return DONE
+    }
+    let from = focused_slot(s, si)
+    let start = new_pane_dir(s, si, from, true)
+    if !pane_fits(s, nc, nr, start.len) {
+        tell(mut s, index, "float refused: memory budget")
+        return DONE
+    }
+    let k = acquire_pane(mut s, nc, nr)
+    if k < 0 { return LATER }
+    s.next_pane = s.next_pane + 1
+    layout.new_float(mut s.sessions[si].layout, tab, id, cols, area) else |_| {}
+    let why = spawn_pane_in(mut s, si, k, id, nc, nr, start, List[str]())
+    if why.len > 0 {
+        layout.close(mut s.sessions[si].layout, id) else |_| {}
+        tell(mut s, index, "float refused: the program did not start: {why}")
+        layout_changed(mut s, si)
+        return DONE
+    }
+    layout_changed(mut s, si)
+    focus_moved(mut s, si, from)
+    DONE
+}
+
+/// The focused float tiled beside the most recently focused tiled pane, or
+/// the focused tiled pane made the top float at the default rect; it keeps
+/// focus. Refused by name, the layout unchanged.
+fn act_embed(mut s: Server, index: int, si: int) -> int {
+    let id = focus_id(s, si)
+    if id < 0 { return DONE }
+    let cols = s.sessions[si].cols
+    let area = s.sessions[si].rows - BAR_LINES
+    var refusal = ""
+    if focus_is_float(s, si) {
+        layout.embed_pane(mut s.sessions[si].layout, id, cols, area) else |e| { refusal = "{e}" }
+        if refusal == "too_small" { refusal = "too small to embed" } else if refusal.len > 0 { refusal = "embed refused: {refusal}" }
+    } else {
+        layout.float_pane(mut s.sessions[si].layout, id, cols, area) else |e| { refusal = "{e}" }
+        if refusal == "too_small" { refusal = "too small for a float" } else if refusal.len > 0 { refusal = "float refused: {refusal}" }
+    }
+    if refusal.len > 0 {
+        tell(mut s, index, refusal)
+        return DONE
+    }
+    layout_changed(mut s, si)
+    DONE
+}
+
 /// A new tab with one pane at the whole area; it becomes active.
 fn act_new_tab(mut s: Server, index: int, si: int) -> int {
     act_new_tab_in(mut s, index, si, "", List[str]())
@@ -1288,6 +1392,8 @@ fn do_action_in(mut s: Server, index: int, si: int, action: int, arg: int) -> in
     let from = focused_slot(s, si)
     if action == config.A_SPLIT { return act_split(mut s, index, si, arg) }
     if action == config.A_NEW_TAB { return act_new_tab(mut s, index, si) }
+    if action == config.A_FLOATS { return act_floats(mut s, index, si) }
+    if action == config.A_EMBED { return act_embed(mut s, index, si) }
     if action == config.A_LAYOUT_LOAD && index >= 0 {
         let word = str_from_utf8(s.conns[index].pending_text[0..s.conns[index].pending_text.len]) else ""
         return layout_load_from_line(mut s, index, word)
@@ -1332,6 +1438,9 @@ fn do_action_in(mut s: Server, index: int, si: int, action: int, arg: int) -> in
         layout.focus(mut s.sessions[si].layout, tab, arg, cols, area) else |_| { refused = true }
     } else if action == config.A_FOCUS_NEXT {
         layout.focus_next(mut s.sessions[si].layout, tab) else |_| { refused = true }
+    } else if action == config.A_ZOOM && focus_is_float(s, si) {
+        // A focused float is maximised to the whole area, or restored.
+        layout.maximise_float(mut s.sessions[si].layout, focus_id(s, si)) else |_| { refused = true }
     } else if action == config.A_ZOOM {
         layout.zoom(mut s.sessions[si].layout, tab) else |_| { refused = true }
     } else if action == config.A_EQUALIZE {
