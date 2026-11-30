@@ -148,6 +148,15 @@ bash tools/in-container    # Linux: builds the oracle image, holds it to its pin
                            # `tools/gate linux` inside (WARREN_ENGINE=podman also works)
 ```
 
+The oracle image's recipe fetches every package through a bounded retry
+ladder (`ci/apt-retry`: five attempts with growing pauses, each attempt under a
+time limit). It fetches the archives first and installs only what it fetched,
+so a retry keeps what earlier attempts brought in. A package mirror that never
+answers ends the build with `FETCH-FAILURE` and exit 75, which is not a gate
+verdict. CI caches the image by its recipe and restores it in later runs
+(`ci/oracle-image`, `WARREN_IMAGE_CACHE`). A restored image is held to the same
+pins as a built one.
+
 `tools/in-container` starts every container with swap bounded by the memory
 limit, as on the hosted runner, which has no swap, and starts the command with
 no signal blocked or ignored. Before the gate it shows both: a container that
