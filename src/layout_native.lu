@@ -1,6 +1,14 @@
 //! member: false
-//! The layout rows natively: every golden and 2000 sequences per size.
+//! The layout rows natively: every golden and 2000 sequences per size, then
+//! the float rows: their goldens, the tiled goldens unchanged by a float,
+//! and 400 float sequences per size, every cell painted where the area is
+//! small.
 
 use layout_rows
 
-fn main() -> int { layout_rows.all(2000) }
+fn main() -> int {
+    let tiled = layout_rows.all(2000)
+    let floats = layout_rows.float_rows(400)
+    if tiled > 0 || floats > 0 { return 1 }
+    0
+}
