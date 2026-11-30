@@ -284,6 +284,7 @@ pub fn defaults() -> Keys {
     letter(mut l, p, "g", A_NONE, 0, MODE_LOCKED, "LOCK")
     letter(mut l, p, "[", A_VIEW_ENTER, 0, MODE_SCROLL, "SCROLL")
     letter(mut l, p, "]", A_PASTE, 0, n, "paste")
+    letter(mut l, p, "f", A_FLOATS, 0, n, "floats")
     hidden(mut l, p, CTRL, SCALAR, 32, A_SEND_PREFIX, 0, n)
 
     let w = MODE_PANE
@@ -295,6 +296,8 @@ pub fn defaults() -> Keys {
     letter(mut l, w, "o", A_FOCUS_NEXT, 0, w, "next pane")
     letter(mut l, w, "=", A_EQUALIZE, 0, w, "equalize")
     sticky(mut l, w)
+    letter(mut l, w, "f", A_FLOATS, 0, w, "floats")
+    letter(mut l, w, "e", A_EMBED, 0, w, "embed")
 
     let t = MODE_TAB
     letter(mut l, t, "h", A_PREVIOUS_TAB, 0, t, "prev/next")
@@ -614,6 +617,8 @@ fn verb(action: int, arg: int) -> str {
     if action == A_YES { return "yes" }
     if action == A_COMMAND { return "command line" }
     if action == A_HELP { return "the key list" }
+    if action == A_FLOATS { return "show or hide floats" }
+    if action == A_EMBED { return "embed or float the pane" }
     if action == A_SCROLL {
         if arg > 0 { return "scroll down" }
         return "scroll up"
