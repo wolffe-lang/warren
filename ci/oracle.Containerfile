@@ -27,7 +27,7 @@ RUN taskset -c "$BUILD_CPUS" sh -eu -c '\
            /etc/apt/sources.list.d/ubuntu.sources; \
     sh /pins/apt-retry 5 timeout --kill-after=30 240 $apt -o APT::Update::Error-Mode=any update; \
     packages="xterm xvfb xfonts-base tmux ncurses-bin ncurses-term python3 curl git gcc libc6-dev procps util-linux"; \
-    sh /pins/apt-retry 5 timeout --kill-after=30 900 $apt install --download-only -y --no-install-recommends --allow-downgrades $packages; \
+    sh /pins/apt-retry 5 $apt install --download-only -y --no-install-recommends --allow-downgrades $packages; \
     $apt install --no-download -y --no-install-recommends --allow-downgrades $packages; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /pins; \
     dpkg-query -W -f "\${Package}=\${Version}\n" | sort > /opt/oracle-packages.txt; \
