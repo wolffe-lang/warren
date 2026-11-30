@@ -15,15 +15,17 @@ were written by hand from it before the code.
 - A **layout** is a list of tabs, the id of the active tab, and the next tab
   id to hand out. Tab ids start at 1 and are never reused.
 - A **tab** has an id, a name (UTF-8 bytes, kept as given), an arena of
-  nodes with the index of its root, the focused pane, a zoom flag, and the
-  focus order: every pane of the tab exactly once, most recently focused
-  first. The focused pane is always the first of the focus order.
+  nodes with the index of its root, the focused pane, a zoom flag, the
+  focus order: every pane of the tab exactly once, tiled and floating, most
+  recently focused first, and its floats (below). The focused pane is always
+  the first of the focus order.
 - A **node** is a leaf (one pane) or a split. A split has an axis, two
   children (`first`, `second`) and a share. Every node records its parent
   (`-1` for the root). Freed arena slots are reused; nothing in the arena
   outlives its tab.
 - **Pane ids** come from the caller (the server assigns them) and must be at
-  least 1. An id is unique across every tab while its pane lives.
+  least 1. An id is unique across every tab, tiled or floating, while its
+  pane lives.
 - **Axes.** `cols` puts the children side by side, the border between them
   a vertical line of cells; `rows` stacks them, the border a horizontal line.
 - **Shares** are the first child's part of a split's extent, in units of
@@ -55,7 +57,8 @@ visible at one size is visible at every larger one. (It is not always as
 large: when a split's second child appears, the first gives up its share.)
 
 When a tab is **zoomed**, the focused pane's rect is the whole area, every
-other pane is hidden, and there are no borders.
+other pane is hidden, and there are no borders. While a float has the focus,
+the pane shown is the most recently focused tiled pane.
 
 - `rects(layout, tab, cols, rows)` answers one rect per pane of the tab, in
   tree order (a split's first subtree before its second), hidden panes
@@ -64,9 +67,9 @@ other pane is hidden, and there are no borders.
   shows both children, in preorder (a split before the splits inside it):
   its top-left cell, its length, and the split's axis (`cols`: the border
   runs down from that cell; `rows`: it runs right).
-- `pane_at(layout, tab, cols, rows, col, row)` answers the pane whose rect
-  holds the cell, or -1 for a border cell, a cell outside the area or an
-  unknown tab.
+- `pane_at(layout, tab, cols, rows, col, row)` answers the tiled pane whose
+  rect holds the cell, or -1 for a border cell, a cell outside the area or an
+  unknown tab. It does not see floats; `hit_at` (Floats, below) does.
 
 The rects of the visible panes and the cells of the borders tile the area
 exactly: no gap, no overlap, nothing outside.
@@ -83,12 +86,12 @@ unzoomed geometry.
 |---|---|---|
 | `new(pane, name)` | a layout of one tab (id 1) with one pane | `bad_id` |
 | `from_tree(shape, panes, name, focus_leaf, zoomed)` | a layout of one tab (id 1, active) built as `add_tree` builds a tab (below); a one-leaf shape makes the layout `new` makes | as `add_tree` |
-| `split(tab, pane, axis, new_pane, after, cols, rows)` | the pane's leaf becomes a split at share 5000 along `axis`, the new pane second if `after`, first otherwise; focus moves to the new pane | `bad_id`, `no_pane` (also for an unknown tab), `duplicate_id`, `too_small` (the pane is hidden, or its extent along the axis is below `2m + 1`) |
-| `close(pane)` | the pane's parent split is replaced by the sibling subtree; if the pane had focus, focus goes to the most recently focused survivor; a tab's last pane closes the tab | `no_pane`, `session_empty` (the last pane of the last tab: the server ends the session instead) |
-| `focus(tab, direction, cols, rows)` | focus moves to the neighbour in that direction (below) | `no_tab`, `no_neighbour` |
-| `focus_pane(pane)` | the pane's tab becomes active and the pane takes focus | `no_pane` |
-| `focus_next(tab)`, `focus_previous(tab)` | focus moves to the next or previous pane in tree order, wrapping | `no_tab` |
-| `resize(pane, direction, cells, cols, rows)` | the border on that side of the pane moves (below); answers how many cells the pane grew | `no_pane`, `no_border` |
+| `split(tab, pane, axis, new_pane, after, cols, rows)` | the pane's leaf becomes a split at share 5000 along `axis`, the new pane second if `after`, first otherwise; focus moves to the new pane | `bad_id`, `no_pane` (also for an unknown tab, and for a float), `duplicate_id`, `too_small` (the pane is hidden, or its extent along the axis is below `2m + 1`) |
+| `close(pane)` | the pane's parent split is replaced by the sibling subtree; a float closes alone; the last tiled pane of a tab with floats gives its place to the top float (Floats, below); if the pane had focus, focus goes to the most recently focused survivor on a shown layer; a tab's last pane closes the tab | `no_pane`, `session_empty` (the last pane of the last tab: the server ends the session instead) |
+| `focus(tab, direction, cols, rows)` | focus moves to the neighbour in that direction (below); from a float, to a float (Floats, below) | `no_tab`, `no_neighbour` |
+| `focus_pane(pane)` | the pane's tab becomes active and the pane takes focus; a float's tab shows its floats | `no_pane` |
+| `focus_next(tab)`, `focus_previous(tab)` | focus moves to the next or previous pane in tree order, wrapping; from a float, through the floats (Floats, below) | `no_tab` |
+| `resize(pane, direction, cells, cols, rows)` | the border on that side of the pane moves (below); answers how many cells the pane grew | `no_pane` (also for a float), `no_border` |
 | `zoom(tab)` | toggles the zoom flag | `no_tab` |
 | `equalize(tab)` | every split's share becomes 5000 | `no_tab` |
 | `new_tab(new_pane, name)` | a tab with one pane, appended last, takes the next tab id and becomes active; answers its id | `bad_id`, `duplicate_id` |
@@ -108,8 +111,9 @@ unzoomed geometry.
   tab's pane, any focus operation) it moves to the front of its tab's focus
   order. A closed pane leaves it.
 - **Zoom follows focus.** A focus operation does not unzoom; the newly
-  focused pane is the one shown. `split`, `close`, `resize` and `equalize`
-  unzoom their tab first (when they succeed).
+  focused pane is the one shown. `split`, `close` of a tiled pane, `resize`,
+  `equalize`, `float_pane` and `embed_pane` unzoom their tab first (when they
+  succeed); no other float operation does.
 - **The active tab after a close.** When the active tab closes, the tab
   that takes its position becomes active, or the new last tab when it was
   last. A split, close or resize in another tab does not change which tab
@@ -167,6 +171,77 @@ unchanged. A hit is valid only in the caller's captured layout generation;
 the server cancels it on unrelated layout changes rather than trusting
 reusable arena indices. Dragging never changes focus or unzooms a tab.
 
+## Floats
+
+A **float** is a pane above its tab's split tree. It belongs to that tab:
+switching tabs shows or hides it with the tab, and closing the tab closes
+it. The tree never sees a float: `rects`, `borders`, `pane_at`, shares and
+`resize` are the tree's alone, so a float never moves, resizes or hides a
+tiled pane. The tree always holds at least one pane.
+
+- **Data.** A tab holds its floats bottom first, and one flag: whether its
+  floats show. They show or hide together. A float has its pane, the rect
+  it was given (a top-left cell, 1-based in the tab area, and a size, its
+  one-cell frame included, at least `4x3`: two columns and one row inside),
+  and whether it is maximised. A tab with no float has its flag at shown.
+- **Where a float shows.** In an area smaller than `4x3`, nowhere. While the
+  tab's floats are hidden, nowhere. While maximised, the whole area.
+  Otherwise its size is cut to the area's (`min(cols, area cols)`, and rows
+  likewise) and its corner moved in so that it fits (`col` held to `1 ..
+  area cols - cols + 1`, and the row likewise). The rect it was given is kept
+  as given: growing the area back shows it where it was.
+- **Focus is on a shown layer.** The focused pane is tiled, or a float while
+  the tab's floats show, and then it is the top float: whatever focuses a
+  float raises it to the top. Hiding the floats moves focus to the most
+  recently focused tiled pane; showing them moves it to the most recently
+  focused float. A closed pane's focus goes to the most recently focused pane
+  on a shown layer.
+- **The default rect.** Half the area each way, at least `4x3`, centred
+  (`col = (cols - w) / 2 + 1`, row likewise). Where a float of the tab was
+  given exactly that rect, 2 columns right and 1 row down, again until free;
+  when that would leave the area, centred.
+
+| operation | effect | refusals, in order |
+|---|---|---|
+| `new_float(tab, pane, cols, rows)` | a float at the default rect, on top, focused; the tab's floats show; the active tab does not change | `bad_id`, `no_tab`, `duplicate_id`, `too_small` (an area below `4x3`) |
+| `new_float_at(tab, pane, col, row, width, height, cols, rows)` | the same, given its rect, which may be larger than the area | `bad_id`, `no_tab`, `duplicate_id`, `bad_rect` (a corner before column or row 1, or smaller than `4x3`), `too_small` |
+| `move_float(pane, dcol, drow, cols, rows)` | from where it shows, by `dcol` and `drow`, held in the area; the rect it shows at becomes the one it keeps | `no_pane`, `not_float` |
+| `resize_float(pane, direction, cells, cols, rows)` | the edge on that side moves `cells` outward (negative: inward), from where it shows, never past the area nor below `4x3` | `no_pane`, `not_float` |
+| `place_float(pane, col, row, width, height, cols, rows)` | the size held to `4x3` and to the area, then the corner held so that it fits | `no_pane`, `not_float` |
+| `centre_float(pane, cols, rows)` | centred at the size it shows at | `no_pane`, `not_float` |
+| `maximise_float(pane)` | toggles maximised; its rect is kept | `no_pane`, `not_float` |
+| `show_floats(tab, shown)` | the tab's floats show or hide, and focus moves as above | `no_tab`, `no_floats` |
+| `float_pane(pane, cols, rows)` | the tiled pane leaves its tree as a close leaves it (its sibling takes its parent's place) and becomes the top float at the default rect, focused, the tab's floats shown | `no_pane`, `not_tiled`, `last_tiled` (its tab's only tiled pane), `too_small` |
+| `embed_pane(pane, cols, rows)` | the float is split in after the most recently focused tiled pane, side by side when that pane's rect is more than twice as wide as it is tall (in cells), stacked otherwise, at share 5000, and keeps focus | `no_pane`, `not_float`, `too_small` (as `split`'s) |
+
+`move_float`, `resize_float` and `centre_float` start from the float as it
+shows unmaximised, and leave it unmaximised; in an area below `4x3` they and
+`place_float` change nothing.
+
+- **The last tiled pane.** Closing a tab's only tiled pane while the tab has
+  floats does not close the tab: the top float takes the pane's place in the
+  tree, tiled, and no program ends as a side effect. Its tab is unzoomed.
+- **Directional focus from a float.** The candidates are the tab's other
+  shown floats whose centre lies strictly that way. With centres in half
+  cells (`2 * col + cols`, `2 * row + rows`), the one with the least `along +
+  2 * across` wins (`along` the distance in the direction, `across` across
+  it); between equals, the more recently focused. From a tiled pane,
+  directional focus is the tree's, floats aside, so a tiled pane under a
+  float is still reached.
+- **Next and previous from a float.** `focus_next` raises the bottom float
+  and gives it focus; `focus_previous` lowers the focused float to the
+  bottom and gives focus to the top one. Each walks every float, and one
+  undoes the other's z-order.
+- **What a cell holds.** `float_rects(layout, tab, cols, rows)` answers each
+  float's shown rect, bottom first, the zero rect where it does not show;
+  `float_inside(rect)` its rect less the frame. `float_at(layout, tab, cols,
+  rows, col, row)` answers the topmost shown float holding the cell and its
+  part: its top edge (both top corners included, the move handle), its left
+  or right side, its bottom edge, its bottom-left or bottom-right corner, or
+  its inside. `hit_at` answers, top down, a float and its part, else a
+  drawn border of the tree (as `border_at`), else a tiled pane (as
+  `pane_at`), else nothing.
+
 ## The canonical dump
 
 `dump(layout)` is the canonical text form of a layout: one line for the
@@ -192,6 +267,11 @@ tab 2 focus=4 zoomed=0 order=4 name="logs"
   between quotes, with `\"` for a quote, `\\` for a backslash and `\xHH`
   (lowercase) for a byte below 0x20 or 0x7f; other bytes as they are.
 - `split cols|rows share=S` and `pane ID`.
+- A tab with floats, and only such a tab, has after its tree's lines
+  `  floats shown` or `  floats hidden`, then one line a float, bottom
+  first, `  float ID at=COL,ROW size=COLSxROWS` with the rect it was given,
+  and ` max` when it is maximised. A layout without floats dumps as it did
+  before floats existed.
 
 `dump_at(layout, cols, rows)` is the same text with geometry at a size: the
 layout line ends ` size=COLSxROWS`, a visible pane's line ends
@@ -199,6 +279,8 @@ layout line ends ` size=COLSxROWS`, a visible pane's line ends
 ` at=COL,ROW size=COLSxROWS border=B` where `B` is the border's column
 (`cols`) or row (`rows`), or `none` when the second child is hidden, and a
 hidden pane or split (including every split of a zoomed tab) ends ` hidden`.
+A float's line ends ` shown at=COL,ROW size=COLSxROWS` where it shows, or
+` hidden`.
 
 ```
 layout tabs=1 active=1 next=2 size=80x24
@@ -208,6 +290,14 @@ tab 1 focus=3 zoomed=0 order=3,2,1 name="main"
     split rows share=5000 at=41,1 size=40x24 border=12
       pane 2 at=41,1 size=40x11
       pane 3 at=41,13 size=40x12
+```
+
+```
+layout tabs=1 active=1 next=2 size=30x10
+tab 1 focus=2 zoomed=0 order=2,1 name="main"
+  pane 1 at=1,1 size=30x10
+  floats shown
+  float 2 at=41,13 size=40x12 shown at=1,1 size=30x10
 ```
 
 Two layouts are equal exactly when their dumps are, whatever their arenas
@@ -352,26 +442,37 @@ and closes its tabs; their ids stay spent.
 | `layout-file-goldens` | three layouts written byte for byte as `tests/config/layout/*.toml`, each read back to its layout | `src/layout_golden_test.lu` |
 | `layout-file-round-trip` | after each property sequence, the layout and hostile leaf data written, read and rebuilt with fresh ids: shapes, names, focus, zoom, the active tab and the leaf data equal, and writing the reading gives the same bytes; its first 512 files held to tomllib (`layout-files-tomllib`) | `src/layout_rows/files.lu` |
 | `layout-shape-add-tree` | a tab's shape read back from the tab `add_tree` builds from it, with that tab's panes, focus, focus order, zoom and name, and each refusal leaving the layout's dump and next tab id as they were; the same for the layout `from_tree` makes, whose one-leaf tree is `new`'s layout | `src/layout_rows/shape.lu` |
+| `float-golden-*` | 47 float scripts, each with the expected `dump_at`, every refusal and `hit` query, computed by hand from Floats above | `src/layout_rows/floats.lu` |
+| `float-dump-compat` | every one of the 59 goldens, with a float made in its active tab and closed again at its end, gives its golden text byte for byte, and no golden names a float | `src/layout_rows/floats.lu` |
+| float properties | seeded sequences of 50 operations mixing the tree's and the floats' at the five sizes, invariants 1, 2 and 7 to 10 held after every operation (`float-refusal-unchanged`, `float-inv1-tiling`, `float-inv2-structure`, `float-inv3-shown`, `float-inv4-new-close`, `float-inv5-move-back`, `float-hit-painter`) | `src/layout_rows/floats.lu` |
+| float regions | every float operation applied inside a region to a layout that outlives it, read back after the region's arena is reused | `src/layout_region_test.lu` |
 
 The entries: `src/layout_native.lu` runs every golden and 2000 sequences at
-each size, and the arena-free form's rows; `src/layout_slice.lu` runs the
-goldens, or a slice of sequences at one size (`SIZE FIRST COUNT`, the same
-seeds), for the checked machine and the reference interpreter, whose step
-budgets hold a few dozen sequences a run (`tests/layout/rig/slices.py` sums
-200 a size on the first and 50 on the second); `src/layout_test.lu` puts the
-goldens, the arena-free form's rows, and four sequences with the constructed
-grids at each size (one test a size, each inside the checked machine's
-budget), in the ordinary `wolf test` gate.
+each size, and the arena-free form's rows, then the float goldens, the
+compatibility row and 400 float sequences at each size; `src/layout_slice.lu`
+runs the goldens, tiled and float, and the compatibility row, or a slice of
+sequences at one size (`SIZE FIRST COUNT`, the same seeds; `SIZE FIRST COUNT
+floats` for the float sequences), for the checked machine and the reference
+interpreter, whose step budgets hold a few dozen sequences a run
+(`tests/layout/rig/slices.py` sums 200 a size and 40 float sequences on the
+first, 50 and 10 on the second); `src/layout_test.lu` puts the goldens, the
+arena-free form's rows, four sequences with the constructed grids at each size,
+and the float goldens, the compatibility row and four float sequences at each
+size (one test a size, each inside the checked machine's budget), in the
+ordinary `wolf test` gate.
 
 The invariants:
 
 1. The rects of the visible panes and the borders tile the area exactly,
    `rects` names every pane of the tab once, and `pane_at` agrees: a
    rect's corner cells answer its pane, a border's first cell -1.
-2. Every pane id appears once across all tabs; every tab has a pane; each
-   tab's focus is one of its panes and first in its focus order, which
-   holds each of its panes once; the active tab exists; the arena's parent
-   and child links agree.
+2. Every pane id appears once across all tabs, tiled or floating; every tab
+   has a tiled pane; each tab's focus is one of its panes and first in its
+   focus order, which holds each of its panes once; the focus is on a shown
+   layer (tiled, or the top float while the floats show); every float's rect
+   starts at column and row 1 or after and is at least `4x3`; a tab with no
+   float shows its floats; the active tab exists; the arena's parent and
+   child links agree.
 3. Shares stay in 1..9999; only `resize` (one split) and `equalize` change
    an existing share; a pane visible at a size is visible at larger sizes.
 4. A split then the close of the new pane gives back the original layout
@@ -381,6 +482,19 @@ The invariants:
    and no more cells than asked.
 6. In a grid (every column span meets every row span), focus in a direction
    then in the opposite one comes back.
+7. Every float shows where Floats says, worked out again by the row from the
+   rect it was given, at the size and at larger ones (where a rect that fits
+   shows exactly as given).
+8. A new float in a tab, then its close, gives back the layout, with that
+   tab's floats shown.
+9. A move of a float by `(dc, dr)` and back, and a resize of one edge by `n`
+   and back, give back its shown rect when the first step was not held by the
+   area or the minimum.
+10. `hit_at` agrees with a brute-force painter (the tiled rects, then the
+    borders, ancestors first, then every shown float bottom first, the last
+    to cover a cell winning) on every cell of an area of at most 2,100 cells
+    natively, and elsewhere on every float's corners and their neighbours and
+    48 cells at random.
 
 A refusal leaves the layout equal to what it was, checked after every
 refused operation.
