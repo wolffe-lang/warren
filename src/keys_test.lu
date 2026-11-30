@@ -363,7 +363,7 @@ fn test_a_configured_prefix() {
     assert(key_is(config.step_with(k, 97, l, 4, 0, 97), config.A_PASS, 0, l), "locked passes C-a")
     assert(key_is(config.step_with(k, 97, l, 4, 0, 103), config.A_NONE, 0, n), "C-g still unlocks")
     assert(config.hint_text_with(k, 97, n, 80) == " C-a prefix", "the idle hint names C-a")
-    assert(config.hint_text_with(k, 97, p, 80) == " C-a prefix  M-\\ M-| |- split  M-t c new tab  M-w x close  ? keys  +17", "the prefix mode's hint")
+    assert(config.hint_text_with(k, 97, p, 80) == " C-a prefix  M-\\ M-| |- split  M-t c new tab  M-w x close  ? keys  +18", "the prefix mode's hint")
     let lines = config.help_lines_with(k, 97)
     var named = 0
     var space = 0
