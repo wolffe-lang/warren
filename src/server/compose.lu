@@ -22,8 +22,12 @@ pub fn chrome_cell(base: int, flags: int, fg: int) -> vt.Cell {
 /// cells over the frame's last rows: the bar's two lines, the whole frame
 /// while its key list is open, or nothing when no bar row is read. Else the
 /// owner map's pane (its active screen at the rect offset) or the border
-/// cell. A wide glyph on a pane's last column (which the emulator does not
-/// make) would cross a border: it is sent one column wide.
+/// cell (a tiled border, or a float's frame). A wide glyph whose right
+/// half the owner map does not give its pane (its last column, which the
+/// emulator does not make, or a float's frame or inside over its right
+/// half) would cross into another's cell: it is sent one column wide. A
+/// wide glyph's right half whose left half is not its pane's (under a
+/// float's frame or inside) is sent as a blank in the glyph's rendition.
 fn frame_cell(panes: List[Pane], ses: Session, bar: List[vt.Cell], view: vt.View, view_slot: int, i: int) -> vt.Cell {
     let cols = ses.cols
     let area = ses.rows - BAR_LINES
@@ -54,7 +58,12 @@ fn frame_cell(panes: List[Pane], ses: Session, bar: List[vt.Cell], view: vt.View
     if marked {
         cell.flags = if cell.flags & INVERSE != 0 then cell.flags - INVERSE else cell.flags + INVERSE
     }
-    if cell.width == 2 && pc == pcols - 1 {
+    if cell.width == 0 && (pc == 0 || (c0 > 0 && ses.owner[i - 1] != o)) {
+        return vt.Cell { base: 32, mark1: 0, mark2: 0, width: 1, flags: cell.flags, foreground: cell.foreground,
+            background: cell.background, written: cell.written }
+    }
+    let covered = c0 + 1 < cols && i + 1 < ses.owner.len && ses.owner[i + 1] != o
+    if cell.width == 2 && (pc == pcols - 1 || covered) {
         return vt.Cell { base: cell.base, mark1: cell.mark1, mark2: cell.mark2, width: 1, flags: cell.flags,
             foreground: cell.foreground, background: cell.background, written: cell.written }
     }
