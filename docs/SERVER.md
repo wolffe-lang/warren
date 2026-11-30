@@ -862,7 +862,8 @@ zoom mark, the activity and bell marks, the clock and its minute, and (with
 it, hiding and showing it over a tiled pane that wrote beneath it, the clamp
 to a small client and back, the occluded cursor, embedding a float and
 floating a tiled pane, the last tiled pane's close, tabs, zoom, maximise, two
-clients, the bytes of a show, a hide and a keystroke, wide glyphs under its
+clients, the bytes of a show, a hide and a keystroke, the time of a keystroke
+in it beside one in a split and of its re-show (measured only), wide glyphs under its
 edges and the `^` mark, then (with /proc) a flat resident size over 200 float
 opens and closes and a float's resident cost from 1 to 31 floats. The gate
 runs every row in the pane rows' default list, the mouse rows among them, then
