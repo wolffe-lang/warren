@@ -1,0 +1,1171 @@
+//! member: true
+//! The float rows (docs/LAYOUT.md, Floats): goldens computed by hand from
+//! that section before the code, the 59 tiled goldens unchanged by a float
+//! made and closed at their end, and seeded sequences mixing tiled and float
+//! operations with every invariant held after each one, including a
+//! brute-force painter that `hit_at` must agree with cell by cell.
+
+use layout
+
+fn fadd(mut cs: List[Case], name: str, cols: int, rows: int, script: str, want: str) {
+    (mut cs).push(Case { name: name, cols: cols, rows: rows, script: script, want: want })
+}
+
+// One pane at 80x24 with its tab line; `head` is the tab line's middle.
+fn one_80(head: str) -> str {
+    "layout tabs=1 active=1 next=2 size=80x24\n" + "tab 1 " + head + " name=\"main\"\n" +
+        "  pane 1 at=1,1 size=80x24\n"
+}
+
+// Pane 1 and 2 side by side at 80x24, below the tab line.
+fn cols_body() -> str {
+    "  split cols share=5000 at=1,1 size=80x24 border=40\n" +
+        "    pane 1 at=1,1 size=39x24\n" +
+        "    pane 2 at=41,1 size=40x24\n"
+}
+
+// The default float of an 80x24 area, shown.
+fn f_default(pane: int) -> str {
+    "  float {pane} at=21,7 size=40x12 shown at=21,7 size=40x12\n"
+}
+
+// `new 1 main; float 1 2` at 80x24.
+fn d_one_float() -> str {
+    one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" + f_default(2)
+}
+
+fn d_one_hidden() -> str {
+    one_80("focus=1 zoomed=0 order=1,2") + "  floats hidden\n" + "  float 2 at=21,7 size=40x12 hidden\n"
+}
+
+fn make_cases(mut cs: List[Case]) {
+    fadd(mut cs, "f01-new-default", 80, 24, "new 1 main; float 1 2", d_one_float())
+    fadd(
+        mut cs,
+        "f02-cascade",
+        80,
+        24,
+        "new 1 main; float 1 2; float 1 3; float 1 4",
+        one_80("focus=4 zoomed=0 order=4,3,2,1") + "  floats shown\n" + f_default(2) +
+            "  float 3 at=23,8 size=40x12 shown at=23,8 size=40x12\n" +
+            "  float 4 at=25,9 size=40x12 shown at=25,9 size=40x12\n",
+    )
+    fadd(
+        mut cs,
+        "f03-cascade-wraps",
+        20,
+        6,
+        "new 1 main; float 1 2; float 1 3; float 1 4; float 1 5",
+        "layout tabs=1 active=1 next=2 size=20x6\n" +
+            "tab 1 focus=5 zoomed=0 order=5,4,3,2,1 name=\"main\"\n" +
+            "  pane 1 at=1,1 size=20x6\n" +
+            "  floats shown\n" +
+            "  float 2 at=6,2 size=10x3 shown at=6,2 size=10x3\n" +
+            "  float 3 at=8,3 size=10x3 shown at=8,3 size=10x3\n" +
+            "  float 4 at=10,4 size=10x3 shown at=10,4 size=10x3\n" +
+            "  float 5 at=6,2 size=10x3 shown at=6,2 size=10x3\n",
+    )
+}
+
+fn rect_cases(mut cs: List[Case]) {
+    fadd(
+        mut cs,
+        "f04-at-held-in",
+        80,
+        24,
+        "new 1 main; float-at 1 2 70 20 30 10",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=70,20 size=30x10 shown at=51,15 size=30x10\n",
+    )
+    fadd(
+        mut cs,
+        "f05-small-area",
+        80,
+        24,
+        "new 1 main; float-at 1 2 41 13 40 12; size 30x10",
+        "layout tabs=1 active=1 next=2 size=30x10\n" +
+            "tab 1 focus=2 zoomed=0 order=2,1 name=\"main\"\n" +
+            "  pane 1 at=1,1 size=30x10\n" +
+            "  floats shown\n" +
+            "  float 2 at=41,13 size=40x12 shown at=1,1 size=30x10\n",
+    )
+    fadd(
+        mut cs,
+        "f06-restored-on-growth",
+        80,
+        24,
+        "new 1 main; float-at 1 2 41 13 40 12; size 30x10; size 80x24",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=41,13 size=40x12 shown at=41,13 size=40x12\n",
+    )
+    fadd(
+        mut cs,
+        "f07-move-keeps-what-shows",
+        80,
+        24,
+        "new 1 main; float-at 1 2 41 13 40 12; size 30x10; fmove 2 0 0; size 80x24",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=1,1 size=30x10 shown at=1,1 size=30x10\n",
+    )
+    fadd(
+        mut cs,
+        "f08-move-held",
+        80,
+        24,
+        "new 1 main; float 1 2; fmove 2 100 -100",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=41,1 size=40x12 shown at=41,1 size=40x12\n",
+    )
+    fadd(
+        mut cs,
+        "f09-move-steps",
+        80,
+        24,
+        "new 1 main; float 1 2; fmove 2 2 0; fmove 2 0 1; fmove 2 -2 0",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=21,8 size=40x12 shown at=21,8 size=40x12\n",
+    )
+    fadd(
+        mut cs,
+        "f10-resize-edges",
+        80,
+        24,
+        "new 1 main; float 1 2; fresize 2 right 2; fresize 2 down 1; fresize 2 left 3; fresize 2 up -2",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=18,9 size=45x11 shown at=18,9 size=45x11\n",
+    )
+    fadd(
+        mut cs,
+        "f11-resize-minimum",
+        80,
+        24,
+        "new 1 main; float 1 2; fresize 2 right -100; fresize 2 down -100",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=21,7 size=4x3 shown at=21,7 size=4x3\n",
+    )
+    fadd(
+        mut cs,
+        "f12-resize-to-the-edge",
+        80,
+        24,
+        "new 1 main; float 1 2; fresize 2 right 100; fresize 2 up 100",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=21,1 size=60x18 shown at=21,1 size=60x18\n",
+    )
+    fadd(
+        mut cs,
+        "f13-place",
+        80,
+        24,
+        "new 1 main; float 1 2; fplace 2 70 30 30 10",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=51,15 size=30x10 shown at=51,15 size=30x10\n",
+    )
+    fadd(
+        mut cs,
+        "f14-place-tiny",
+        80,
+        24,
+        "new 1 main; float 1 2; fplace 2 5 5 1 1",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=5,5 size=4x3 shown at=5,5 size=4x3\n",
+    )
+    fadd(
+        mut cs,
+        "f15-centre",
+        80,
+        24,
+        "new 1 main; float-at 1 2 1 1 20 6; fcentre 2",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=31,10 size=20x6 shown at=31,10 size=20x6\n",
+    )
+    fadd(
+        mut cs,
+        "f16-maximise",
+        80,
+        24,
+        "new 1 main; float 1 2; fmax 2",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=21,7 size=40x12 max shown at=1,1 size=80x24\n",
+    )
+    fadd(mut cs, "f17-maximise-twice", 80, 24, "new 1 main; float 1 2; fmax 2; fmax 2", d_one_float())
+    fadd(
+        mut cs,
+        "f18-move-restores",
+        80,
+        24,
+        "new 1 main; float 1 2; fmax 2; fmove 2 2 0",
+        one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=23,7 size=40x12 shown at=23,7 size=40x12\n",
+    )
+}
+
+fn layer_cases(mut cs: List[Case]) {
+    fadd(mut cs, "f19-hide", 80, 24, "new 1 main; float 1 2; hide 1", d_one_hidden())
+    fadd(mut cs, "f20-show", 80, 24, "new 1 main; float 1 2; hide 1; show 1", d_one_float())
+    fadd(
+        mut cs,
+        "f21-show-none",
+        80,
+        24,
+        "new 1 main; show 1; hide 1",
+        "refused: show 1: no_floats\nrefused: hide 1: no_floats\n" + one_80("focus=1 zoomed=0 order=1"),
+    )
+    fadd(
+        mut cs,
+        "f22-refusals",
+        80,
+        24,
+        "new 1 main; float 1 0; float 9 2; float 1 1; float-at 1 2 0 1 10 5; float-at 1 2 1 1 3 5; " +
+            "float-at 1 2 1 1 4 2; fmove 1 1 1; fmove 7 1 1; fmax 1; show 9",
+        "refused: float 1 0: bad_id\n" +
+            "refused: float 9 2: no_tab\n" +
+            "refused: float 1 1: duplicate_id\n" +
+            "refused: float-at 1 2 0 1 10 5: bad_rect\n" +
+            "refused: float-at 1 2 1 1 3 5: bad_rect\n" +
+            "refused: float-at 1 2 1 1 4 2: bad_rect\n" +
+            "refused: fmove 1 1 1: not_float\n" +
+            "refused: fmove 7 1 1: no_pane\n" +
+            "refused: fmax 1: not_float\n" +
+            "refused: show 9: no_tab\n" + one_80("focus=1 zoomed=0 order=1"),
+    )
+    fadd(
+        mut cs,
+        "f23-too-small",
+        80,
+        24,
+        "new 1 main; size 3x2; float 1 2; float-at 1 2 1 1 4 3",
+        "refused: float 1 2: too_small\n" +
+            "refused: float-at 1 2 1 1 4 3: too_small\n" +
+            "layout tabs=1 active=1 next=2 size=3x2\n" +
+            "tab 1 focus=1 zoomed=0 order=1 name=\"main\"\n" +
+            "  pane 1 at=1,1 size=3x2\n",
+    )
+    fadd(
+        mut cs,
+        "f24-close-float",
+        80,
+        24,
+        "new 1 main; split 1 1 cols 2 after; float 1 3; float 1 4; close 4",
+        "layout tabs=1 active=1 next=2 size=80x24\n" +
+            "tab 1 focus=3 zoomed=0 order=3,2,1 name=\"main\"\n" + cols_body() + "  floats shown\n" + f_default(3),
+    )
+    fadd(
+        mut cs,
+        "f25-close-last-hidden-float",
+        80,
+        24,
+        "new 1 main; float 1 2; hide 1; close 2",
+        one_80("focus=1 zoomed=0 order=1"),
+    )
+    fadd(
+        mut cs,
+        "f26-close-root-promotes-top-float",
+        80,
+        24,
+        "new 1 main; float 1 2; float 1 3; close 1",
+        "layout tabs=1 active=1 next=2 size=80x24\n" +
+            "tab 1 focus=3 zoomed=0 order=3,2 name=\"main\"\n" +
+            "  pane 3 at=1,1 size=80x24\n" +
+            "  floats shown\n" + f_default(2),
+    )
+    fadd(
+        mut cs,
+        "f27-close-root-promotes-hidden",
+        80,
+        24,
+        "new 1 main; float 1 2; hide 1; close 1",
+        "layout tabs=1 active=1 next=2 size=80x24\n" +
+            "tab 1 focus=2 zoomed=0 order=2 name=\"main\"\n" +
+            "  pane 2 at=1,1 size=80x24\n",
+    )
+    fadd(
+        mut cs,
+        "f28-new-float-shows-the-layer",
+        80,
+        24,
+        "new 1 main; float 1 2; hide 1; float 1 3",
+        one_80("focus=3 zoomed=0 order=3,1,2") + "  floats shown\n" + f_default(2) +
+            "  float 3 at=23,8 size=40x12 shown at=23,8 size=40x12\n",
+    )
+}
+
+fn tile_cases(mut cs: List[Case]) {
+    fadd(
+        mut cs,
+        "f29-float-pane",
+        80,
+        24,
+        "new 1 main; split 1 1 cols 2 after; float-pane 1",
+        "layout tabs=1 active=1 next=2 size=80x24\n" +
+            "tab 1 focus=1 zoomed=0 order=1,2 name=\"main\"\n" +
+            "  pane 2 at=1,1 size=80x24\n" +
+            "  floats shown\n" + f_default(1),
+    )
+    fadd(
+        mut cs,
+        "f30-float-pane-refusals",
+        80,
+        24,
+        "new 1 main; float 1 2; float-pane 2; float-pane 1; float-pane 9",
+        "refused: float-pane 2: not_tiled\n" +
+            "refused: float-pane 1: last_tiled\n" +
+            "refused: float-pane 9: no_pane\n" + d_one_float(),
+    )
+    fadd(
+        mut cs,
+        "f31-float-pane-too-small",
+        80,
+        24,
+        "new 1 main; split 1 1 cols 2 after; size 3x2; float-pane 1",
+        "refused: float-pane 1: too_small\n" +
+            "layout tabs=1 active=1 next=2 size=3x2\n" +
+            "tab 1 focus=2 zoomed=0 order=2,1 name=\"main\"\n" +
+            "  split cols share=5000 at=1,1 size=3x2 border=none\n" +
+            "    pane 1 at=1,1 size=3x2\n" +
+            "    pane 2 hidden\n",
+    )
+    fadd(
+        mut cs,
+        "f32-embed-side-by-side",
+        80,
+        24,
+        "new 1 main; float 1 2; embed 2",
+        "layout tabs=1 active=1 next=2 size=80x24\n" +
+            "tab 1 focus=2 zoomed=0 order=2,1 name=\"main\"\n" + cols_body(),
+    )
+    fadd(
+        mut cs,
+        "f33-embed-stacked",
+        40,
+        30,
+        "new 1 main; float 1 2; embed 2",
+        "layout tabs=1 active=1 next=2 size=40x30\n" +
+            "tab 1 focus=2 zoomed=0 order=2,1 name=\"main\"\n" +
+            "  split rows share=5000 at=1,1 size=40x30 border=15\n" +
+            "    pane 1 at=1,1 size=40x14\n" +
+            "    pane 2 at=1,16 size=40x15\n",
+    )
+    fadd(
+        mut cs,
+        "f34-embed-refusals",
+        80,
+        24,
+        "new 1 main; float 1 2; embed 1; embed 9; size 4x2; embed 2",
+        "refused: embed 1: not_float\n" +
+            "refused: embed 9: no_pane\n" +
+            "refused: embed 2: too_small\n" +
+            "layout tabs=1 active=1 next=2 size=4x2\n" +
+            "tab 1 focus=2 zoomed=0 order=2,1 name=\"main\"\n" +
+            "  pane 1 at=1,1 size=4x2\n" +
+            "  floats shown\n" +
+            "  float 2 at=21,7 size=40x12 hidden\n",
+    )
+    fadd(
+        mut cs,
+        "f35-ids-across-layers",
+        80,
+        24,
+        "new 1 main; float 1 2; tab 2 x; split 1 1 cols 2 after; split 1 2 cols 3 after; resize 2 right 2; " +
+            "focus-pane 2",
+        "refused: tab 2 x: duplicate_id\n" +
+            "refused: split 1 1 cols 2 after: duplicate_id\n" +
+            "refused: split 1 2 cols 3 after: no_pane\n" +
+            "refused: resize 2 right 2: no_pane\n" + d_one_float(),
+    )
+}
+
+fn focus_cases(mut cs: List[Case]) {
+    fadd(
+        mut cs,
+        "f36-focus-among-floats",
+        80,
+        24,
+        "new 1 main; float-at 1 2 1 1 20 6; float-at 1 3 41 1 20 6; float-at 1 4 41 13 20 6; " +
+            "focus 1 left; focus 1 right; focus 1 up; focus 1 down",
+        "refused: focus 1 up: no_neighbour\n" +
+            one_80("focus=4 zoomed=0 order=4,3,2,1") + "  floats shown\n" +
+            "  float 2 at=1,1 size=20x6 shown at=1,1 size=20x6\n" +
+            "  float 3 at=41,1 size=20x6 shown at=41,1 size=20x6\n" +
+            "  float 4 at=41,13 size=20x6 shown at=41,13 size=20x6\n",
+    )
+    fadd(
+        mut cs,
+        "f37-focus-tie-most-recent",
+        80,
+        24,
+        "new 1 main; float-at 1 2 1 1 20 6; float-at 1 3 1 13 20 6; float-at 1 4 41 7 20 6; focus 1 left",
+        one_80("focus=3 zoomed=0 order=3,4,2,1") + "  floats shown\n" +
+            "  float 2 at=1,1 size=20x6 shown at=1,1 size=20x6\n" +
+            "  float 4 at=41,7 size=20x6 shown at=41,7 size=20x6\n" +
+            "  float 3 at=1,13 size=20x6 shown at=1,13 size=20x6\n",
+    )
+    fadd(
+        mut cs,
+        "f38-tiled-focus-ignores-floats",
+        80,
+        24,
+        "new 1 main; split 1 1 cols 2 after; float 1 3; focus-pane 2; focus 1 left",
+        "layout tabs=1 active=1 next=2 size=80x24\n" +
+            "tab 1 focus=1 zoomed=0 order=1,2,3 name=\"main\"\n" + cols_body() + "  floats shown\n" + f_default(3),
+    )
+    fadd(
+        mut cs,
+        "f39-next-and-previous",
+        80,
+        24,
+        "new 1 main; float-at 1 2 1 1 10 5; float-at 1 3 11 1 10 5; float-at 1 4 21 1 10 5; next 1; next 1; prev 1",
+        one_80("focus=2 zoomed=0 order=2,3,4,1") + "  floats shown\n" +
+            "  float 3 at=11,1 size=10x5 shown at=11,1 size=10x5\n" +
+            "  float 4 at=21,1 size=10x5 shown at=21,1 size=10x5\n" +
+            "  float 2 at=1,1 size=10x5 shown at=1,1 size=10x5\n",
+    )
+    fadd(
+        mut cs,
+        "f40-focus-pane-shows",
+        80,
+        24,
+        "new 1 main; float 1 2; float 1 3; hide 1; focus-pane 2",
+        one_80("focus=2 zoomed=0 order=2,1,3") + "  floats shown\n" +
+            "  float 3 at=23,8 size=40x12 shown at=23,8 size=40x12\n" + f_default(2),
+    )
+    fadd(
+        mut cs,
+        "f41-zoom-under-a-float",
+        80,
+        24,
+        "new 1 main; split 1 1 cols 2 after; float 1 3; zoom 1; at 5 5; hit 5 5; hit 30 10",
+        "at 5 5: 2\n" +
+            "hit 5 5: pane 2\n" +
+            "hit 30 10: float 3 inside\n" +
+            "layout tabs=1 active=1 next=2 size=80x24\n" +
+            "tab 1 focus=3 zoomed=1 order=3,2,1 name=\"main\"\n" +
+            "  split cols share=5000 hidden\n" +
+            "    pane 1 hidden\n" +
+            "    pane 2 at=1,1 size=80x24\n" +
+            "  floats shown\n" + f_default(3),
+    )
+}
+
+fn hit_cases(mut cs: List[Case]) {
+    fadd(
+        mut cs,
+        "f42-hits-top-down",
+        80,
+        24,
+        "new 1 main; split 1 1 cols 2 after; float-at 1 3 30 5 20 8; float-at 1 4 35 8 10 4; " +
+            "hit 30 5; hit 49 5; hit 30 12; hit 49 12; hit 35 12; hit 31 6; hit 30 8; hit 49 8; " +
+            "hit 35 8; hit 40 10; hit 44 11; hit 40 6; hit 40 1; hit 10 1; hit 50 5; hit 81 1",
+        "hit 30 5: float 3 top\n" +
+            "hit 49 5: float 3 top\n" +
+            "hit 30 12: float 3 bottom-left\n" +
+            "hit 49 12: float 3 bottom-right\n" +
+            "hit 35 12: float 3 bottom\n" +
+            "hit 31 6: float 3 inside\n" +
+            "hit 30 8: float 3 left\n" +
+            "hit 49 8: float 3 right\n" +
+            "hit 35 8: float 4 top\n" +
+            "hit 40 10: float 4 inside\n" +
+            "hit 44 11: float 4 bottom-right\n" +
+            "hit 40 6: float 3 inside\n" +
+            "hit 40 1: border cols 40\n" +
+            "hit 10 1: pane 1\n" +
+            "hit 50 5: pane 2\n" +
+            "hit 81 1: none\n" +
+            "layout tabs=1 active=1 next=2 size=80x24\n" +
+            "tab 1 focus=4 zoomed=0 order=4,3,2,1 name=\"main\"\n" + cols_body() + "  floats shown\n" +
+            "  float 3 at=30,5 size=20x8 shown at=30,5 size=20x8\n" +
+            "  float 4 at=35,8 size=10x4 shown at=35,8 size=10x4\n",
+    )
+    fadd(
+        mut cs,
+        "f43-hidden-floats-are-not-hit",
+        80,
+        24,
+        "new 1 main; float 1 2; hide 1; hit 30 10; hit 21 7",
+        "hit 30 10: pane 1\nhit 21 7: pane 1\n" + d_one_hidden(),
+    )
+    fadd(
+        mut cs,
+        "f44-maximised-hits",
+        80,
+        24,
+        "new 1 main; float 1 2; fmax 2; hit 1 1; hit 40 12; hit 80 24; hit 1 24",
+        "hit 1 1: float 2 top\n" +
+            "hit 40 12: float 2 inside\n" +
+            "hit 80 24: float 2 bottom-right\n" +
+            "hit 1 24: float 2 bottom-left\n" +
+            one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" +
+            "  float 2 at=21,7 size=40x12 max shown at=1,1 size=80x24\n",
+    )
+    fadd(
+        mut cs,
+        "f45-plain",
+        80,
+        24,
+        "new 1 main; float 1 2; hide 1; plain",
+        "layout tabs=1 active=1 next=2\n" +
+            "tab 1 focus=1 zoomed=0 order=1,2 name=\"main\"\n" +
+            "  pane 1\n" +
+            "  floats hidden\n" +
+            "  float 2 at=21,7 size=40x12\n",
+    )
+    fadd(
+        mut cs,
+        "f46-floats-belong-to-their-tab",
+        80,
+        24,
+        "new 1 main; tab 2 logs; float 2 3; select 1; hit 30 10",
+        "hit 30 10: pane 1\n" +
+            "layout tabs=2 active=1 next=3 size=80x24\n" +
+            "tab 1 focus=1 zoomed=0 order=1 name=\"main\"\n" +
+            "  pane 1 at=1,1 size=80x24\n" +
+            "tab 2 focus=3 zoomed=0 order=3,2 name=\"logs\"\n" +
+            "  pane 2 at=1,1 size=80x24\n" +
+            "  floats shown\n" + f_default(3),
+    )
+    fadd(
+        mut cs,
+        "f47-close-tab-takes-its-floats",
+        80,
+        24,
+        "new 1 main; tab 2 logs; float 2 3; close-tab 2; float 1 3",
+        "layout tabs=1 active=1 next=3 size=80x24\n" +
+            "tab 1 focus=3 zoomed=0 order=3,1 name=\"main\"\n" +
+            "  pane 1 at=1,1 size=80x24\n" +
+            "  floats shown\n" + f_default(3),
+    )
+}
+
+/// Every float golden, in order.
+pub fn float_cases() -> List[Case] {
+    var cs = List[Case]()
+    make_cases(mut cs)
+    rect_cases(mut cs)
+    layer_cases(mut cs)
+    tile_cases(mut cs)
+    focus_cases(mut cs)
+    hit_cases(mut cs)
+    cs
+}
+
+/// Every float golden; answers how many failed.
+pub fn float_goldens() -> int {
+    let cs = float_cases()
+    var failed = 0
+    for c in cs {
+        region one {
+            let got = run(c)
+            if got == c.want {
+                print("PASS float-golden-{c.name}")
+            } else {
+                print("FAIL float-golden-{c.name}")
+                show_difference(c.want, got)
+                failed += 1
+            }
+        }
+    }
+    print("FLOAT-GOLDENS cases={cs.len} failed={failed}")
+    failed
+}
+
+/// The tiled goldens unchanged by floats: each script's text, with a float
+/// made in its active tab and closed again at its end, is its golden text
+/// byte for byte, and no golden's text names a float.
+pub fn dump_compat() -> int {
+    let cs = cases()
+    // Each golden with the probe at its end, made where the goldens are.
+    var probes = List[Case]()
+    for c in cs {
+        (mut probes).push(Case { name: c.name, cols: c.cols, rows: c.rows, script: c.script + "; float-probe 9999",
+            want: c.want })
+    }
+    var failed = 0
+    for c in probes {
+        region one {
+            let got = run(c)
+            if got != c.want || c.want.contains("float") {
+                if failed == 0 { print("FAIL float-dump-compat case={c.name}") }
+                show_difference(c.want, got)
+                failed += 1
+            }
+        }
+    }
+    if failed == 0 { print("PASS float-dump-compat cases={cs.len}") } else {
+        print("FAIL float-dump-compat failed={failed} of {cs.len}")
+    }
+    if failed > 0 { return 1 }
+    0
+}
+
+// ---- properties ----
+
+/// The rows a float property take reports, by index.
+fn f_row_name(i: int) -> str {
+    if i == 0 { return "float-refusal-unchanged" }
+    if i == 1 { return "float-inv1-tiling" }
+    if i == 2 { return "float-inv2-structure" }
+    if i == 3 { return "float-inv3-shown" }
+    if i == 4 { return "float-inv4-new-close" }
+    if i == 5 { return "float-inv5-move-back" }
+    "float-hit-painter"
+}
+
+const F_ROWS: int = 7
+
+fn f_op_name(k: int) -> str {
+    if k < 16 { return op_name(k) }
+    if k == 16 { return "new_float" }
+    if k == 17 { return "new_float_at" }
+    if k == 18 { return "move_float" }
+    if k == 19 { return "resize_float" }
+    if k == 20 { return "place_float" }
+    if k == 21 { return "centre_float" }
+    if k == 22 { return "maximise_float" }
+    if k == 23 { return "show_floats" }
+    if k == 24 { return "float_pane" }
+    if k == 25 { return "embed_pane" }
+    if k == 26 { return "close" }
+    "focus_pane"
+}
+
+const F_KINDS: int = 28
+
+fn f_label(x: Done) -> str {
+    let r = if x.refused then " (refused)" else ""
+    "{f_op_name(x.kind)} {x.a} {x.b} {x.c} {x.d} {x.e}{r}"
+}
+
+/// One size's counts, as the tiled take keeps them.
+struct FTally {
+    checks: List[int],
+    fails: List[int],
+    attempts: List[int],
+    applied: List[int],
+    refused: List[int],
+}
+
+fn f_tally() -> FTally {
+    FTally {
+        checks: zeros(F_ROWS),
+        fails: zeros(F_ROWS),
+        attempts: zeros(F_ROWS),
+        applied: zeros(F_KINDS),
+        refused: zeros(F_KINDS),
+    }
+}
+
+fn f_judge(mut t: FTally, row: int, why: str, cols: int, rows: int, seq: int, step: int, x: Done) {
+    t.checks[row] += 1
+    if why.len == 0 { return }
+    if t.fails[row] == 0 {
+        print("FAIL {f_row_name(row)} size={cols}x{rows} sequence={seq} step={step} op={f_label(x)}: {why}")
+    }
+    t.fails[row] += 1
+}
+
+/// Every pane of every tab, tiled and floating.
+fn every_pane(l: layout.Layout) -> List[int] {
+    var ps = List[int]()
+    for t in l.tabs {
+        for p in layout.panes(l, t.id) { (mut ps).push(p) }
+        for f in t.floats { (mut ps).push(f.pane) }
+    }
+    ps
+}
+
+/// A float's pane most of the time when there is one; else any pane, or a
+/// pane that does not exist.
+fn pick_float(mut g: Rng, l: layout.Layout, fresh: int) -> int {
+    var fs = List[int]()
+    for t in l.tabs {
+        for f in t.floats { (mut fs).push(f.pane) }
+    }
+    if fs.len > 0 && roll(mut g, 5) > 0 { return fs[roll(mut g, fs.len)] }
+    let ps = every_pane(l)
+    pick_pane(mut g, ps, fresh)
+}
+
+fn f_kind(r: int) -> int {
+    if r < 12 { return 16 }
+    if r < 18 { return 17 }
+    if r < 34 { return 18 }
+    if r < 46 { return 19 }
+    if r < 52 { return 20 }
+    if r < 55 { return 21 }
+    if r < 60 { return 22 }
+    if r < 70 { return 23 }
+    if r < 76 { return 24 }
+    if r < 82 { return 25 }
+    if r < 92 { return 26 }
+    27
+}
+
+fn apply_float(mut l: layout.Layout, mut g: Rng, fresh: int, cols: int, rows: int) -> Done {
+    if roll(mut g, 100) < 45 { return apply(mut l, mut g, fresh, cols, rows) }
+    let k = f_kind(roll(mut g, 100))
+    let tab = pick_tab(mut g, l)
+    let pane = pick_float(mut g, l, fresh)
+    let d = roll(mut g, 4)
+    if k == 16 || k == 17 {
+        let id = pick_new(mut g, every_pane(l), fresh)
+        if k == 16 {
+            layout.new_float(mut l, tab, id, cols, rows) else |_| { return done(k, true, tab, id, 0, 0, 0) }
+            return done(k, false, tab, id, 0, 0, 0)
+        }
+        let c = roll(mut g, cols + 6)
+        let r = roll(mut g, rows + 6)
+        let w = 2 + roll(mut g, cols + 4)
+        let h = 1 + roll(mut g, rows + 4)
+        layout.new_float_at(mut l, tab, id, c, r, w, h, cols, rows) else |_| {
+            return done(k, true, tab, id, c * 10000 + r, w, h)
+        }
+        return done(k, false, tab, id, c * 10000 + r, w, h)
+    }
+    if k == 18 {
+        let dc = roll(mut g, 13) - 6
+        let dr = roll(mut g, 9) - 4
+        layout.move_float(mut l, pane, dc, dr, cols, rows) else |_| { return done(k, true, pane, dc, dr, 0, 0) }
+        return done(k, false, pane, dc, dr, 0, 0)
+    }
+    if k == 19 {
+        let n = roll(mut g, 13) - 6
+        layout.resize_float(mut l, pane, d, n, cols, rows) else |_| { return done(k, true, pane, d, n, 0, 0) }
+        return done(k, false, pane, d, n, 0, 0)
+    }
+    if k == 20 {
+        let c = roll(mut g, cols + 6) - 2
+        let r = roll(mut g, rows + 6) - 2
+        let w = roll(mut g, cols + 6)
+        let h = roll(mut g, rows + 6)
+        layout.place_float(mut l, pane, c, r, w, h, cols, rows) else |_| {
+            return done(k, true, pane, c, r, w, h)
+        }
+        return done(k, false, pane, c, r, w, h)
+    }
+    if k == 21 {
+        layout.centre_float(mut l, pane, cols, rows) else |_| { return done(k, true, pane, 0, 0, 0, 0) }
+        return done(k, false, pane, 0, 0, 0, 0)
+    }
+    if k == 22 {
+        layout.maximise_float(mut l, pane) else |_| { return done(k, true, pane, 0, 0, 0, 0) }
+        return done(k, false, pane, 0, 0, 0, 0)
+    }
+    if k == 23 {
+        let shown = roll(mut g, 2) == 0
+        let s = if shown then 1 else 0
+        layout.show_floats(mut l, tab, shown) else |_| { return done(k, true, tab, s, 0, 0, 0) }
+        return done(k, false, tab, s, 0, 0, 0)
+    }
+    if k == 24 {
+        let p = pick_pane(mut g, every_pane(l), fresh)
+        layout.float_pane(mut l, p, cols, rows) else |_| { return done(k, true, p, 0, 0, 0, 0) }
+        return done(k, false, p, 0, 0, 0, 0)
+    }
+    if k == 25 {
+        layout.embed_pane(mut l, pane, cols, rows) else |_| { return done(k, true, pane, 0, 0, 0, 0) }
+        return done(k, false, pane, 0, 0, 0, 0)
+    }
+    if k == 26 {
+        layout.close(mut l, pane) else |_| { return done(k, true, pane, 0, 0, 0, 0) }
+        return done(k, false, pane, 0, 0, 0, 0)
+    }
+    layout.focus_pane(mut l, pane) else |_| { return done(k, true, pane, 0, 0, 0, 0) }
+    done(k, false, pane, 0, 0, 0, 0)
+}
+
+/// The shown rect a float must have, by the rule in docs/LAYOUT.md written
+/// out again here: nothing in an area below a float's minimum or while the
+/// layer is hidden, the whole area while maximised, else its size cut to the
+/// area and its corner moved in.
+fn expected_shown(f: layout.Float, shown: bool, cols: int, rows: int) -> layout.Rect {
+    if !shown || cols < layout.FLOAT_MIN_COLS || rows < layout.FLOAT_MIN_ROWS {
+        return layout.Rect { pane: f.pane, col: 0, row: 0, cols: 0, rows: 0 }
+    }
+    if f.max { return layout.Rect { pane: f.pane, col: 1, row: 1, cols: cols, rows: rows } }
+    var w = f.cols
+    if w > cols { w = cols }
+    var h = f.rows
+    if h > rows { h = rows }
+    var c = f.col
+    if c + w - 1 > cols { c = cols - w + 1 }
+    var r = f.row
+    if r + h - 1 > rows { r = rows - h + 1 }
+    layout.Rect { pane: f.pane, col: c, row: r, cols: w, rows: h }
+}
+
+fn same_rect(a: layout.Rect, b: layout.Rect) -> bool {
+    a.pane == b.pane && a.col == b.col && a.row == b.row && a.cols == b.cols && a.rows == b.rows
+}
+
+fn show_rect(r: layout.Rect) -> str {
+    "{r.pane}@{r.col},{r.row} {r.cols}x{r.rows}"
+}
+
+/// Invariant 3 at one size: every float of every tab shows where the rule
+/// says.
+fn shown_at(l: layout.Layout, cols: int, rows: int) -> str {
+    for t in l.tabs {
+        let rs = layout.float_rects(l, t.id, cols, rows)
+        if rs.len != t.floats.len { return "float_rects names {rs.len} of {t.floats.len} floats" }
+        var i = 0
+        while i < rs.len {
+            let want = expected_shown(t.floats[i], t.floats_shown, cols, rows)
+            if !same_rect(rs[i], want) {
+                return "at {cols}x{rows} float shows {show_rect(rs[i])}, the rule says {show_rect(want)}"
+            }
+            i += 1
+        }
+    }
+    ""
+}
+
+/// Invariant 3: at this size, and at larger ones, where a float's own rect
+/// fits and so shows exactly (the rect comes back when the area grows).
+fn shown_check(l: layout.Layout, cols: int, rows: int) -> str {
+    let why = shown_at(l, cols, rows) + shown_at(l, cols * 2, rows * 2)
+    if why.len > 0 { return why }
+    shown_at(l, 600, 600)
+}
+
+/// Invariant 4: a new float in a tab, then its close, gives back the layout
+/// with that tab's floats shown.
+fn new_close(l: layout.Layout, mut g: Rng, fresh: int, cols: int, rows: int, mut made: int) -> str {
+    let tab = l.tabs[roll(mut g, l.tabs.len)].id
+    var want = copy l
+    let ti = index_of(want, tab)
+    want.tabs[ti].floats_shown = true
+    var m = copy l
+    layout.new_float(mut m, tab, fresh, cols, rows) else |_| { return "" }
+    made += 1
+    layout.close(mut m, fresh) else |e| { return "close of the new float {fresh}: {e}" }
+    if !same_layout(want, m) { return "a float {fresh} made and closed in tab {tab} changed the layout" }
+    ""
+}
+
+/// A float's shown rect in a layout, or the zero rect.
+fn shown_of(l: layout.Layout, pane: int, cols: int, rows: int) -> layout.Rect {
+    let tab = layout.tab_of(l, pane)
+    for r in layout.float_rects(l, tab, cols, rows) {
+        if r.pane == pane { return copy r }
+    }
+    layout.Rect { pane: pane, col: 0, row: 0, cols: 0, rows: 0 }
+}
+
+fn shifted(r: layout.Rect, dc: int, dr: int, dw: int, dh: int) -> layout.Rect {
+    layout.Rect { pane: r.pane, col: r.col + dc, row: r.row + dr, cols: r.cols + dw, rows: r.rows + dh }
+}
+
+/// Invariant 5: a move by (dc, dr) and back, and a resize of one edge by n
+/// and back, give back the shown rect when the first step was not held by
+/// the area or the minimum. `made` counts the round trips judged.
+fn move_back(l: layout.Layout, mut g: Rng, cols: int, rows: int, mut made: int) -> str {
+    var fs = List[int]()
+    for t in l.tabs {
+        if t.floats_shown {
+            for f in t.floats {
+                if !f.max { (mut fs).push(f.pane) }
+            }
+        }
+    }
+    if fs.len == 0 { return "" }
+    let pane = fs[roll(mut g, fs.len)]
+    let before = shown_of(l, pane, cols, rows)
+    if before.cols == 0 { return "" }
+    let dc = roll(mut g, 11) - 5
+    let dr = roll(mut g, 7) - 3
+    var m = copy l
+    layout.move_float(mut m, pane, dc, dr, cols, rows) else |e| { return "move of float {pane}: {e}" }
+    if same_rect(shown_of(m, pane, cols, rows), shifted(before, dc, dr, 0, 0)) {
+        layout.move_float(mut m, pane, 0 - dc, 0 - dr, cols, rows) else |e| { return "move back of {pane}: {e}" }
+        made += 1
+        let back = shown_of(m, pane, cols, rows)
+        if !same_rect(back, before) {
+            return "float {pane} moved {dc},{dr} and back: {show_rect(before)} became {show_rect(back)}"
+        }
+    }
+    let d = roll(mut g, 4)
+    let n = 1 + roll(mut g, 4)
+    var r = copy l
+    layout.resize_float(mut r, pane, d, n, cols, rows) else |e| { return "resize of float {pane}: {e}" }
+    var grown = shifted(before, 0, 0, n, 0)
+    if d == layout.LEFT { grown = shifted(before, 0 - n, 0, n, 0) }
+    if d == layout.UP { grown = shifted(before, 0, 0 - n, 0, n) }
+    if d == layout.DOWN { grown = shifted(before, 0, 0, 0, n) }
+    if same_rect(shown_of(r, pane, cols, rows), grown) {
+        layout.resize_float(mut r, pane, d, 0 - n, cols, rows) else |e| { return "resize back of {pane}: {e}" }
+        made += 1
+        let back = shown_of(r, pane, cols, rows)
+        if !same_rect(back, before) {
+            return "float {pane} grew {n} on side {d} and back: {show_rect(before)} became {show_rect(back)}"
+        }
+    }
+    ""
+}
+
+/// What the painter puts at a cell, as `hit_at` answers it: a kind, a pane,
+/// a part, and a border's axis and column or row.
+struct Paint {
+    kind: int,
+    pane: int,
+    part: int,
+    axis: int,
+    at: int,
+}
+
+/// The scene the painter paints from, read once a check: the tiled rects,
+/// the borders in preorder and the floats' shown rects bottom first.
+struct Scene {
+    rects: List[layout.Rect],
+    borders: List[layout.Border],
+    floats: List[layout.Rect],
+}
+
+fn scene(l: layout.Layout, cols: int, rows: int) -> Scene {
+    Scene {
+        rects: layout.rects(l, l.active, cols, rows),
+        borders: layout.borders(l, l.active, cols, rows),
+        floats: layout.float_rects(l, l.active, cols, rows),
+    }
+}
+
+fn holds(r: layout.Rect, col: int, row: int) -> bool {
+    r.cols > 0 && col >= r.col && col < r.col + r.cols && row >= r.row && row < r.row + r.rows
+}
+
+/// What a brute-force painter finds at a cell: the tiled panes, then the
+/// borders (an ancestor's first, as preorder lists them), then every shown
+/// float painted bottom first, the last to cover the cell winning.
+fn painted(s: Scene, cols: int, rows: int, col: int, row: int) -> Paint {
+    var p = Paint { kind: layout.HIT_NONE, pane: -1, part: layout.PART_NONE, axis: 0, at: 0 }
+    if col < 1 || row < 1 || col > cols || row > rows { return p }
+    for r in s.rects {
+        if holds(r, col, row) {
+            p.kind = layout.HIT_PANE
+            p.pane = r.pane
+        }
+    }
+    var bordered = false
+    for b in s.borders {
+        if !bordered {
+            var on = row == b.row && col >= b.col && col < b.col + b.length
+            if b.axis == layout.COLS { on = col == b.col && row >= b.row && row < b.row + b.length }
+            if on {
+                p.kind = layout.HIT_BORDER
+                p.pane = -1
+                p.axis = b.axis
+                p.at = if b.axis == layout.COLS then b.col else b.row
+                bordered = true
+            }
+        }
+    }
+    for r in s.floats {
+        if holds(r, col, row) {
+            let c = col - r.col
+            let w = row - r.row
+            var part = layout.PART_INSIDE
+            if w == 0 {
+                part = layout.PART_TOP
+            } else if w == r.rows - 1 {
+                part = layout.PART_BOTTOM
+                if c == 0 { part = layout.PART_BOTTOM_LEFT }
+                if c == r.cols - 1 { part = layout.PART_BOTTOM_RIGHT }
+            } else if c == 0 {
+                part = layout.PART_LEFT
+            } else if c == r.cols - 1 {
+                part = layout.PART_RIGHT
+            }
+            p.kind = layout.HIT_FLOAT
+            p.pane = r.pane
+            p.part = part
+        }
+    }
+    p
+}
+
+fn paint_text(p: Paint) -> str {
+    if p.kind == layout.HIT_FLOAT { return "float {p.pane} {part_name(p.part)}" }
+    if p.kind == layout.HIT_BORDER {
+        let axis = if p.axis == layout.COLS then "cols" else "rows"
+        return "border {axis} {p.at}"
+    }
+    if p.kind == layout.HIT_PANE { return "pane {p.pane}" }
+    "none"
+}
+
+fn agree(l: layout.Layout, s: Scene, cols: int, rows: int, col: int, row: int) -> str {
+    let want = painted(s, cols, rows, col, row)
+    let got = layout.hit_at(l, l.active, cols, rows, col, row)
+    var same = got.kind == want.kind && got.pane == want.pane
+    if same && want.kind == layout.HIT_FLOAT { same = got.part == want.part }
+    if same && want.kind == layout.HIT_BORDER { same = got.border.axis == want.axis && got.border.position == want.at }
+    if !same { return "at {col},{row} hit_at finds {hit_text(got)}, the painter {paint_text(want)}" }
+    ""
+}
+
+/// The cells just before, on and just after each end of a span.
+fn edge_cells(first: int, last: int) -> List[int] {
+    var out = List[int]()
+    (mut out).push(first - 1)
+    (mut out).push(first)
+    (mut out).push(first + 1)
+    (mut out).push(last - 1)
+    (mut out).push(last)
+    (mut out).push(last + 1)
+    out
+}
+
+/// The painter's row: every cell when `dense` and the area is at most
+/// 2,100 cells; otherwise every float's corners and the cells just inside
+/// and outside them, and 48 cells at random.
+fn painter(l: layout.Layout, mut g: Rng, cols: int, rows: int, dense: bool) -> str {
+    let s = scene(l, cols, rows)
+    if dense && cols * rows <= 2100 {
+        var row = 1
+        while row <= rows {
+            var col = 1
+            while col <= cols {
+                let why = agree(l, s, cols, rows, col, row)
+                if why.len > 0 { return why }
+                col += 1
+            }
+            row += 1
+        }
+        return ""
+    }
+    for r in s.floats {
+        if r.cols > 0 {
+            for c in edge_cells(r.col, r.col + r.cols - 1) {
+                for w in edge_cells(r.row, r.row + r.rows - 1) {
+                    let why = agree(l, s, cols, rows, c, w)
+                    if why.len > 0 { return why }
+                }
+            }
+        }
+    }
+    var k = 0
+    while k < 48 {
+        let why = agree(l, s, cols, rows, 1 + roll(mut g, cols), 1 + roll(mut g, rows))
+        if why.len > 0 { return why }
+        k += 1
+    }
+    ""
+}
+
+fn f_check_all(
+    mut t: FTally,
+    before: layout.Layout,
+    l: layout.Layout,
+    x: Done,
+    mut g: Rng,
+    fresh: int,
+    cols: int,
+    rows: int,
+    seq: int,
+    step: int,
+    dense: bool,
+) {
+    if x.refused {
+        var why = ""
+        if !same_layout(before, l) { why = "a refused operation changed the layout" }
+        f_judge(mut t, 0, why, cols, rows, seq, step, x)
+    }
+    for tab in l.tabs {
+        f_judge(mut t, 1, tiling(l, tab.id, cols, rows), cols, rows, seq, step, x)
+    }
+    f_judge(mut t, 2, structure(l), cols, rows, seq, step, x)
+    f_judge(mut t, 3, shown_check(l, cols, rows), cols, rows, seq, step, x)
+    var made = 0
+    let nc = new_close(l, mut g, fresh + 1, cols, rows, mut made)
+    t.attempts[4] += 1
+    if made > 0 || nc.len > 0 { f_judge(mut t, 4, nc, cols, rows, seq, step, x) }
+    made = 0
+    let mb = move_back(l, mut g, cols, rows, mut made)
+    t.attempts[5] += 1
+    if made > 0 || mb.len > 0 { f_judge(mut t, 5, mb, cols, rows, seq, step, x) }
+    f_judge(mut t, 6, painter(l, mut g, cols, rows, dense), cols, rows, seq, step, x)
+}
+
+fn f_sequence(mut t: FTally, cols: int, rows: int, seq: int, seed: int, length: int, dense: bool) {
+    var g = Rng { state: seed }
+    var l = layout.new(1, "t") else |_| {
+        f_judge(mut t, 2, "new refused pane 1", cols, rows, seq, 0, done(0, true, 1, 0, 0, 0, 0))
+        return
+    }
+    var fresh = 2
+    var step = 0
+    while step < length {
+        let before = copy l
+        let x = apply_float(mut l, mut g, fresh, cols, rows)
+        if x.kind == 0 || x.kind == 9 || x.kind == 16 || x.kind == 17 { fresh += 1 }
+        t.applied[x.kind] += 1
+        if x.refused { t.refused[x.kind] += 1 }
+        f_check_all(mut t, before, l, x, mut g, fresh, cols, rows, seq, step, dense)
+        step += 1
+    }
+}
+
+fn f_report(t: FTally, cols: int, rows: int, first: int, count: int, whole: bool) -> int {
+    var failed = 0
+    var row = 0
+    while row < F_ROWS {
+        let name = f_row_name(row)
+        let span = "size={cols}x{rows} sequences={first}..{first + count - 1}"
+        if t.fails[row] > 0 {
+            print("FAIL {name} {span} failures={t.fails[row]} checks={t.checks[row]}")
+            failed += 1
+        } else if t.checks[row] == 0 && whole {
+            print("FAIL {name} {span} never-exercised attempts={t.attempts[row]}")
+            failed += 1
+        } else if t.checks[row] == 0 {
+            print("INFO {name} {span} unexercised attempts={t.attempts[row]}")
+        } else {
+            print("PASS {name} {span} checks={t.checks[row]} attempts={t.attempts[row]}")
+        }
+        row += 1
+    }
+    var ops = ""
+    var k = 0
+    while k < F_KINDS {
+        ops = ops + " {f_op_name(k)}={t.applied[k]}/{t.refused[k]}"
+        k += 1
+    }
+    print("INFO float-ops size={cols}x{rows} applied/refused{ops}")
+    failed
+}
+
+/// Float sequences `first` .. `first + count - 1` of 50 operations at size
+/// `index` (as the tiled take numbers sizes), seeded apart from the tiled
+/// take's. `dense` paints every cell of a small area at every step.
+/// Answers the failing rows.
+pub fn float_properties_at(index: int, first: int, count: int, whole: bool, dense: bool) -> int {
+    let cols = size_cols(index)
+    let rows = size_rows(index)
+    var t = f_tally()
+    var seq = first
+    while seq < first + count {
+        region turn {
+            f_sequence(mut t, cols, rows, seq, 7 + index * 104729 + seq * 15485863, 50, dense)
+        }
+        seq += 1
+    }
+    f_report(t, cols, rows, first, count, whole)
+}
+
+/// `count` float sequences at each size; answers the failing rows.
+pub fn float_properties(count: int) -> int {
+    var failed = 0
+    var index = 0
+    while index < 5 {
+        failed += float_properties_at(index, 0, count, true, true)
+        index += 1
+    }
+    print("FLOAT-PROPERTIES sizes=5 sequences={count * 5} length=50 failed-rows={failed}")
+    failed
+}
+
+/// The float goldens, the tiled goldens unchanged, and `count` float
+/// sequences a size; answers the failing rows.
+pub fn float_rows(count: int) -> int {
+    float_goldens() + dump_compat() + float_properties(count)
+}
