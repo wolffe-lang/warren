@@ -247,14 +247,15 @@ step session-rows session_rows
 # zoom and closes through key events; the frame's borders and bar are held
 # cell for cell.
 pane_rows() (
-  # Every row in the pane rows' own default list, then the pane-count refusal
-  # (32 panes, not in that list) and, on Linux, the rows that read /proc (the
-  # resident size at 1, 8 and 32 tabs among them).
+  # Every row in the pane rows' own default list, then the pane-count refusals
+  # (32 panes, tabs and floats, not in that list) and, on Linux, the rows that
+  # read /proc (the resident size at 1, 8 and 32 tabs, and with 31 floats,
+  # among them).
   rm -rf target/prows && mkdir -p target/prows && cd target/prows
   rc=0
   "$root/target/native/pane-rows" "$root/target/native/warren" || rc=1
-  rows=(pane-limit)
-  if [ "$mode" = linux ]; then rows+=(split-close-cycles pane-cost pane-cost-tabs); fi
+  rows=(pane-limit float-pane-limit)
+  if [ "$mode" = linux ]; then rows+=(split-close-cycles pane-cost pane-cost-tabs float-rss-flat pane-cost-floats); fi
   "$root/target/native/pane-rows" "$root/target/native/warren" "${rows[@]}" || rc=1
   exit "$rc"
 )
