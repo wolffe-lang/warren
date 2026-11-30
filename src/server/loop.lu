@@ -895,13 +895,15 @@ fn two_digits(n: int) -> str {
 }
 
 /// A tab's label on the bar: ` N `, ` N:NAME `, with its marks after the
-/// name: `Z` zoomed, `+` output and `!` a bell while it was not shown.
+/// name: `Z` zoomed, `+` output and `!` a bell while it was not shown, `^`
+/// floats hidden.
 fn tab_label(t: layout.Tab, n: int, marks: int) -> str {
     let name = str_from_utf8(t.name[0..t.name.len]) else ""
     var tail = ""
     if t.zoomed { tail = tail + "Z" }
     if marks & MARK_ACTIVITY != 0 { tail = tail + "+" }
     if marks & MARK_BELL != 0 { tail = tail + "!" }
+    if t.floats.len > 0 && !t.floats_shown { tail = tail + "^" }
     if name.len == 0 { return " {n}{tail} " }
     " {n}:{name}{tail} "
 }
