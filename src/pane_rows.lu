@@ -4287,19 +4287,24 @@ fn row_float_cost_bound(mut r: Rig) -> str {
 // What a float holds, not what is resident: the server's live heap bytes (the
 // live-bytes counter, tools/vt/live_bytes.c, named by WARREN_LIVE_SO and
 // preloaded into the server alone) with one tiled pane and with 31 floats,
-// and a float's share from 1 to 31 floats. The counter counts every block
-// asked for through malloc, calloc, realloc and the aligned entries, at its
-// usable size; the anonymous memory the server maps itself (its runtime's
-// signal stacks) is printed apart, and thread stacks are not seen. MEASURE
-// only until its record bounds it.
+// and a float's share from 1 to 31 floats, at most 433,253 bytes. Its record
+// read 412,621 in every take, in either heap state within 0.5%; the bound is
+// that plus 5%. The counter counts every block asked for through malloc,
+// calloc, realloc and the aligned entries, at its usable size, less each block
+// freed; the anonymous memory the server maps itself with mmap or mmap64 (its
+// runtime's signal stacks) is printed apart. It does not see thread stacks,
+// which glibc maps inside pthread_create, glibc's own bookkeeping, or what the
+// kernel holds for the server.
 fn row_float_live_bound(mut r: Rig) -> str {
     let so = env.get("WARREN_LIVE_SO") else ""
     if so.len == 0 { return "WARREN_LIVE_SO names no counter" }
     let c = float_cost(mut r, so, out_file(r, "live-bytes"))
     if c.why.len > 0 { return c.why }
-    print("MEASURE float-live-bound live-bytes 1={c.l1} 32={c.l32} per-float-bytes={(c.l32 - c.l1) / 31} mapped-bytes 1={c.m1} 32={c.m32} aligned-calls={c.aligned} aligned-bytes={c.aligned_bytes} server-rss-kb 1={c.r1} 32={c.r32} per-float-kb={c.per}")
+    let per = (c.l32 - c.l1) / 31
+    print("MEASURE float-live-bound live-bytes 1={c.l1} 32={c.l32} per-float-bytes={per} mapped-bytes 1={c.m1} 32={c.m32} aligned-calls={c.aligned} aligned-bytes={c.aligned_bytes} server-rss-kb 1={c.r1} 32={c.r32} per-float-kb={c.per} bound-bytes=433253")
     if c.end.len > 0 { return c.end }
     if c.l1 < 1 || c.l32 <= c.l1 { return "the counter read {c.l1} then {c.l32} live bytes" }
+    if per > 433253 { return "{per} live bytes a float from 1 to 31 floats, past 433,253" }
     ""
 }
 
