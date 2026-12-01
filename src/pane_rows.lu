@@ -4209,7 +4209,7 @@ fn row_pane_cost_floats(mut r: Rig) -> str {
 // The same measurement held near what a float costs, not under the
 // projection: at most 470 kB a float. On Linux it reads one of two states, set
 // by where the heap's layout falls: about 350 kB or about 440 kB (435
-// to 443 over every take of the high state), the high one at most startups.
+// to 444 over every take of the high state), the high one at most startups.
 // The bound is over the high state, so it cannot catch a quarter more from
 // the low one; what a float holds, live, is bounded on its own (the
 // live-bytes row).
