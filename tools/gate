@@ -51,6 +51,7 @@ corpus_digests() {
   return "$fail"
 }
 step pin-metadata python3 -I tools/check-pins.py
+step fetch-retry-rows python3 -I tests/toolchain/fetch_retry_rows.py
 step version-generation-rows python3 -I tests/vt/version_generation.py
 step version-flag-rows python3 -I tests/vt/version_flag.py --self-test
 step version-generation python3 -I tools/vt/generate_version.py
