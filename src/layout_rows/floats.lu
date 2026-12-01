@@ -537,6 +537,49 @@ fn hit_cases(mut cs: List[Case]) {
     )
 }
 
+// A float's line in an 80x24 dump: given and shown at the same rect.
+fn f_at(pane: int, col: int, row: int, cols: int, rows: int) -> str {
+    "  float {pane} at={col},{row} size={cols}x{rows} shown at={col},{row} size={cols}x{rows}\n"
+}
+
+// `new 1 main; float 1 2` with float 2 at a rect, at 80x24.
+fn d_float_at(col: int, row: int, cols: int, rows: int) -> str {
+    one_80("focus=2 zoomed=0 order=2,1") + "  floats shown\n" + f_at(2, col, row, cols, rows)
+}
+
+// A drag by a part, from the rect the float showed at when the drag began
+// (`fdrag PANE PART COL ROW COLS ROWS DCOL DROW`): the top edge, corners
+// included, moves it; a side, the bottom or a bottom corner moves that edge
+// or both, the opposite edges held; held to the area and to 4x3. The default
+// float of 80x24 is 21,7 40x12: its right edge is column 60, its bottom row 18.
+fn drag_cases(mut cs: List[Case]) {
+    let d = "new 1 main; float 1 2; "
+    fadd(mut cs, "f48-drag-top-moves", 80, 24, d + "fdrag 2 top 21 7 40 12 5 3", d_float_at(26, 10, 40, 12))
+    fadd(mut cs, "f49-drag-top-held", 80, 24, d + "fdrag 2 top 21 7 40 12 100 -100", d_float_at(41, 1, 40, 12))
+    fadd(mut cs, "f50-drag-right", 80, 24, d + "fdrag 2 right 21 7 40 12 6 4", d_float_at(21, 7, 46, 12))
+    fadd(mut cs, "f51-drag-left", 80, 24, d + "fdrag 2 left 21 7 40 12 -5 3", d_float_at(16, 7, 45, 12))
+    fadd(mut cs, "f52-drag-bottom", 80, 24, d + "fdrag 2 bottom 21 7 40 12 9 4", d_float_at(21, 7, 40, 16))
+    fadd(mut cs, "f53-drag-bottom-left", 80, 24, d + "fdrag 2 bottom-left 21 7 40 12 -3 2", d_float_at(18, 7, 43, 14))
+    fadd(mut cs, "f54-drag-bottom-right", 80, 24, d + "fdrag 2 bottom-right 21 7 40 12 4 -2", d_float_at(21, 7, 44, 10))
+    fadd(mut cs, "f55-drag-minimum", 80, 24, d + "fdrag 2 bottom-right 21 7 40 12 -100 -100", d_float_at(21, 7, 4, 3))
+    fadd(mut cs, "f56-drag-left-minimum", 80, 24, d + "fdrag 2 left 21 7 40 12 50 0", d_float_at(57, 7, 4, 12))
+    fadd(mut cs, "f57-drag-area-edges", 80, 24, d + "fdrag 2 bottom-right 21 7 40 12 100 100; fdrag 2 left 21 7 60 18 -100 0",
+        d_float_at(1, 7, 80, 18))
+    fadd(mut cs, "f58-drag-zero", 80, 24, d + "fdrag 2 top 21 7 40 12 0 0", d_one_float())
+    fadd(mut cs, "f59-drag-inside-nothing", 80, 24, d + "fdrag 2 inside 21 7 40 12 5 5", d_one_float())
+    // Each step is from the press: two steps give the second's delta, not the sum.
+    fadd(mut cs, "f60-drag-from-the-press", 80, 24, d + "fdrag 2 top 21 7 40 12 2 0; fdrag 2 top 21 7 40 12 5 0",
+        d_float_at(26, 7, 40, 12))
+    fadd(
+        mut cs,
+        "f62-drag-refusals",
+        80,
+        24,
+        d + "fdrag 1 top 1 1 80 24 0 0; fdrag 7 top 1 1 4 3 0 0",
+        "refused: fdrag 1 top 1 1 80 24 0 0: not_float\n" + "refused: fdrag 7 top 1 1 4 3 0 0: no_pane\n" + d_one_float(),
+    )
+}
+
 /// Every float golden, in order.
 pub fn float_cases() -> List[Case] {
     var cs = List[Case]()
@@ -546,6 +589,7 @@ pub fn float_cases() -> List[Case] {
     tile_cases(mut cs)
     focus_cases(mut cs)
     hit_cases(mut cs)
+    drag_cases(mut cs)
     cs
 }
 
