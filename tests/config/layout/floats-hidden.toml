@@ -1,0 +1,33 @@
+# warren layout
+version = 2
+active = 2
+
+[session]
+name = "notes"
+cwd = "/home/me"
+cols = 100
+rows = 30
+
+[[tab]]
+name = "code"
+focus = 1
+zoomed = false
+
+[tab.root]
+
+[[tab]]
+name = "scratch"
+focus = 1
+zoomed = false
+floats = "hidden"
+
+[tab.root]
+command = ["htop"]
+
+[[tab.float]]
+x = 3
+y = 2
+width = 120
+height = 40
+max = false
+command = ["sh", "-c", "echo \"hi\" \u0009 there"]

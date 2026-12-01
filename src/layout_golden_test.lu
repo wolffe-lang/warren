@@ -1,9 +1,13 @@
 //! member: false
-//! The layout file goldens (`layout-file-goldens`): three layouts written
+//! The layout file goldens (`layout-file-goldens`): four layouts written
 //! by warren's writer are byte-equal to tests/config/layout/*.toml, each
 //! golden reads back to the layout it was written from, and writing that
-//! reading gives the same bytes. A program, natively and under lupin:
-//! `PASS layout-file-goldens cases=3`, or a FAIL line for each that differs.
+//! reading gives the same bytes. `layout-file-v1-unchanged`: those four are
+//! version 1 and written as version 1. `layout-file-floats-goldens`: the
+//! same for two version-2 files, a tab's floats shown and hidden (their
+//! refusals are tests/config/layout.table's `float-` cases). A program,
+//! natively and under lupin: a PASS line for each row, or a FAIL line for
+//! each case that differs; exit 1 then.
 use std.fs
 use config
 use layout
@@ -42,6 +46,12 @@ fn split_node(axis: int, share: int) -> layout.ShapeNode {
 fn tab(name: str, focus: int, zoomed: bool, shape: List[layout.ShapeNode], leaves: List[config.LeafFile]) -> config.TabFile {
     config.TabFile { name: name, named: true, focus: focus, zoomed: zoomed, shape: copy shape, leaves: copy leaves,
         floats_shown: true, floats: List[config.FloatFile]() }
+}
+
+// A float in cells, or with `pct` every side a percent of the tab area.
+fn float_at(x: int, y: int, width: int, height: int, pct: bool, max: bool, cwd: str, words: List[str]) -> config.FloatFile {
+    config.FloatFile { x: x, x_pct: pct, y: y, y_pct: pct, width: width, width_pct: pct, height: height,
+        height_pct: pct, max: max, cwd: cwd, command: copy words, line: 0 }
 }
 
 fn file(active: int, tabs: List[config.TabFile]) -> config.LayoutFile {
@@ -114,6 +124,50 @@ fn saved_session() -> config.LayoutFile {
     f
 }
 
+// One tab of two panes side by side and two floats, shown: one in cells,
+// one maximised in percents with a directory and a command; the top float
+// focused.
+fn floats_shown() -> config.LayoutFile {
+    var shape = List[layout.ShapeNode]()
+    (mut shape).push(split_node(layout.COLS, 5000))
+    (mut shape).push(leaf_node())
+    (mut shape).push(leaf_node())
+    var leaves = List[config.LeafFile]()
+    (mut leaves).push(leaf("", no_words()))
+    (mut leaves).push(leaf("/srv", no_words()))
+    var t = tab("main", 4, false, shape, leaves)
+    (mut t.floats).push(float_at(21, 6, 40, 11, false, false, "", no_words()))
+    (mut t.floats).push(float_at(10, 25, 50, 50, true, true, "~/notes", words2("less", "TODO")))
+    var tabs = List[config.TabFile]()
+    (mut tabs).push(t)
+    file(1, tabs)
+}
+
+// A saved session of two tabs: one with no floats, written with no floats
+// key; one whose float is hidden and wider than the session (a float that
+// does not fit is kept as it was saved).
+fn floats_hidden() -> config.LayoutFile {
+    var first = List[layout.ShapeNode]()
+    (mut first).push(leaf_node())
+    var first_leaves = List[config.LeafFile]()
+    (mut first_leaves).push(leaf("", no_words()))
+    var second = List[layout.ShapeNode]()
+    (mut second).push(leaf_node())
+    var second_leaves = List[config.LeafFile]()
+    var top = List[str]()
+    (mut top).push("htop")
+    (mut second_leaves).push(leaf("", top))
+    var t = tab("scratch", 1, false, second, second_leaves)
+    t.floats_shown = false
+    (mut t.floats).push(float_at(3, 2, 120, 40, false, false, "", words3("sh", "-c", "echo \"hi\" \t there")))
+    var tabs = List[config.TabFile]()
+    (mut tabs).push(tab("code", 1, false, first, first_leaves))
+    (mut tabs).push(t)
+    var f = file(2, tabs)
+    f.session = config.SessionFile { saved: true, name: "notes", cwd: "/home/me", cols: 100, rows: 30, line: 0 }
+    f
+}
+
 // A layout file in words, every field, for comparing a reading with the
 // layout a golden was written from.
 fn words_of(f: config.LayoutFile) -> str {
@@ -128,6 +182,12 @@ fn words_of(f: config.LayoutFile) -> str {
         for l in t.leaves {
             out = out + " leaf cwd={l.cwd.len}:{l.cwd} command={l.command.len}"
             for w in l.command { out = out + ":{w.len}:{w}" }
+        }
+        out = out + " floats_shown={t.floats_shown} floats={t.floats.len}"
+        for f in t.floats {
+            out = out + " float x={f.x}.{f.x_pct} y={f.y}.{f.y_pct} width={f.width}.{f.width_pct}"
+            out = out + " height={f.height}.{f.height_pct} max={f.max} cwd={f.cwd.len}:{f.cwd} command={f.command.len}"
+            for w in f.command { out = out + ":{w.len}:{w}" }
         }
     }
     out
@@ -159,16 +219,31 @@ fn judge(name: str, f: config.LayoutFile) -> str {
     ""
 }
 
+// The layout a version-1 golden was written from.
+fn v1_file(name: str) -> config.LayoutFile {
+    if name == "three-panes" { return three_panes() }
+    if name == "two-tabs" { return two_tabs() }
+    if name == "saved-session" { return saved_session() }
+    one_pane()
+}
+
+// A version-1 golden: its second line is `version = 1`, and the writer
+// writes its layout as version 1.
+fn v1_unchanged(name: str) -> str {
+    let golden = fs.read_text("tests/config/layout/{name}.toml") else { return "the golden did not read" }
+    let lines = golden.split("\n")
+    if lines.len < 2 || lines[1] != "version = 1" { return "the golden's second line is not `version = 1`" }
+    let written = config.write_layout(v1_file(name)).split("\n")
+    if written.len < 2 || written[1] != "version = 1" { return "the writer wrote another version" }
+    ""
+}
+
 fn main() -> int {
     var failed = 0
     var cases = 0
     let names = "one-pane three-panes two-tabs saved-session".split(" ")
     for name in names {
-        var f = one_pane()
-        if name == "three-panes" { f = three_panes() }
-        if name == "two-tabs" { f = two_tabs() }
-        if name == "saved-session" { f = saved_session() }
-        let why = judge(name, f)
+        let why = judge(name, v1_file(name))
         cases += 1
         if why.len > 0 {
             print("FAIL layout-file-goldens {name}: {why}")
@@ -177,8 +252,28 @@ fn main() -> int {
     }
     if failed > 0 {
         print("LAYOUT-FILE-GOLDENS cases={cases} failed={failed}")
-        return 1
+    } else {
+        print("PASS layout-file-goldens cases={cases}")
     }
-    print("PASS layout-file-goldens cases={cases}")
+    var v1_failed = 0
+    for name in names {
+        let why = v1_unchanged(name)
+        if why.len > 0 {
+            print("FAIL layout-file-v1-unchanged {name}: {why}")
+            v1_failed += 1
+        }
+    }
+    if v1_failed == 0 { print("PASS layout-file-v1-unchanged cases={names.len}") }
+    var floats_failed = 0
+    for name in "floats-shown floats-hidden".split(" ") {
+        let f = if name == "floats-shown" then floats_shown() else floats_hidden()
+        let why = judge(name, f)
+        if why.len > 0 {
+            print("FAIL layout-file-floats-goldens {name}: {why}")
+            floats_failed += 1
+        }
+    }
+    if floats_failed == 0 { print("PASS layout-file-floats-goldens cases=2") }
+    if failed + v1_failed + floats_failed > 0 { return 1 }
     0
 }
