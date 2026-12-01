@@ -1209,6 +1209,24 @@ fn act_floats(mut s: Server, index: int, si: int) -> int {
 /// the focused pane's directory; refused past the session's panes or the
 /// memory budget, as a split is. LATER when its slot is made between turns.
 fn act_new_float(mut s: Server, index: int, si: int) -> int {
+    act_new_float_in(mut s, index, si, List[int](), "", List[str]())
+}
+
+// A side of new-float's rect: the option's cells, or its percent of `whole`
+// (from column or row 1 for a corner), or the default's when not given.
+fn float_side(rect: List[int], at: int, whole: int, corner: bool, default: int) -> int {
+    if rect.len < 8 || rect[at] < 0 { return default }
+    if rect[at + 1] == 0 { return rect[at] }
+    let n = whole * rect[at] / 100
+    if corner { n + 1 } else { n }
+}
+
+/// A new float, as act_new_float, at the rect new-float's options give
+/// (config.float_rect: each side cells or a percent of the tab area, the
+/// default rect's where none is given, then held in the area as place-float
+/// holds it), starting in `dir` (the target pane's, or the session's, when
+/// empty) and running `argv` (the configured shell when empty).
+fn act_new_float_in(mut s: Server, index: int, si: int, rect: List[int], dir: str, argv: List[str]) -> int {
     let tab = s.sessions[si].layout.active
     let cols = s.sessions[si].cols
     let area = s.sessions[si].rows - BAR_LINES
@@ -1224,6 +1242,23 @@ fn act_new_float(mut s: Server, index: int, si: int) -> int {
         if refusal == "too_small" { tell(mut s, index, "too small for a float") } else { tell(mut s, index, "float refused: {refusal}") }
         return DONE
     }
+    var placed = false
+    var pc = 0
+    var pr = 0
+    var pw = 0
+    var ph = 0
+    if rect.len == 8 && (rect[0] >= 0 || rect[2] >= 0 || rect[4] >= 0 || rect[6] >= 0) {
+        for r in layout.float_rects(trial, tab, cols, area) {
+            if r.pane == id {
+                pc = float_side(rect, 0, cols, true, r.col)
+                pr = float_side(rect, 2, area, true, r.row)
+                pw = float_side(rect, 4, cols, false, r.cols)
+                ph = float_side(rect, 6, area, false, r.rows)
+            }
+        }
+        layout.place_float(mut trial, id, pc, pr, pw, ph, cols, area) else |_| {}
+        placed = true
+    }
     var nc = 0
     var nr = 0
     for r in layout.float_rects(trial, tab, cols, area) {
@@ -1238,7 +1273,7 @@ fn act_new_float(mut s: Server, index: int, si: int) -> int {
         return DONE
     }
     let from = focused_slot(s, si)
-    let start = new_pane_dir(s, si, from, true)
+    let start = if dir.len > 0 then dir else new_pane_dir(s, si, from, true)
     if !pane_fits(s, nc, nr, start.len) {
         tell(mut s, index, "float refused: memory budget")
         return DONE
@@ -1247,7 +1282,8 @@ fn act_new_float(mut s: Server, index: int, si: int) -> int {
     if k < 0 { return LATER }
     s.next_pane = s.next_pane + 1
     layout.new_float(mut s.sessions[si].layout, tab, id, cols, area) else |_| {}
-    let why = spawn_pane_in(mut s, si, k, id, nc, nr, start, List[str]())
+    if placed { layout.place_float(mut s.sessions[si].layout, id, pc, pr, pw, ph, cols, area) else |_| {} }
+    let why = spawn_pane_in(mut s, si, k, id, nc, nr, start, argv)
     if why.len > 0 {
         layout.close(mut s.sessions[si].layout, id) else |_| {}
         tell(mut s, index, "float refused: the program did not start: {why}")
@@ -1286,9 +1322,9 @@ fn act_embed(mut s: Server, index: int, si: int) -> int {
 /// A new float (as act_new_float); with `keep`, the focus is put back on the
 /// pane that had it (`new-float -d`), which a focused float's raise keeps on
 /// top.
-fn act_new_float_keep(mut s: Server, index: int, si: int, keep: bool) -> int {
+fn act_new_float_keep(mut s: Server, index: int, si: int, keep: bool, rect: List[int]) -> int {
     let before = focus_id(s, si)
-    let r = act_new_float(mut s, index, si)
+    let r = act_new_float_in(mut s, index, si, rect, "", List[str]())
     if r != DONE || !keep || before < 0 || focus_id(s, si) == before { return r }
     let from = focused_slot(s, si)
     layout.focus_pane(mut s.sessions[si].layout, before) else |_| { return r }
@@ -1524,7 +1560,16 @@ fn do_action_in(mut s: Server, index: int, si: int, action: int, arg: int) -> in
     if action == config.A_NEW_TAB { return act_new_tab(mut s, index, si) }
     if action == config.A_FLOATS { return act_floats(mut s, index, si) }
     if action == config.A_EMBED { return act_embed(mut s, index, si) }
-    if action == config.A_NEW_FLOAT { return act_new_float_keep(mut s, index, si, arg == 1) }
+    if action == config.A_NEW_FLOAT {
+        // From the command line, its options wait in pending_text (run_prompt)
+        // until the float is made or refused; a wait for a slot keeps them.
+        var rect = List[int]()
+        let held = index >= 0 && s.conns[index].pending_text.len > 0
+        if held { rect = config.float_rect(str_from_utf8(s.conns[index].pending_text[0..s.conns[index].pending_text.len]) else "") }
+        let r = act_new_float_keep(mut s, index, si, arg == 1, rect)
+        if held && r != LATER { (mut s.conns[index].pending_text).reset() }
+        return r
+    }
     if is_float_verb(action) {
         // From a key: float mode's own, the focused float or `no float focused`.
         float_verb(mut s, index, si, focus_id(s, si), action, arg, 0, true)
@@ -1532,7 +1577,9 @@ fn do_action_in(mut s: Server, index: int, si: int, action: int, arg: int) -> in
     }
     if action == config.A_LAYOUT_LOAD && index >= 0 {
         let word = str_from_utf8(s.conns[index].pending_text[0..s.conns[index].pending_text.len]) else ""
-        return layout_load_from_line(mut s, index, word)
+        let r = layout_load_from_line(mut s, index, word)
+        if r != LATER { (mut s.conns[index].pending_text).reset() }
+        return r
     }
     if action == config.A_DETACH {
         if index >= 0 { terminal(mut s, index, 135, 1, "detached") }
@@ -1771,6 +1818,11 @@ fn run_prompt(mut s: Server, index: int, was: int) {
         let si = s.conns[index].session
         if si >= 0 && s.sessions[si].live { float_verb(mut s, index, si, focus_id(s, si), c.action, c.arg, c.count, false) }
         return
+    }
+    if c.action == config.A_NEW_FLOAT {
+        // Its options (config.float_rect's words) wait for do_action_in.
+        (mut s.conns[index].pending_text).reset()
+        for b in c.text.bytes() { (mut s.conns[index].pending_text).push(b) }
     }
     act(mut s, index, c.action, c.arg, c.count)
 }
@@ -2538,6 +2590,8 @@ fn command_action(mut s: Server, si: int, tab: int, pane: int, c: config.Command
         result = act_split_in(mut s, 0 - 1, si, c.arg, dir, argv)
     } else if c.action == config.A_NEW_TAB && (dir.len > 0 || argv.len > 0) {
         result = act_new_tab_in(mut s, 0 - 1, si, dir, argv)
+    } else if c.action == config.A_NEW_FLOAT && (dir.len > 0 || argv.len > 0 || c.text.len > 0) {
+        result = act_new_float_in(mut s, 0 - 1, si, config.float_rect(c.text), dir, argv)
     } else {
         var n = 0
         while n < c.count && result == DONE && s.told.len == 0 && s.sessions[si].live {
