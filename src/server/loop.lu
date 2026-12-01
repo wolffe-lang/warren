@@ -1835,6 +1835,7 @@ fn prompt_erase(mut s: Server, index: int) {
 fn key_event(mut s: Server, index: int, mods: int, kind: int, code: int) {
     // A keyboard action cancels mouse capture, but its release stays consumed.
     s.conns[index].drag = layout.no_border_hit()
+    s.conns[index].fdrag = no_float_drag()
     let si = s.conns[index].session
     let mode = s.conns[index].mode
     let st = config.step_with(s.keys, s.settings.prefix, mode, mods, kind, code)
@@ -2024,7 +2025,10 @@ fn view_key(mut s: Server, index: int, action: int, arg: int) {
 fn wheel(mut s: Server, index: int, si: int, up: bool, mods: int, col: int, row: int) {
     let cols = s.sessions[si].cols
     let area = s.sessions[si].rows - BAR_LINES
-    let id = layout.pane_at(s.sessions[si].layout, s.sessions[si].layout.active, cols, area, col, row)
+    // Top-down: a float's cell is the float's; its frame takes no wheel.
+    let h = layout.hit_at(s.sessions[si].layout, s.sessions[si].layout.active, cols, area, col, row)
+    if h.kind == layout.HIT_FLOAT && h.part != layout.PART_INSIDE { return }
+    let id = if h.kind == layout.HIT_FLOAT || h.kind == layout.HIT_PANE then h.pane else 0 - 1
     let hit = slot_of(s, id)
     if hit < 0 { return }
     let mode = s.conns[index].mode
@@ -2174,6 +2178,47 @@ fn mouse_chrome(mode: int) -> bool {
         mode == config.MODE_FLOAT
 }
 
+// The rect a float of the active tab shows at, or a zero rect.
+fn shown_float(s: Server, si: int, pane: int) -> layout.Rect {
+    let cols = s.sessions[si].cols
+    let area = s.sessions[si].rows - BAR_LINES
+    for r in layout.float_rects(s.sessions[si].layout, s.sessions[si].layout.active, cols, area) {
+        if r.pane == pane { return r }
+    }
+    layout.Rect { pane: pane, col: 0, row: 0, cols: 0, rows: 0 }
+}
+
+// A captured float owns every motion and the matching release, anywhere, as a
+// captured border does. Each motion places it from the press (drag_float), so
+// a lost motion changes only the path. A new press, a key, a client resize and
+// another client's change to the layout end it; the new press is then handled
+// as any press.
+fn float_gesture(mut s: Server, index: int, kind: int, button: int, col: int, row: int) -> bool {
+    if s.conns[index].fdrag.pane < 0 { return false }
+    if kind == 0 {
+        s.conns[index].fdrag = no_float_drag()
+        return false
+    }
+    if kind != 2 && !(kind == 1 && button == 1) { return false }
+    let si = s.conns[index].session
+    let d = copy s.conns[index].fdrag
+    let valid = si >= 0 && s.sessions[si].live && s.sessions[si].layout_gen == d.layout_gen && mouse_chrome(s.conns[index].mode)
+    if valid && (kind == 1 || button == 1) {
+        let before = shown_float(s, si, d.pane)
+        let start = layout.Rect { pane: d.pane, col: d.start_col, row: d.start_row, cols: d.start_cols, rows: d.start_rows }
+        layout.drag_float(mut s.sessions[si].layout, d.pane, d.part, start, col - d.col, row - d.row, s.sessions[si].cols,
+            s.sessions[si].rows - BAR_LINES) else |_| {}
+        let after = shown_float(s, si, d.pane)
+        if after.col != before.col || after.row != before.row || after.cols != before.cols || after.rows != before.rows {
+            layout_changed(mut s, si)
+            s.conns[index].fdrag.layout_gen = s.sessions[si].layout_gen
+        }
+    }
+    if !valid || kind == 1 { s.conns[index].fdrag = no_float_drag() }
+    if kind == 1 { s.conns[index].mouse_consumed = s.conns[index].mouse_consumed & 6 }
+    true
+}
+
 // A captured border owns every motion and the matching release even outside
 // its original rect. Only this gesture's own resize advances its generation.
 fn border_gesture(mut s: Server, index: int, kind: int, button: int, col: int, row: int) -> bool {
@@ -2207,6 +2252,7 @@ fn mouse_event(mut s: Server, index: int, body: List[byte]) {
     let col = u(body, 3, 2)
     let row = u(body, 5, 2)
     let bit = if button == 1 then 1 else if button == 2 then 2 else 4
+    if float_gesture(mut s, index, kind, button, col, row) { return }
     if border_gesture(mut s, index, kind, button, col, row) { return }
     if select_gesture(mut s, index, kind, button, col, row) { return }
     if kind == 1 && s.conns[index].mouse_consumed & bit != 0 {
@@ -2245,16 +2291,30 @@ fn mouse_event(mut s: Server, index: int, body: List[byte]) {
         wheel(mut s, index, si, kind == 3, mods, col, row)
         return
     }
+    // Top-down: a float's cell is the float's, whatever lies beneath it.
+    let h = layout.hit_at(s.sessions[si].layout, tab, cols, area, col, row)
+    let id = if h.kind == layout.HIT_FLOAT || h.kind == layout.HIT_PANE then h.pane else 0 - 1
+    let focused = focus_id(s, si)
     if kind == 0 && button == 1 && mods == 0 {
-        let border = layout.border_at(s.sessions[si].layout, tab, cols, area, col, row)
-        if border.node >= 0 {
-            s.conns[index].drag = border
+        if h.kind == layout.HIT_BORDER {
+            s.conns[index].drag = h.border
             s.conns[index].drag_layout = s.sessions[si].layout_gen
             s.conns[index].mouse_consumed = s.conns[index].mouse_consumed | 1
             return
         }
+        if h.kind == layout.HIT_FLOAT && h.part != layout.PART_INSIDE && h.pane == focused {
+            let r = shown_float(s, si, h.pane)
+            s.conns[index].fdrag = FloatDrag { pane: h.pane, part: h.part, col: col, row: row, start_col: r.col,
+                start_row: r.row, start_cols: r.cols, start_rows: r.rows, layout_gen: s.sessions[si].layout_gen }
+            s.conns[index].mouse_consumed = s.conns[index].mouse_consumed | 1
+            return
+        }
     }
-    let id = layout.pane_at(s.sessions[si].layout, tab, cols, area, col, row)
+    // The focused float's frame is no program's: any other gesture on it is dropped.
+    if h.kind == layout.HIT_FLOAT && h.part != layout.PART_INSIDE && h.pane == focused {
+        if kind == 0 { s.conns[index].mouse_consumed = s.conns[index].mouse_consumed | bit }
+        return
+    }
     let hit = slot_of(s, id)
     let from = focused_slot(s, si)
     if kind == 0 && button == 1 && hit >= 0 && select_start(mut s, index, hit, from, mods, col, row) { return }
@@ -2295,6 +2355,7 @@ fn attached_message(mut s: Server, index: int, kind: int, body: List[byte]) {
         }
     } else if kind == 6 {
         s.conns[index].drag = layout.no_border_hit()
+        s.conns[index].fdrag = no_float_drag()
         let cols = u(body, 0, 2)
         let rows = u(body, 2, 2)
         if cols < MIN_COLS || rows < MIN_ROWS {
