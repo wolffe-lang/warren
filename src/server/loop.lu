@@ -1283,6 +1283,136 @@ fn act_embed(mut s: Server, index: int, si: int) -> int {
     DONE
 }
 
+/// A new float (as act_new_float); with `keep`, the focus is put back on the
+/// pane that had it (`new-float -d`), which a focused float's raise keeps on
+/// top.
+fn act_new_float_keep(mut s: Server, index: int, si: int, keep: bool) -> int {
+    let before = focus_id(s, si)
+    let r = act_new_float(mut s, index, si)
+    if r != DONE || !keep || before < 0 || focus_id(s, si) == before { return r }
+    let from = focused_slot(s, si)
+    layout.focus_pane(mut s.sessions[si].layout, before) else |_| { return r }
+    layout_changed(mut s, si)
+    focus_moved(mut s, si, from)
+    r
+}
+
+/// The float verbs that act on one float (or, for show and hide, its tab).
+fn is_float_verb(action: int) -> bool {
+    action == config.A_MOVE_FLOAT || action == config.A_RESIZE_FLOAT || action == config.A_PLACE_FLOAT ||
+        action == config.A_CENTER_FLOAT || action == config.A_SHOW_FLOATS || action == config.A_HIDE_FLOATS ||
+        action == config.A_FLOAT_PANE || action == config.A_EMBED_PANE
+}
+
+/// Pane id `id`'s float in session `si`, if it is one: its tab's index and
+/// its index among the tab's floats, or -1 and -1.
+fn float_place(s: Server, si: int, id: int) -> (int, int) {
+    var t = 0
+    while t < s.sessions[si].layout.tabs.len {
+        var f = 0
+        while f < s.sessions[si].layout.tabs[t].floats.len {
+            if s.sessions[si].layout.tabs[t].floats[f].pane == id { return (t, f) }
+            f += 1
+        }
+        t += 1
+    }
+    (0 - 1, 0 - 1)
+}
+
+/// A cell count, or a share of `extent` (a negative `n` is that percent),
+/// never below 1.
+fn cells_or_share(n: int, extent: int) -> int {
+    if n > 0 { return n }
+    let c = extent * (0 - n) / 100
+    if c < 1 { return 1 }
+    c
+}
+
+/// A move's or a resize's cells, from a float verb's arg and count: `count`
+/// cells (0: a key's 2 columns or 1 row); with 8 in the arg, `count` percent
+/// of the area's width (left, right) or height (up, down), never under one
+/// cell; with 4 in the arg (float mode's H and K), inward.
+fn float_cells(arg: int, count: int, cols: int, area: int) -> int {
+    let d = arg % 4
+    var n = count
+    if n == 0 { n = if d < 2 then 2 else 1 }
+    if arg >= 8 {
+        let extent = if d < 2 then cols else area
+        var m = extent * (if n < 0 then 0 - n else n) / 100
+        if m < 1 { m = 1 }
+        n = if n < 0 then 0 - m else m
+    }
+    if (arg / 4) % 2 == 1 { n = 0 - n }
+    n
+}
+
+/// A float verb on pane id `id` of session `si`, `count` cells (0: a key's
+/// 2 columns or 1 row). Show and hide act on the pane's tab and do nothing
+/// in a tab without floats; float-pane on a float does nothing. A verb that
+/// needs a float, on a tiled pane, is refused `not-a-float` (from a key,
+/// float mode's `no float focused`). Told to client `index` (-1: kept for a
+/// COMMAND).
+fn float_verb(mut s: Server, index: int, si: int, id: int, action: int, arg: int, count: int, key: bool) {
+    let cols = s.sessions[si].cols
+    let area = s.sessions[si].rows - BAR_LINES
+    let from = focused_slot(s, si)
+    if action == config.A_SHOW_FLOATS || action == config.A_HIDE_FLOATS {
+        let tab = layout.tab_of(s.sessions[si].layout, id)
+        if tab < 0 || layout.floats(s.sessions[si].layout, tab).len == 0 { return }
+        layout.show_floats(mut s.sessions[si].layout, tab, action == config.A_SHOW_FLOATS) else |_| { return }
+        layout_changed(mut s, si)
+        focus_moved(mut s, si, from)
+        return
+    }
+    let (ti, fi) = float_place(s, si, id)
+    if action == config.A_FLOAT_PANE {
+        if ti >= 0 { return }
+        var refusal = ""
+        layout.float_pane(mut s.sessions[si].layout, id, cols, area) else |e| { refusal = "{e}" }
+        if refusal == "too_small" { refusal = "too small for a float" } else if refusal.len > 0 { refusal = "float refused: {refusal}" }
+        if refusal.len > 0 {
+            tell(mut s, index, refusal)
+            return
+        }
+        layout_changed(mut s, si)
+        focus_moved(mut s, si, from)
+        return
+    }
+    if ti < 0 {
+        tell(mut s, index, if key then "no float focused" else "not-a-float")
+        return
+    }
+    let d = arg % 4
+    var refusal = ""
+    if action == config.A_EMBED_PANE {
+        layout.embed_pane(mut s.sessions[si].layout, id, cols, area) else |e| { refusal = "{e}" }
+        if refusal == "too_small" { refusal = "too small to embed" } else if refusal.len > 0 { refusal = "embed refused: {refusal}" }
+    } else if action == config.A_MOVE_FLOAT {
+        let n = float_cells(arg, count, cols, area)
+        var dcol = 0
+        var drow = 0
+        if d == layout.LEFT { dcol = 0 - n } else if d == layout.RIGHT { dcol = n } else if d == layout.UP { drow = 0 - n } else { drow = n }
+        layout.move_float(mut s.sessions[si].layout, id, dcol, drow, cols, area) else |e| { refusal = "{e}" }
+    } else if action == config.A_RESIZE_FLOAT {
+        layout.resize_float(mut s.sessions[si].layout, id, d, float_cells(arg, count, cols, area), cols, area) else |e| {
+            refusal = "{e}"
+        }
+    } else if action == config.A_PLACE_FLOAT {
+        let w = s.sessions[si].layout.tabs[ti].floats[fi].cols
+        let h = s.sessions[si].layout.tabs[ti].floats[fi].rows
+        layout.place_float(mut s.sessions[si].layout, id, cells_or_share(arg, cols), cells_or_share(count, area), w, h, cols,
+            area) else |e| { refusal = "{e}" }
+    } else if action == config.A_CENTER_FLOAT {
+        layout.centre_float(mut s.sessions[si].layout, id, cols, area) else |e| { refusal = "{e}" }
+    }
+    if refusal.len > 0 {
+        tell(mut s, index, refusal)
+        return
+    }
+    layout_changed(mut s, si)
+    focus_moved(mut s, si, from)
+}
+
 /// A new tab with one pane at the whole area; it becomes active.
 fn act_new_tab(mut s: Server, index: int, si: int) -> int {
     act_new_tab_in(mut s, index, si, "", List[str]())
@@ -1394,6 +1524,12 @@ fn do_action_in(mut s: Server, index: int, si: int, action: int, arg: int) -> in
     if action == config.A_NEW_TAB { return act_new_tab(mut s, index, si) }
     if action == config.A_FLOATS { return act_floats(mut s, index, si) }
     if action == config.A_EMBED { return act_embed(mut s, index, si) }
+    if action == config.A_NEW_FLOAT { return act_new_float_keep(mut s, index, si, arg == 1) }
+    if is_float_verb(action) {
+        // From a key: float mode's own, the focused float or `no float focused`.
+        float_verb(mut s, index, si, focus_id(s, si), action, arg, 0, true)
+        return DONE
+    }
     if action == config.A_LAYOUT_LOAD && index >= 0 {
         let word = str_from_utf8(s.conns[index].pending_text[0..s.conns[index].pending_text.len]) else ""
         return layout_load_from_line(mut s, index, word)
@@ -1530,7 +1666,7 @@ fn passing(mode: int) -> bool {
 
 fn sticky(mode: int) -> bool {
     mode == config.MODE_PANE || mode == config.MODE_TAB || mode == config.MODE_RESIZE || mode == config.MODE_SESSION ||
-        mode == config.MODE_SCROLL
+        mode == config.MODE_SCROLL || mode == config.MODE_FLOAT
 }
 
 // Confirm, help and the prompts: left for the mode they came from.
@@ -1627,6 +1763,13 @@ fn run_prompt(mut s: Server, index: int, was: int) {
         (mut s.conns[index].pending_text).reset()
         for b in c.text.bytes() { (mut s.conns[index].pending_text).push(b) }
         act(mut s, index, c.action, 0, 1)
+        return
+    }
+    if is_float_verb(c.action) {
+        // A float verb's count is cells, not repeats; the line has no target
+        // but the focused pane, and a tiled one is not-a-float.
+        let si = s.conns[index].session
+        if si >= 0 && s.sessions[si].live { float_verb(mut s, index, si, focus_id(s, si), c.action, c.arg, c.count, false) }
         return
     }
     act(mut s, index, c.action, c.arg, c.count)
@@ -2027,7 +2170,8 @@ fn paste_register(mut s: Server, index: int) {
 // Prompts/help/confirmation own their input; the other modes keep chrome usable.
 fn mouse_chrome(mode: int) -> bool {
     passing(mode) || mode == config.MODE_PREFIX || mode == config.MODE_PANE || mode == config.MODE_TAB ||
-        mode == config.MODE_RESIZE || mode == config.MODE_SESSION || mode == config.MODE_SCROLL
+        mode == config.MODE_RESIZE || mode == config.MODE_SESSION || mode == config.MODE_SCROLL ||
+        mode == config.MODE_FLOAT
 }
 
 // A captured border owns every motion and the matching release even outside
@@ -2271,30 +2415,43 @@ fn new_pane_dir(s: Server, si: int, from: int, splitting: bool) -> str {
     cwd_of(s.sessions[si])
 }
 
+// One pane as the command client's rules see it, at rect `r`.
+fn pane_view(s: Server, si: int, r: layout.Rect) -> cmd.PaneView {
+    let k = slot_of(s, r.pane)
+    var pid = 0 - 1
+    var title = ""
+    var dir = PaneDir { path: cwd_of(s.sessions[si]), source: "start" }
+    if k >= 0 {
+        if s.panes[k].child_live { pid = s.panes[k].pid }
+        title = str_from_utf8(s.panes[k].screen.title_storage[0..s.panes[k].screen.title_length]) else ""
+        dir = pane_dir(s, k)
+    }
+    cmd.PaneView { id: r.pane, col: r.col, row: r.row, cols: r.cols, rows: r.rows, pid: pid, title: title, cwd: dir.path,
+        cwd_source: dir.source }
+}
+
 // One session as the command client's rules see it: its tabs in order,
-// each tab's panes in tree order with their rects in the tab area (a hidden
-// pane's rect is zero), the pid of a pane whose program is alive.
+// each tab's tiled panes in tree order and its floats in the order it made
+// them, with their rects in the tab area (a hidden pane's rect is zero, a
+// float's is its inside), the pid of a pane whose program is alive.
 fn session_view(s: Server, si: int) -> cmd.SessionView {
     let cols = s.sessions[si].cols
     let area = s.sessions[si].rows - BAR_LINES
     var tabs = List[cmd.TabView]()
     for t in s.sessions[si].layout.tabs {
         var panes = List[cmd.PaneView]()
-        for r in layout.rects(s.sessions[si].layout, t.id, cols, area) {
-            let k = slot_of(s, r.pane)
-            var pid = 0 - 1
-            var title = ""
-            var dir = PaneDir { path: cwd_of(s.sessions[si]), source: "start" }
-            if k >= 0 {
-                if s.panes[k].child_live { pid = s.panes[k].pid }
-                title = str_from_utf8(s.panes[k].screen.title_storage[0..s.panes[k].screen.title_length]) else ""
-                dir = pane_dir(s, k)
+        for r in layout.rects(s.sessions[si].layout, t.id, cols, area) { (mut panes).push(pane_view(s, si, r)) }
+        var floats = List[cmd.PaneView]()
+        let shown = layout.float_rects(s.sessions[si].layout, t.id, cols, area)
+        for id in layout.floats_made(s.sessions[si].layout, t.id) {
+            var inside = layout.Rect { pane: id, col: 0, row: 0, cols: 0, rows: 0 }
+            for r in shown {
+                if r.pane == id { inside = layout.float_inside(r) }
             }
-            (mut panes).push(cmd.PaneView { id: r.pane, col: r.col, row: r.row, cols: r.cols, rows: r.rows, pid: pid, title: title,
-                cwd: dir.path, cwd_source: dir.source })
+            (mut floats).push(pane_view(s, si, inside))
         }
         (mut tabs).push(cmd.TabView { id: t.id, name: str_from_utf8(t.name) else "", focus: t.focus, zoomed: t.zoomed, panes: panes,
-            floats: List[cmd.PaneView]() })
+            floats: floats })
     }
     cmd.SessionView { id: s.sessions[si].id, name: name_of(s.sessions[si]), cols: cols, rows: s.sessions[si].rows,
         clients: s.sessions[si].members, active: s.sessions[si].layout.active, tabs: tabs }
@@ -2357,6 +2514,10 @@ fn moves_focus(action: int) -> bool {
 /// action was refused, or LATER when a pane's slot is made between turns.
 fn command_action(mut s: Server, si: int, tab: int, pane: int, c: config.Command, dir: str, argv: List[str]) -> int {
     (mut s.told).reset()
+    if is_float_verb(c.action) {
+        float_verb(mut s, 0 - 1, si, pane, c.action, c.arg, c.count, false)
+        return DONE
+    }
     let before_tab = s.sessions[si].layout.active
     let before_focus = tab_focus(s, si, tab)
     let from = focused_slot(s, si)
@@ -2384,7 +2545,7 @@ fn command_action(mut s: Server, si: int, tab: int, pane: int, c: config.Command
         }
     }
     if !s.sessions[si].live { return result }
-    if !moves_focus(c.action) {
+    if !moves_focus(c.action) && !(c.action == config.A_NEW_FLOAT && c.arg == 0) {
         let after = focused_slot(s, si)
         if before_focus >= 0 && slot_of(s, before_focus) >= 0 {
             layout.focus_pane(mut s.sessions[si].layout, before_focus) else |_| {}
