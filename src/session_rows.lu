@@ -701,8 +701,8 @@ fn float_words(json: str) -> str {
 }
 
 // new-float's options from a shell: a corner and a size in cells, then in
-// percents of the 80x22 tab area (10% 25% 50% 50%: 9,6 40x11), each listed
-// at its inside; -c and -- start the float's program in that directory; the
+// percents of the 80x22 tab area, read as place-float reads them (10% 25%
+// 50% 50%: 8,5 40x11), each listed at its inside; -c and -- start the float's program in that directory; the
 // printed id; without -d the new float takes the focus.
 fn row_float_verbs_socket(mut r: Rig) -> str {
     let dir = beside(r, "fdir")
@@ -719,7 +719,7 @@ fn row_float_verbs_socket(mut r: Rig) -> str {
     let l = listed(r)
     if l.status != 0 { return l.err }
     if !l.out.contains("{{\"id\":\"p2\",\"index\":2,\"col\":6,\"row\":4,\"cols\":28,\"rows\":6,") { return "p2 is not at 6,4 28x6: " + l.out }
-    if !l.out.contains("{{\"id\":\"p3\",\"index\":3,\"col\":10,\"row\":7,\"cols\":38,\"rows\":9,") { return "p3 is not at 10,7 38x9: " + l.out }
+    if !l.out.contains("{{\"id\":\"p3\",\"index\":3,\"col\":9,\"row\":6,\"cols\":38,\"rows\":9,") { return "p3 is not at 9,6 38x9: " + l.out }
     var words = List[str]()
     for w in "new-float -d -t p1 -c".split(" ") { (mut words).push(w) }
     (mut words).push(dir)
