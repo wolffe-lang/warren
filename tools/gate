@@ -214,7 +214,7 @@ session_rows() (
     inherited-ignore-reset session-end last-output last-output-after-ack late-child-reaped command start-lock max-pending
     max-sessions max-connections memory-budget resize-crossing-image too-slow flood-beside-quiet close-causes
     prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json
-    ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command
+    list-json-floats-unchanged ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command
     split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus
     list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies
     reply-projection reply-memory-refused
