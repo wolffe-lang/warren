@@ -10,9 +10,10 @@
 /// working directory with where that was learnt (`osc7`, `proc`, `start`).
 pub struct PaneView { id: int, col: int, row: int, cols: int, rows: int, pid: int, title: str, cwd: str, cwd_source: str }
 
-/// One tab: its id, name, focused pane's id, whether it is zoomed, and its
-/// panes in tree order.
-pub struct TabView { id: int, name: str, focus: int, zoomed: bool, panes: List[PaneView] }
+/// One tab: its id, name, focused pane's id, whether it is zoomed, its tiled
+/// panes in tree order, and its floats in the order they were made (each at
+/// its inside; the zero rect while the tab's floats are hidden).
+pub struct TabView { id: int, name: str, focus: int, zoomed: bool, panes: List[PaneView], floats: List[PaneView] }
 
 /// One session: its id, name, size, attached clients, active tab's id, and
 /// its tabs in order.
