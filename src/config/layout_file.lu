@@ -549,7 +549,7 @@ pub fn write_layout(f: LayoutFile) -> str {
     var out = List[byte]()
     var version = 1
     for t in f.tabs {
-        if t.floats.len > 0 { version = 2 }
+        if t.floats.len > 0 { version = 1 }
     }
     lay_put(mut out, "# warren layout\nversion = {version}\nactive = {f.active}\n")
     if f.session.saved {
