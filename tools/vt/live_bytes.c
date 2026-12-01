@@ -42,7 +42,8 @@ static pid_t counting; // the process that counts
 static int fd = -1;
 static long long step = 4096;
 static int lock;
-static __thread int inside;
+// Initial-exec, so that reading it never asks the dynamic loader for memory (and so never re-enters malloc).
+static __thread int inside __attribute__((tls_model("initial-exec")));
 
 // The mappings counted (start, length), so that a munmap is taken off only for what was counted.
 #define MAPS 1024
