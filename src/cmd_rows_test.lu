@@ -499,14 +499,15 @@ fn json_is(snap: cmd.Snapshot, want: str) -> str {
 }
 
 fn listing(mut t: Tally) {
-    row(mut t, "json-empty", json_is(cmd.Snapshot { sessions: List[cmd.SessionView]() }, json_text("<'schema':2,'sessions':[]>")))
+    let empty = cmd.Snapshot { sessions: List[cmd.SessionView]() }
+    row(mut t, "json-empty", json_is(empty, json_text("<'schema':3,'sessions':[]>")))
     var two = world()
     let _gone = (mut two.sessions).pop() else { return }
     two.sessions[0].tabs[0].panes[0].cwd = "/home/u/src"
     two.sessions[0].tabs[0].panes[0].cwd_source = "osc7"
     two.sessions[0].tabs[0].panes[1].cwd = "/srv"
     two.sessions[0].tabs[0].panes[1].cwd_source = "proc"
-    let want = json_text("<'schema':2,'sessions':[<'id':'s1','name':'work','cols':80,'rows':24,'clients':1,'active_tab':'t1','tabs':[<'id':'t1','name':'main','index':1,'focus':'p2','zoomed':false,'panes':[<'id':'p1','index':1,'col':1,'row':1,'cols':40,'rows':22,'pid':4201,'title':'sh','cwd':'/home/u/src','cwd_source':'osc7'>,<'id':'p2','index':2,'col':42,'row':1,'cols':39,'rows':22,'pid':4202,'title':'top','cwd':'/srv','cwd_source':'proc'>]>,<'id':'t2','name':'logs','index':2,'focus':'p3','zoomed':true,'panes':[<'id':'p3','index':1,'col':1,'row':1,'cols':80,'rows':22,'pid':4203,'title':'tail','cwd':'/home/u','cwd_source':'start'>]>]>,<'id':'s2','name':'1','cols':120,'rows':40,'clients':0,'active_tab':'t3','tabs':[<'id':'t3','name':'main','index':1,'focus':'p4','zoomed':false,'panes':[<'id':'p4','index':1,'col':1,'row':1,'cols':120,'rows':38,'pid':4204,'title':'','cwd':'/home/u','cwd_source':'start'>]>]>]>")
+    let want = json_text("<'schema':3,'sessions':[<'id':'s1','name':'work','cols':80,'rows':24,'clients':1,'active_tab':'t1','tabs':[<'id':'t1','name':'main','index':1,'focus':'p2','zoomed':false,'panes':[<'id':'p1','index':1,'col':1,'row':1,'cols':40,'rows':22,'pid':4201,'title':'sh','cwd':'/home/u/src','cwd_source':'osc7','float':false,'z':0>,<'id':'p2','index':2,'col':42,'row':1,'cols':39,'rows':22,'pid':4202,'title':'top','cwd':'/srv','cwd_source':'proc','float':false,'z':0>],'floats_shown':true>,<'id':'t2','name':'logs','index':2,'focus':'p3','zoomed':true,'panes':[<'id':'p3','index':1,'col':1,'row':1,'cols':80,'rows':22,'pid':4203,'title':'tail','cwd':'/home/u','cwd_source':'start','float':false,'z':0>],'floats_shown':true>]>,<'id':'s2','name':'1','cols':120,'rows':40,'clients':0,'active_tab':'t3','tabs':[<'id':'t3','name':'main','index':1,'focus':'p4','zoomed':false,'panes':[<'id':'p4','index':1,'col':1,'row':1,'cols':120,'rows':38,'pid':4204,'title':'','cwd':'/home/u','cwd_source':'start','float':false,'z':0>],'floats_shown':true>]>]>")
     row(mut t, "json-two-sessions", json_is(two, want))
     // Escapes: a quote, a backslash, a control byte (as \u00XX, DEL too),
     // and UTF-8 as it is; a pane with no program has a null pid. A reported
@@ -516,11 +517,28 @@ fn listing(mut t: Tally) {
     odd.sessions[0].tabs[0].panes[0].title = "a\nb\u{7f}"
     odd.sessions[0].tabs[0].panes[0].cwd = "/a\nb"
     odd.sessions[0].tabs[0].panes[0].cwd_source = "osc7"
-    let esc = json_text("<'schema':2,'sessions':[<'id':'s7','name':'q\\'b\\\\s\\u0001é','cols':80,'rows':24,'clients':2,'active_tab':'t9','tabs':[<'id':'t9','name':'main','index':1,'focus':'p11','zoomed':false,'panes':[<'id':'p11','index':1,'col':1,'row':1,'cols':80,'rows':22,'pid':null,'title':'a\\u000ab\\u007f','cwd':'/a\\u000ab','cwd_source':'osc7'>]>]>]>")
+    let esc = json_text("<'schema':3,'sessions':[<'id':'s7','name':'q\\'b\\\\s\\u0001é','cols':80,'rows':24,'clients':2,'active_tab':'t9','tabs':[<'id':'t9','name':'main','index':1,'focus':'p11','zoomed':false,'panes':[<'id':'p11','index':1,'col':1,'row':1,'cols':80,'rows':22,'pid':null,'title':'a\\u000ab\\u007f','cwd':'/a\\u000ab','cwd_source':'osc7','float':false,'z':0>],'floats_shown':true>]>]>")
     row(mut t, "json-escapes-and-null-pid", json_is(odd, esc))
+    // Schema 3 adds three fields and nothing else: with them taken out (and
+    // the schema's number put back), each listing above is schema 2's text,
+    // byte for byte, as it was before floats were listed.
+    var why = either(schema_2_of(empty, json_text("<'schema':2,'sessions':[]>")), schema_2_of(two, json_text("<'schema':2,'sessions':[<'id':'s1','name':'work','cols':80,'rows':24,'clients':1,'active_tab':'t1','tabs':[<'id':'t1','name':'main','index':1,'focus':'p2','zoomed':false,'panes':[<'id':'p1','index':1,'col':1,'row':1,'cols':40,'rows':22,'pid':4201,'title':'sh','cwd':'/home/u/src','cwd_source':'osc7'>,<'id':'p2','index':2,'col':42,'row':1,'cols':39,'rows':22,'pid':4202,'title':'top','cwd':'/srv','cwd_source':'proc'>]>,<'id':'t2','name':'logs','index':2,'focus':'p3','zoomed':true,'panes':[<'id':'p3','index':1,'col':1,'row':1,'cols':80,'rows':22,'pid':4203,'title':'tail','cwd':'/home/u','cwd_source':'start'>]>]>,<'id':'s2','name':'1','cols':120,'rows':40,'clients':0,'active_tab':'t3','tabs':[<'id':'t3','name':'main','index':1,'focus':'p4','zoomed':false,'panes':[<'id':'p4','index':1,'col':1,'row':1,'cols':120,'rows':38,'pid':4204,'title':'','cwd':'/home/u','cwd_source':'start'>]>]>]>")))
+    why = either(why, schema_2_of(odd, json_text("<'schema':2,'sessions':[<'id':'s7','name':'q\\'b\\\\s\\u0001é','cols':80,'rows':24,'clients':2,'active_tab':'t9','tabs':[<'id':'t9','name':'main','index':1,'focus':'p11','zoomed':false,'panes':[<'id':'p11','index':1,'col':1,'row':1,'cols':80,'rows':22,'pid':null,'title':'a\\u000ab\\u007f','cwd':'/a\\u000ab','cwd_source':'osc7'>]>]>]>")))
+    row(mut t, "json-schema-2-fields", why)
 }
 
-// ---- floats: targets, the verbs, the options not in this version ----
+// The listing of `snap` with schema 3's three fields taken out of it and
+// its number put back to 2, against schema 2's text `want` (no floats in
+// `snap`, so no pane is a float's).
+fn schema_2_of(snap: cmd.Snapshot, want: str) -> str {
+    let no_float = cmd.list_json(snap).replace(",\"float\":false,\"z\":0", "")
+    let no_shown = no_float.replace(",\"floats_shown\":true", "")
+    let got = no_shown.replace("{{\"schema\":3,", "{{\"schema\":2,")
+    if got != want { return "schema 3 less its fields is '{got}', not '{want}'" }
+    ""
+}
+
+// ---- floats: targets, the verbs, their options, the listing ----
 
 // `world` with two floats in t1, p7 made before p8, at their insides.
 fn floating() -> cmd.Snapshot {
@@ -529,7 +547,45 @@ fn floating() -> cmd.Snapshot {
     (mut fs).push(pane(7, 22, 38, 9, 4207, "float"))
     (mut fs).push(pane(8, 30, 20, 5, 4208, "float"))
     w.sessions[0].tabs[0].floats = fs
+    var stack = List[int]()
+    (mut stack).push(7)
+    (mut stack).push(8)
+    w.sessions[0].tabs[0].stack = stack
     w
+}
+
+// `solo` with two floats in t9, p12 made before p13, stacked `bottom` then
+// `top`, shown at their insides or hidden (the zero rect).
+fn solo_floats(bottom: int, top: int, shown: bool) -> cmd.Snapshot {
+    var w = solo()
+    var fs = List[cmd.PaneView]()
+    (mut fs).push(pane(12, 22, 38, 9, 4212, "float"))
+    (mut fs).push(pane(13, 30, 20, 5, 4213, "top"))
+    fs[0].row = 7
+    fs[1].row = 10
+    if !shown {
+        for i in [0, 1] {
+            fs[i].col = 0
+            fs[i].row = 0
+            fs[i].cols = 0
+            fs[i].rows = 0
+        }
+    }
+    w.sessions[0].tabs[0].floats = fs
+    w.sessions[0].tabs[0].floats_shown = shown
+    var stack = List[int]()
+    (mut stack).push(bottom)
+    (mut stack).push(top)
+    w.sessions[0].tabs[0].stack = stack
+    w
+}
+
+// The schema-3 listing of `solo_floats`: the tiled p11, then the floats
+// `first` and `second` in the order they are drawn, bottom first.
+fn solo_floats_json(first: str, second: str, shown: bool) -> str {
+    let tiled = "<'id':'p11','index':1,'col':1,'row':1,'cols':80,'rows':22,'pid':null,'title':'','cwd':'/home/u','cwd_source':'start','float':false,'z':0>"
+    let s = if shown then "true" else "false"
+    json_text("<'schema':3,'sessions':[<'id':'s7','name':'solo','cols':80,'rows':24,'clients':2,'active_tab':'t9','tabs':[<'id':'t9','name':'main','index':1,'focus':'p11','zoomed':false,'panes':[" + tiled + "," + first + "," + second + "],'floats_shown':" + s + ">]>]>")
 }
 
 fn parsed(line: str, action: int, arg: int, count: int) -> str {
@@ -539,6 +595,11 @@ fn parsed(line: str, action: int, arg: int, count: int) -> str {
         return "'{line}' read as {c.action}/{c.arg}/{c.count}, not {action}/{arg}/{count}"
     }
     ""
+}
+
+// `line` refused for `why` from a shell (status 2) and on the command line.
+fn both_refuse(line: str, why: str) -> str {
+    either(usage(line, why), refused_as(line, why))
 }
 
 fn refused_as(line: str, why: str) -> str {
@@ -556,8 +617,21 @@ fn floats(mut t: Tally) {
     row(mut t, "target-float-by-id", leads(f, "p8", 0, 1, 1, 8))
     // A verb run in a float, with no target, acts on that float.
     row(mut t, "target-float-caller", leads(f, "", 7, 1, 1, 7))
-    // list --json (schema 2) does not show floats: its text is the same.
-    row(mut t, "json-floats-unchanged", json_is(f, cmd.list_json(world())))
+    // list --json (schema 3) lists a tab's floats after its tiled panes, in
+    // the order they are drawn, bottom first: each a float, with its z from 1
+    // and its index the one a target names (the order the tab made them).
+    let p12 = "<'id':'p12','index':2,'col':22,'row':7,'cols':38,'rows':9,'pid':4212,'title':'float','cwd':'/home/u','cwd_source':'start','float':true,'z':1>"
+    let p13 = "<'id':'p13','index':3,'col':30,'row':10,'cols':20,'rows':5,'pid':4213,'title':'top','cwd':'/home/u','cwd_source':'start','float':true,'z':2>"
+    row(mut t, "json-floats-schema-3", json_is(solo_floats(12, 13, true), solo_floats_json(p12, p13, true)))
+    // Raising p12 moves it to the top: listed last, z 2, its index still 2.
+    let up12 = "<'id':'p12','index':2,'col':22,'row':7,'cols':38,'rows':9,'pid':4212,'title':'float','cwd':'/home/u','cwd_source':'start','float':true,'z':2>"
+    let down13 = "<'id':'p13','index':3,'col':30,'row':10,'cols':20,'rows':5,'pid':4213,'title':'top','cwd':'/home/u','cwd_source':'start','float':true,'z':1>"
+    row(mut t, "json-float-raise-keeps-index", json_is(solo_floats(13, 12, true), solo_floats_json(down13, up12, true)))
+    // Hidden floats are listed at the zero rect, keeping their z; the tab says
+    // its floats do not show.
+    let h12 = "<'id':'p12','index':2,'col':0,'row':0,'cols':0,'rows':0,'pid':4212,'title':'float','cwd':'/home/u','cwd_source':'start','float':true,'z':1>"
+    let h13 = "<'id':'p13','index':3,'col':0,'row':0,'cols':0,'rows':0,'pid':4213,'title':'top','cwd':'/home/u','cwd_source':'start','float':true,'z':2>"
+    row(mut t, "json-floats-hidden", json_is(solo_floats(12, 13, false), solo_floats_json(h12, h13, false)))
     var why = ""
     why = either(why, parsed("toggle-floats", config.A_FLOATS, 0, 1))
     why = either(why, parsed("show-floats", config.A_SHOW_FLOATS, 0, 1))
@@ -591,15 +665,35 @@ fn floats(mut t: Tally) {
         why = either(why, "'move-float -t p7 right 4' read as {v.ok} '{v.target}' {v.command.action}/{v.command.count}: {v.why}")
     }
     row(mut t, "float-verbs-parse", why)
-    // new-float's options that are surface but not built yet: refused by name,
-    // never ignored, from the shell and from the command line alike.
-    for flag in ["x", "y", "w", "h"] {
-        row(mut t, "float-new-not-yet-{flag}",
-            either(usage("new-float -{flag} 3", "usage: new-float -{flag}: not in this version"),
-                refused_as("new-float -{flag} 3", "usage: new-float -{flag}: not in this version")))
+    // new-float's options: a corner and a size in cells or a percent of the
+    // tab area, from a shell and from the command line alike; a directory
+    // and a command from a shell only.
+    why = ""
+    for line in ["new-float -x 5 -y 3 -w 30 -h 8", "new-float -x 10% -y 25% -w 50% -h 50%", "new-float -d -x 1 -y 1",
+        "new-float -w 100% -h 3", "new-float -t p1 -h 4"] {
+        let v = verb(line)
+        if !v.ok { why = either(why, "'{line}' refused from a shell: {v.why}") }
+        let c = config.command(line)
+        if !c.ok { why = either(why, "'{line}' refused on the command line: {c.why}") }
     }
-    row(mut t, "float-new-not-yet-c", usage("new-float -c /tmp", "usage: new-float -c: not in this version"))
-    row(mut t, "float-new-not-yet-cmd", usage("new-float -- htop", "usage: new-float --: not in this version"))
+    for line in ["new-float -c /tmp", "new-float -- htop -d", "new-float -c /tmp -w 40 -- less TODO", "new-float --"] {
+        let v = verb(line)
+        if !v.ok { why = either(why, "'{line}' refused from a shell: {v.why}") }
+    }
+    row(mut t, "float-new-options", why)
+    why = ""
+    let x = "usage: new-float -x COL: a column from 1, or 1% to 100%"
+    let y = "usage: new-float -y ROW: a row from 1, or 1% to 100%"
+    let w = "usage: new-float -w WIDTH: 4 columns or more, or 1% to 100%"
+    let h = "usage: new-float -h HEIGHT: 3 rows or more, or 1% to 100%"
+    for line in ["new-float -x 0", "new-float -x"] { why = either(why, both_refuse(line, x)) }
+    for line in ["new-float -y 0%", "new-float -y top"] { why = either(why, both_refuse(line, y)) }
+    for line in ["new-float -w 3", "new-float -w 101%"] { why = either(why, both_refuse(line, w)) }
+    for line in ["new-float -h 2", "new-float -h 50%x"] { why = either(why, both_refuse(line, h)) }
+    why = either(why, usage("new-float -c", "usage: new-float -c DIR"))
+    why = either(why, refused_as("new-float -c /tmp", "usage: new-float -c: from a shell only"))
+    why = either(why, refused_as("new-float -- htop", "usage: new-float --: from a shell only"))
+    row(mut t, "float-new-option-refusals", why)
 }
 
 // The owner's rulings of 2026-12-01: place-float refuses only a word that is
