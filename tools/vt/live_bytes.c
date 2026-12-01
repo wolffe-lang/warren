@@ -164,7 +164,7 @@ void *realloc(void *old, size_t n) {
 
 void free(void *p) {
     if (p && active()) {
-        __atomic_sub_fetch(&live, (long long)malloc_usable_size(p), __ATOMIC_RELAXED);
+        // PLANT: free no longer takes the block off the live figure.
         __atomic_add_fetch(&n_free, 1, __ATOMIC_RELAXED);
         __libc_free(p);
         maybe_write();
