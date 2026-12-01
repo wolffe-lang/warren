@@ -2304,7 +2304,8 @@ fn saved_text(name: str, cwd: str, leaf_cwd: str) -> str {
     var leaves = List[config.LeafFile]()
     (mut leaves).push(config.LeafFile { cwd: leaf_cwd, command: List[str](), line: 0 })
     var tabs = List[config.TabFile]()
-    (mut tabs).push(config.TabFile { name: "", named: true, focus: 1, zoomed: false, shape: shape, leaves: leaves })
+    (mut tabs).push(config.TabFile { name: "", named: true, focus: 1, zoomed: false, shape: shape, leaves: leaves,
+        floats_shown: true, floats: List[config.FloatFile]() })
     var f = config.LayoutFile { ok: true, line: 0, why: "", active: 1, tabs: tabs, session: config.no_session() }
     f.session = config.SessionFile { saved: true, name: name, cwd: cwd, cols: 80, rows: 24, line: 0 }
     config.write_layout(f)
@@ -2709,7 +2710,8 @@ fn row_layout_save_writes_file(mut r: Rig) -> str {
     (mut leaves).push(saved_leaf(l.out, "p2", program))
     var tabs = List[config.TabFile]()
     // A split made from outside keeps the session's focus on the pane it split.
-    (mut tabs).push(config.TabFile { name: "", named: true, focus: 1, zoomed: false, shape: shape, leaves: leaves })
+    (mut tabs).push(config.TabFile { name: "", named: true, focus: 1, zoomed: false, shape: shape, leaves: leaves,
+        floats_shown: true, floats: List[config.FloatFile]() })
     let want = config.write_layout(config.LayoutFile { ok: true, line: 0, why: "", active: 1, tabs: tabs,
         session: config.no_session() })
     if text != want { return "the file is not the writer's text for the session:\n{text}--- the writer's ---\n{want}" }

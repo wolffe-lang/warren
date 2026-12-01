@@ -3235,7 +3235,7 @@ fn layout_file_of(s: Server, si: int) -> config.LayoutFile {
         }
         let name = str_from_utf8(t.name) else ""
         (mut tabs).push(config.TabFile { name: name, named: true, focus: focus, zoomed: t.zoomed,
-            shape: layout.shape_of(l, t.id), leaves: leaves })
+            shape: layout.shape_of(l, t.id), leaves: leaves, floats_shown: true, floats: List[config.FloatFile]() })
         i += 1
     }
     config.LayoutFile { ok: true, line: 0, why: "", active: active, tabs: tabs, session: config.no_session() }

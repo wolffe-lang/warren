@@ -40,7 +40,8 @@ fn split_node(axis: int, share: int) -> layout.ShapeNode {
 }
 
 fn tab(name: str, focus: int, zoomed: bool, shape: List[layout.ShapeNode], leaves: List[config.LeafFile]) -> config.TabFile {
-    config.TabFile { name: name, named: true, focus: focus, zoomed: zoomed, shape: copy shape, leaves: copy leaves }
+    config.TabFile { name: name, named: true, focus: focus, zoomed: zoomed, shape: copy shape, leaves: copy leaves,
+        floats_shown: true, floats: List[config.FloatFile]() }
 }
 
 fn file(active: int, tabs: List[config.TabFile]) -> config.LayoutFile {
