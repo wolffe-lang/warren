@@ -48,7 +48,9 @@ fn main() -> int {
         let before = budget.charged(small)
         let pane = new(80, 24, 0)
         let retained = budget.charged(small) - before
-        assert(pane.history.bytes.len == 0 && retained == 274912, "pane-native-no-history-budget")
+        // wolf 0.2.42 charges this pane 274,032 bytes where 0.2.40 charged 274,912 (880 fewer). The release's
+        // native ABI (wolf-abi-3) drops the element size from a list's header.
+        assert(pane.history.bytes.len == 0 && retained == 274032, "pane-native-no-history-budget")
         io.write_line("MEASURE pane-default cols=80 rows=24 history-cap=0 retained={retained}")
     }
     region small_history(cap: 1048576) {
