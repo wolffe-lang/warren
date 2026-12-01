@@ -5,7 +5,12 @@
 //! file, read, and rebuilt with fresh pane ids. Each tab's shape, name,
 //! focused leaf and zoom, the active tab and every leaf's data must come
 //! back, and writing the reading must give the same bytes. A layout of more
-//! leaves than a file holds must be refused at its 33rd leaf instead.
+//! leaves than a file holds must be refused at its 33rd leaf instead. One
+//! tab in two also gets floats from a stream of its own (so a float-free
+//! file is the one it was before floats): each corner and side cells or a
+//! percent, maximised or not, with a leaf's data, the tab's floats shown or
+//! hidden, its focus now and then on a float. They must come back as
+//! written, and leaves and floats past the bound are refused by the float.
 
 use layout
 use config
@@ -61,8 +66,34 @@ fn file_session(mut g: Rng) -> config.SessionFile {
     config.SessionFile { saved: true, name: name, cwd: cwd, cols: cols, rows: rows, line: 0 }
 }
 
-/// The layout as a layout file, each leaf's data drawn from `g`.
-fn file_of(l: layout.Layout, mut g: Rng) -> config.LayoutFile {
+/// A float's corner or side as a file holds it: cells, or a percent.
+struct Extent {
+    n: int,
+    pct: bool,
+}
+
+/// N cells from `least` to `most`, or (one draw in three) a percent from 1
+/// to 100.
+fn float_extent(mut g: Rng, least: int, most: int) -> Extent {
+    if roll(mut g, 3) == 0 { return Extent { n: 1 + roll(mut g, 100), pct: true } }
+    Extent { n: least + roll(mut g, most - least + 1), pct: false }
+}
+
+/// A float as a file holds it, drawn from `g`: its rect, max, and a leaf's
+/// data.
+fn file_float(mut g: Rng) -> config.FloatFile {
+    let x = float_extent(mut g, 1, 300)
+    let y = float_extent(mut g, 1, 200)
+    let w = float_extent(mut g, 4, 300)
+    let h = float_extent(mut g, 3, 200)
+    let leaf = file_leaf(mut g)
+    config.FloatFile { x: x.n, x_pct: x.pct, y: y.n, y_pct: y.pct, width: w.n, width_pct: w.pct, height: h.n,
+        height_pct: h.pct, max: roll(mut g, 2) == 0, cwd: leaf.cwd, command: copy leaf.command, line: 0 }
+}
+
+/// The layout as a layout file, each leaf's data drawn from `g` and the
+/// floats from `fg`.
+fn file_of(l: layout.Layout, mut g: Rng, mut fg: Rng) -> config.LayoutFile {
     var tabs = List[config.TabFile]()
     var active = 1
     var i = 0
@@ -78,9 +109,17 @@ fn file_of(l: layout.Layout, mut g: Rng) -> config.LayoutFile {
             (mut leaves).push(file_leaf(mut g))
             k += 1
         }
+        var floats = List[config.FloatFile]()
+        var shown = true
+        if roll(mut fg, 2) == 0 {
+            let n = 1 + roll(mut fg, 3)
+            while floats.len < n { (mut floats).push(file_float(mut fg)) }
+            shown = roll(mut fg, 2) == 0
+            if roll(mut fg, 3) == 0 { focus = leaves.len + 1 + roll(mut fg, n) }
+        }
         let name = str_from_utf8(t.name) else ""
         (mut tabs).push(config.TabFile { name: name, named: true, focus: focus, zoomed: t.zoomed,
-            shape: layout.shape_of(l, t.id), leaves: leaves, floats_shown: true, floats: List[config.FloatFile]() })
+            shape: layout.shape_of(l, t.id), leaves: leaves, floats_shown: shown, floats: floats })
         i += 1
     }
     config.LayoutFile { ok: true, line: 0, why: "", active: active, tabs: tabs, session: file_session(mut g) }
@@ -100,6 +139,12 @@ fn file_words(f: config.LayoutFile) -> str {
             out = out + " leaf={l.cwd.len}:{l.cwd} words={l.command.len}"
             for w in l.command { out = out + ":{w.len}:{w}" }
         }
+        out = out + " shown={t.floats_shown}"
+        for fl in t.floats {
+            out = out + " float={fl.x}.{fl.x_pct},{fl.y}.{fl.y_pct},{fl.width}.{fl.width_pct},{fl.height}.{fl.height_pct}"
+            out = out + " max={fl.max} cwd={fl.cwd.len}:{fl.cwd} words={fl.command.len}"
+            for w in fl.command { out = out + ":{w.len}:{w}" }
+        }
     }
     out
 }
@@ -107,6 +152,12 @@ fn file_words(f: config.LayoutFile) -> str {
 fn file_leaf_count(f: config.LayoutFile) -> int {
     var n = 0
     for t in f.tabs { n += t.leaves.len }
+    n
+}
+
+fn file_float_count(f: config.LayoutFile) -> int {
+    var n = 0
+    for t in f.tabs { n += t.floats.len }
     n
 }
 
@@ -125,10 +176,12 @@ fn rebuilt(f: config.LayoutFile) -> layout.Layout ! {rebuild_refused} {
             next += 1
             k += 1
         }
+        // A focus on a float is not the tree's: the tree's first leaf then.
+        let focus = if t.focus <= t.leaves.len then t.focus else 1
         if i == 0 {
-            l = layout.from_tree(t.shape, ps, t.name, t.focus, t.zoomed) else |_| { return rebuild_refused }
+            l = layout.from_tree(t.shape, ps, t.name, focus, t.zoomed) else |_| { return rebuild_refused }
         } else {
-            let _id = layout.add_tree(mut l, t.shape, ps, t.name, t.focus, t.zoomed) else |_| {
+            let _id = layout.add_tree(mut l, t.shape, ps, t.name, focus, t.zoomed) else |_| {
                 return rebuild_refused
             }
         }
@@ -139,13 +192,22 @@ fn rebuilt(f: config.LayoutFile) -> layout.Layout ! {rebuild_refused} {
 }
 
 /// The round trip for one layout; "" or what broke.
-fn round_trip(l: layout.Layout, mut g: Rng) -> str {
-    let f = file_of(l, mut g)
+fn round_trip(l: layout.Layout, mut g: Rng, mut fg: Rng) -> str {
+    let f = file_of(l, mut g, mut fg)
     let text = config.write_layout(f)
     let back = config.read_layout(text)
     if file_leaf_count(f) > config.LAYOUT_LEAVES {
         if back.ok { return "a layout of {file_leaf_count(f)} leaves was read back" }
         if !back.why.starts_with("a 33rd leaf") { return "a layout of {file_leaf_count(f)} leaves refused: {back.why}" }
+        return ""
+    }
+    let both = file_leaf_count(f) + file_float_count(f)
+    if both > config.LAYOUT_LEAVES {
+        if back.ok { return "a layout of {both} leaves and floats was read back" }
+        // The 33rd of them is a leaf or a float, by where it falls in the file.
+        if !back.why.starts_with("a float past") && !back.why.starts_with("a 33rd leaf") {
+            return "a layout of {both} leaves and floats refused: {back.why}"
+        }
         return ""
     }
     if !back.ok { return "the written file is refused at {back.line}: {back.why}" }
@@ -161,7 +223,9 @@ fn round_trip(l: layout.Layout, mut g: Rng) -> str {
         if !same_bytes(m.tabs[i].name, l.tabs[i].name) { return "tab {i + 1}'s name changed" }
         if m.tabs[i].zoomed != l.tabs[i].zoomed { return "tab {i + 1}'s zoom changed" }
         let fp = layout.panes(m, m.tabs[i].id)
-        if fp[f.tabs[i].focus - 1] != m.tabs[i].focus { return "tab {i + 1}'s focus is not its leaf {f.tabs[i].focus}" }
+        if f.tabs[i].focus <= fp.len && fp[f.tabs[i].focus - 1] != m.tabs[i].focus {
+            return "tab {i + 1}'s focus is not its leaf {f.tabs[i].focus}"
+        }
         if (m.tabs[i].id == m.active) != (l.tabs[i].id == l.active) { return "tab {i + 1}'s being active changed" }
         i += 1
     }
@@ -192,6 +256,8 @@ fn sequence_layout(index: int, seq: int) -> layout.Layout ! {new_refused} {
 
 fn leaf_seed(index: int, seq: int) -> int { 7 + seq * 104729 + index * 15485863 }
 
+fn float_seed(index: int, seq: int) -> int { 11 + seq * 130363 + index * 32452843 }
+
 fn layout_leaves(l: layout.Layout) -> int {
     var n = 0
     for tab in l.tabs { n += layout.panes(l, tab.id).len }
@@ -206,7 +272,8 @@ fn file_sequence(index: int, seq: int, mut t: FileTally) {
         return
     }
     var leaf_g = Rng { state: leaf_seed(index, seq) }
-    let why = round_trip(l, mut leaf_g)
+    var float_g = Rng { state: float_seed(index, seq) }
+    let why = round_trip(l, mut leaf_g, mut float_g)
     t.checks += 1
     if layout_leaves(l) > config.LAYOUT_LEAVES { t.over += 1 }
     if why != "" {
@@ -223,7 +290,10 @@ pub fn file_sample(index: int, seq: int) -> str {
     let l = sequence_layout(index, seq) else |_| { return "" }
     if layout_leaves(l) > config.LAYOUT_LEAVES { return "" }
     var g = Rng { state: leaf_seed(index, seq) }
-    config.write_layout(file_of(l, mut g))
+    var fg = Rng { state: float_seed(index, seq) }
+    let f = file_of(l, mut g, mut fg)
+    if file_leaf_count(f) + file_float_count(f) > config.LAYOUT_LEAVES { return "" }
+    config.write_layout(f)
 }
 
 /// Sequences `first` .. `first + count - 1` at size `index`, seeded as the
