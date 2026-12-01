@@ -26,9 +26,11 @@ case "${1:-}" in
   "$WOLF" build --deny-warnings src/session_rows.lu -o "$root/target/native/session-rows"
   ;;
  rows)
-  rm -rf target/float-files-rows && mkdir -p target/float-files-rows && cd target/float-files-rows
+  # The layout goldens read tests/config/layout/ from the checkout's root; the
+  # round trip and the session rows run in a directory of their own.
   st=0
   "$root/target/native/layout-golden" || st=$?
+  rm -rf target/float-files-rows && mkdir -p target/float-files-rows && cd target/float-files-rows
   "$root/target/native/layout-file-rows" || st=$?
   "$root/target/native/session-rows" "$root/target/native/warren" || st=$?
   exit "$st"
