@@ -4140,16 +4140,29 @@ fn row_float_rss_flat(mut r: Rig) -> str {
     end
 }
 
-// 1 to 31 floats beside one tiled pane (each a split floated by pane mode's
-// e, the floats hidden between): the server's resident size a pane stays
-// under the projection's screens and fixed buffers, as tabs' do.
-fn row_pane_cost_floats(mut r: Rig) -> str {
-    if !has_proc() { return "no /proc here" }
+// The server's resident size with one tiled pane, then with 31 floats beside
+// it (each a split floated by pane mode's e, the floats hidden between), and
+// the size a float from 1 to 31 floats; or why it was not measured. The
+// server is stopped after, and `end` is what that stop found ("" when clean).
+struct FloatCost {
+    r1: int,
+    r32: int,
+    per: int,
+    why: str,
+    end: str,
+}
+
+fn cost_refused(why: str) -> FloatCost {
+    FloatCost { r1: 0, r32: 0, per: 0, why: why, end: "" }
+}
+
+fn float_cost(mut r: Rig) -> FloatCost {
+    if !has_proc() { return cost_refused("no /proc here") }
     let why = start_server(mut r, "/bin/cat")
-    if why.len > 0 { return why }
+    if why.len > 0 { return cost_refused(why) }
     let pid = server_pid(r)
-    var p = attach(r, 80, 24, "", 1) else |e| { return "dial-{e}" }
-    if !client.until_kind(mut p, 131, 5000) { return "no image" }
+    var p = attach(r, 80, 24, "", 1) else |e| { return cost_refused("dial-{e}") }
+    if !client.until_kind(mut p, 131, 5000) { return cost_refused("no image") }
     drain(mut p, 300)
     time.sleep(time.millis(300))
     let r1 = status_field(pid, "VmRSS")
@@ -4157,30 +4170,55 @@ fn row_pane_cost_floats(mut r: Rig) -> str {
     while n < 32 {
         if n > 1 {
             let _h = prefix(p, 102)
-            if !until_box_cells(mut p, 0, 5000) { return "float {n}: the floats did not hide" }
+            if !until_box_cells(mut p, 0, 5000) { return cost_refused("float {n}: the floats did not hide") }
         }
         let _s = prefix(p, 124)
-        if !until_borders(mut p, AREA, 5000) { return "float {n}: no split" }
+        if !until_borders(mut p, AREA, 5000) { return cost_refused("float {n}: no split") }
         let _w = prefix(p, 119)
         let _e = client.key(p, 0, 0, 101)
         let _x = esc(p)
         n += 1
         let until = now_ms() + 5000
         while border_cells(p.image) == 0 || border_cells(p.image) == AREA {
-            if now_ms() > until { return "float {n}: the split did not float:\n" + client.screen_text(p) }
+            if now_ms() > until {
+                return cost_refused("float {n}: the split did not float:\n" + client.screen_text(p))
+            }
             let _k = client.step(mut p, 100)
         }
     }
     drain(mut p, 300)
     time.sleep(time.millis(300))
     let r32 = status_field(pid, "VmRSS")
-    if r1 < 1 || r32 < 1 { return "no VmRSS for the server ({r1} {r32})" }
-    let per = (r32 - r1) / 31
-    let bound = (server.pane_bytes(80, AREA) - 6 * server.HISTORY_BYTES) / 1024
-    print("MEASURE pane-cost-floats server-rss-kb 1={r1} 32={r32} per-pane-kb 1-32={per} bound-kb={bound} (one tiled pane and 31 floats, /bin/cat)")
+    if r1 < 1 || r32 < 1 { return cost_refused("no VmRSS for the server ({r1} {r32})") }
     let end = finish(mut r, mut p)
-    if end.len > 0 { return end }
-    if per > bound { return "{per} kB a float from 1 to 31 floats, past {bound} kB" }
+    FloatCost { r1: r1, r32: r32, per: (r32 - r1) / 31, why: "", end: end }
+}
+
+// 1 to 31 floats beside one tiled pane: the server's resident size a pane
+// stays under the projection's screens and fixed buffers, as tabs' do.
+fn row_pane_cost_floats(mut r: Rig) -> str {
+    let c = float_cost(mut r)
+    if c.why.len > 0 { return c.why }
+    let bound = (server.pane_bytes(80, AREA) - 6 * server.HISTORY_BYTES) / 1024
+    print("MEASURE pane-cost-floats server-rss-kb 1={c.r1} 32={c.r32} per-pane-kb 1-32={c.per} bound-kb={bound} (one tiled pane and 31 floats, /bin/cat)")
+    if c.end.len > 0 { return c.end }
+    if c.per > bound { return "{c.per} kB a float from 1 to 31 floats, past {bound} kB" }
+    ""
+}
+
+// The same measurement held near what a float costs, not under the
+// projection: at most 470 kB a float. On Linux it reads one of two states, set
+// by where the heap's layout falls: about 350 kB or about 440 kB (435
+// to 443 over every take of the high state), the high one at most startups.
+// The bound is over the high state, so it cannot catch a quarter more from
+// the low one; what a float holds, live, is bounded on its own (the
+// live-bytes row).
+fn row_float_cost_bound(mut r: Rig) -> str {
+    let c = float_cost(mut r)
+    if c.why.len > 0 { return c.why }
+    print("MEASURE float-cost-bound server-rss-kb 1={c.r1} 32={c.r32} per-float-kb={c.per} bound-kb=470")
+    if c.end.len > 0 { return c.end }
+    if c.per > 470 { return "{c.per} kB a float from 1 to 31 floats, past 470 kB" }
     ""
 }
 
@@ -5205,6 +5243,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "float-hidden-mark" { why = row_float_hidden_mark(mut r) }
     else if name == "float-rss-flat" { why = row_float_rss_flat(mut r) }
     else if name == "pane-cost-floats" { why = row_pane_cost_floats(mut r) }
+    else if name == "float-cost-bound" { why = row_float_cost_bound(mut r) }
     else if name == "activity-marks" { why = row_activity_marks(mut r) }
     else if name == "clock" { why = row_clock(mut r) }
     else if name == "clock-tick" { why = row_clock_tick(mut r) }
