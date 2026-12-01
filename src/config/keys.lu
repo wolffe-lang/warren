@@ -306,6 +306,7 @@ pub fn defaults() -> Keys {
     letter(mut l, p, "[", A_VIEW_ENTER, 0, MODE_SCROLL, "SCROLL")
     letter(mut l, p, "]", A_PASTE, 0, n, "paste")
     letter(mut l, p, "f", A_FLOATS, 0, n, "floats")
+    letter(mut l, p, "m", A_NONE, 0, MODE_FLOAT, "FLOAT")
     hidden(mut l, p, CTRL, SCALAR, 32, A_SEND_PREFIX, 0, n)
 
     let w = MODE_PANE
@@ -352,6 +353,30 @@ pub fn defaults() -> Keys {
     let s = MODE_SESSION
     letter(mut l, s, "d", A_DETACH, 0, n, "detach")
     sticky(mut l, s)
+
+    // Float mode: h j k l move the focused float 2 columns or 1 row; H J K L
+    // resize it from its top-left corner (4 + a direction moves that edge in).
+    let fl = MODE_FLOAT
+    letter(mut l, fl, "h", A_MOVE_FLOAT, 0, fl, "move")
+    letter(mut l, fl, "j", A_MOVE_FLOAT, 3, fl, "move")
+    letter(mut l, fl, "k", A_MOVE_FLOAT, 2, fl, "move")
+    letter(mut l, fl, "l", A_MOVE_FLOAT, 1, fl, "move")
+    hidden(mut l, fl, 0, NAMED, LEFT, A_MOVE_FLOAT, 0, fl)
+    hidden(mut l, fl, 0, NAMED, DOWN, A_MOVE_FLOAT, 3, fl)
+    hidden(mut l, fl, 0, NAMED, UP, A_MOVE_FLOAT, 2, fl)
+    hidden(mut l, fl, 0, NAMED, RIGHT, A_MOVE_FLOAT, 1, fl)
+    letter(mut l, fl, "H", A_RESIZE_FLOAT, 5, fl, "size")
+    letter(mut l, fl, "J", A_RESIZE_FLOAT, 3, fl, "size")
+    letter(mut l, fl, "K", A_RESIZE_FLOAT, 7, fl, "size")
+    letter(mut l, fl, "L", A_RESIZE_FLOAT, 1, fl, "size")
+    letter(mut l, fl, "n", A_NEW_FLOAT, 0, fl, "new")
+    letter(mut l, fl, "o", A_FOCUS_NEXT, 0, fl, "next")
+    letter(mut l, fl, "e", A_EMBED, 0, fl, "embed")
+    letter(mut l, fl, "c", A_CENTER_FLOAT, 0, fl, "center")
+    letter(mut l, fl, "z", A_ZOOM, 0, fl, "zoom")
+    letter(mut l, fl, "f", A_FLOATS, 0, fl, "floats")
+    letter(mut l, fl, "x", A_CONFIRM, A_CLOSE, MODE_CONFIRM, "close")
+    sticky(mut l, fl)
 
     let v = MODE_SCROLL
     letter(mut l, v, "j", A_VIEW_ROWS, -1, v, "row")
@@ -402,7 +427,7 @@ fn found(action: int, arg: int, mode: int) -> Step {
 // Where the prefix is live: normal, the prefix table and the sticky modes.
 fn prefix_live(mode: int) -> bool {
     mode == MODE_NORMAL || mode == MODE_PREFIX || mode == MODE_PANE || mode == MODE_TAB || mode == MODE_RESIZE ||
-        mode == MODE_SESSION || mode == MODE_SCROLL
+        mode == MODE_SESSION || mode == MODE_SCROLL || mode == MODE_FLOAT
 }
 
 // One of the table's prefix bindings: entering the prefix table (from normal
@@ -472,7 +497,7 @@ pub fn step(k: Keys, mode: int, mods: int, kind: int, code: int) -> Step {
 /// The mode's name, as the bar's mode field shows it.
 pub fn mode_name(mode: int) -> str {
     let names = ["NORMAL", "PREFIX", "PANE", "TAB", "RESIZE", "SESSION", "LOCKED", "COMMAND", "RENAME",
-        "CONFIRM", "HELP", "SCROLL", "SEARCH", ""]
+        "CONFIRM", "HELP", "SCROLL", "SEARCH", "FLOAT"]
     if mode < 0 || mode >= MODES { return "" }
     names[mode]
 }
@@ -640,6 +665,24 @@ fn verb(action: int, arg: int) -> str {
     if action == A_HELP { return "the key list" }
     if action == A_FLOATS { return "show or hide floats" }
     if action == A_EMBED { return "embed or float the pane" }
+    if action == A_NEW_FLOAT {
+        if arg == 1 { return "new-float -d" }
+        return "new-float"
+    }
+    if action == A_SHOW_FLOATS { return "show-floats" }
+    if action == A_HIDE_FLOATS { return "hide-floats" }
+    if action == A_MOVE_FLOAT { return "move-float " + direction_name(arg) }
+    if action == A_RESIZE_FLOAT {
+        if arg == 1 { return "the float wider" }
+        if arg == 5 { return "the float narrower" }
+        if arg == 3 { return "the float taller" }
+        if arg == 7 { return "the float shorter" }
+        return "resize-float " + direction_name(arg)
+    }
+    if action == A_PLACE_FLOAT { return "place-float" }
+    if action == A_CENTER_FLOAT { return "center-float" }
+    if action == A_FLOAT_PANE { return "float-pane" }
+    if action == A_EMBED_PANE { return "embed-pane" }
     if action == A_SCROLL {
         if arg > 0 { return "scroll down" }
         return "scroll up"
@@ -795,11 +838,29 @@ fn rest_after_verb(line: str) -> str {
 // Functions, not module constants: the reference interpreter does not
 // resolve a method called on a module constant.
 fn plain_verbs() -> str {
-    "split-right split-down focus-next zoom equalize close-pane new-tab close-tab next-tab previous-tab detach lock kill-session"
+    "split-right split-down focus-next zoom equalize close-pane new-tab close-tab next-tab previous-tab detach lock kill-session toggle-floats show-floats hide-floats center-float float-pane embed-pane"
 }
 
 fn argument_verbs() -> str {
-    "focus resize select-tab rename-tab rename-session source layout"
+    "focus resize select-tab rename-tab rename-session source layout new-float move-float resize-float place-float"
+}
+
+// A cell count for a float verb (`N`), or a share of the tab area (`N%`,
+// 1 to 100, as -N); 0 for neither.
+fn cells_of(word: str) -> int {
+    if word.ends_with("%") {
+        let n = number_of(word[0..word.len - 1])
+        if n < 1 || n > 100 { return 0 }
+        return 0 - n
+    }
+    let n = number_of(word)
+    if n < 1 { return 0 }
+    n
+}
+
+// new-float's options that are surface but not built in this version.
+fn not_yet_float_flag(word: str) -> bool {
+    word == "-x" || word == "-y" || word == "-w" || word == "-h" || word == "-c" || word == "--"
 }
 
 /// Every verb of the command line, the ones without arguments first.
@@ -820,7 +881,8 @@ pub fn command(line: str) -> Command {
     let v = w[0]
     let plain = plain_verbs().split(" ")
     let acts = [A_SPLIT, A_SPLIT, A_FOCUS_NEXT, A_ZOOM, A_EQUALIZE, A_CLOSE, A_NEW_TAB, A_CLOSE_TAB, A_NEXT_TAB,
-        A_PREVIOUS_TAB, A_DETACH, A_LOCK, A_KILL_SESSION]
+        A_PREVIOUS_TAB, A_DETACH, A_LOCK, A_KILL_SESSION, A_FLOATS, A_SHOW_FLOATS, A_HIDE_FLOATS, A_CENTER_FLOAT,
+        A_FLOAT_PANE, A_EMBED_PANE]
     var i = 0
     while i < plain.len {
         if plain[i] == v {
@@ -846,6 +908,48 @@ pub fn command(line: str) -> Command {
             if n < 1 { return refused(usage + " [N]") }
             c.count = n
         }
+        return c
+    }
+    if v == "new-float" {
+        var detached = false
+        var i = 1
+        while i < w.len {
+            if not_yet_float_flag(w[i]) { return refused("usage: new-float {w[i]}: not in this version") }
+            if w[i] != "-d" || detached { return refused("usage: new-float [-d]") }
+            detached = true
+            i += 1
+        }
+        return command_of(A_NEW_FLOAT, if detached then 1 else 0)
+    }
+    if v == "move-float" || v == "resize-float" {
+        let usage = "usage: " + v + " left|right|up|down [N]"
+        if w.len < 2 || w.len > 3 { return refused(usage) }
+        let d = direction_of(w[1])
+        if d < 0 { return refused(usage) }
+        var c = command_of(if v == "move-float" then A_MOVE_FLOAT else A_RESIZE_FLOAT, d)
+        c.count = if d < 2 then 2 else 1
+        if w.len == 3 {
+            // N cells, or N% of the area's width or height (the arg carries 8);
+            // resize-float's N may be negative, an edge moved inward.
+            var word = w[2]
+            let neg = v == "resize-float" && word.len > 1 && word.starts_with("-")
+            if neg { word = word[1..word.len] }
+            let share = word.len > 1 && word.ends_with("%")
+            if share { word = word[0..word.len - 1] }
+            let n = number_of(word)
+            if n < 1 || (share && n > 100) { return refused(usage) }
+            c.count = if neg then 0 - n else n
+            if share { c.arg = d + 8 }
+        }
+        return c
+    }
+    if v == "place-float" {
+        if w.len != 3 { return refused("usage: place-float COL ROW") }
+        let col = cells_of(w[1])
+        let row = cells_of(w[2])
+        if col == 0 || row == 0 { return refused("usage: place-float COL ROW") }
+        var c = command_of(A_PLACE_FLOAT, col)
+        c.count = row
         return c
     }
     if v == "select-tab" {
