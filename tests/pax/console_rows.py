@@ -6,7 +6,8 @@
 PAX_TREE is a pax checkout; its tools/qemu-run boots ISO (q35, KVM, 2 GiB, the default VGA, so the console draws;
 COM1 a socket this script holds; QMP for the monitor's `sendkey`). ISO is an image whose console runs an
 interactive root shell with warren, stty, tr, id and tty on PATH. FIRMWARE is bios or uefi. KEYBOARD is usb (an xHCI
-USB keyboard, qemu-run's --usb-kbd) or ps2 (the i8042). Command lines are typed through COM1's input, which the
+USB keyboard, qemu-run's --usb-kbd, with QEMU's usb-tablet beside it on the same bus, as pax's tools/pointer-session
+puts it) or ps2 (the i8042; no USB controller, so no pointer). Command lines are typed through COM1's input, which the
 console reads beside the keyboard; every key under test (the prefix, Ctrl-Space, which the console types as NUL,
 and the keys after it) is the monitor's `sendkey` on the keyboard. The panes run /bin/sh with a scratch HOME.
 
@@ -35,7 +36,13 @@ the screen: they are taken out before the replay.
      `┌─ pN ─…┐` and whose bottom corners as `└` and `┘` (box-drawing glyphs, never `?`); a command typed in it
      prints inside the frame from a shell that is neither the console's nor a tiled pane's; Ctrl-Space and f
      again hide it, no corner left
-ROWS is a comma list (default all). Each row prints PASS or FAIL by name with the firmware and keyboard. The last
+  C12 (after C11, usb only) the mouse: Ctrl-Space and f show the float again; the tablet (QMP input-send-event,
+     absolute axes at the cell's centre) clicks its top edge once, then presses there, moves 12 columns right and 4
+     rows down a cell at a time and releases; the frame's top-left corner is then 12 and 4 cells from where it was,
+     with the same pN; Ctrl-Space and f hide it again. The client must have asked the console for button-event
+     tracking in SGR (1002 and 1006), the one mode it serves, or no report reaches warren and the float stays
+ROWS is a comma list (default all: C0 to C12 on usb, C0 to C11 on ps2, whose leg has no pointer; C12 asked on ps2 is
+refused). Each row prints PASS or FAIL by name with the firmware and keyboard. The last
 line says how the run ended:
   CONSOLE-ROWS FIRMWARE KEYBOARD: PASS (N rows: …)   every asked row passed: exit 0 (exit 1 when no row ran)
   CONSOLE-ROWS FIRMWARE KEYBOARD: FAIL Cn,… (…)      the rows named failed: exit 1
@@ -61,10 +68,12 @@ ap.add_argument('iso', type=Path)
 ap.add_argument('work', type=Path)
 ap.add_argument('firmware', choices=['bios', 'uefi'])
 ap.add_argument('keyboard', choices=['usb', 'ps2'])
-ap.add_argument('rows', nargs='?', default='C0,C1,C2,C3,C4,C5,C6,C7,C8,C9,C10,C11')
+ap.add_argument('rows', nargs='?', default=None)
 args = ap.parse_args()
-ROWS = args.rows.split(',')
 FW, KBD = args.firmware, args.keyboard
+ROWS = (args.rows or 'C0,C1,C2,C3,C4,C5,C6,C7,C8,C9,C10,C11' + (',C12' if KBD == 'usb' else '')).split(',')
+if 'C12' in ROWS and KBD != 'usb':
+    ap.error('C12 needs the usb leg: the ps2 leg has no USB controller, so no pointer')
 COLS, LINES = 160, 50
 WORK = args.work.resolve()
 try:
@@ -214,6 +223,42 @@ class Mon:
         except (OSError, ValueError) as e:
             raise SystemExit(f'the monitor failed: {e}') from None
 
+    def hmp(self, line):
+        r = self.cmd('human-monitor-command', {'command-line': line})
+        return r.get('return', '') if isinstance(r.get('return', ''), str) else ''
+
+    def tablet(self):
+        """`mouse_set` to QEMU's usb-tablet, by `info mice`'s name for it; False when there is none."""
+        found = []
+        for line in self.hmp('info mice').splitlines():
+            m = re.match(r'^\s*\*?\s*Mouse #(\d+): (.*)$', line)
+            if m:
+                found.append((int(m[1]), m[2]))
+        pick = [i for i, n in found if 'HID Tablet' in n]
+        if not pick:
+            print(f'NOTE no tablet in info mice: {found}', flush=True)
+            return False
+        self.hmp(f'mouse_set {pick[0]}')
+        time.sleep(0.05)
+        return True
+
+    def send(self, *events):
+        r = self.cmd('input-send-event', {'events': list(events)})
+        if 'error' in r:
+            print(f'NOTE input-send-event: {r}', flush=True)
+
+    def at(self, col, line, pause=0.06):
+        """The tablet at the centre of cell (col, line), both counted from 0 (the tablet's axes are 0 to 32767)."""
+        self.send({'type': 'abs', 'data': {'axis': 'x', 'value': 32768 * (2 * col + 1) // (2 * COLS)}},
+                  {'type': 'abs', 'data': {'axis': 'y', 'value': 32768 * (2 * line + 1) // (2 * LINES)}})
+        time.sleep(pause)
+        pump(0)
+
+    def button(self, down, pause=0.06):
+        self.send({'type': 'btn', 'data': {'down': down, 'button': 'left'}})
+        time.sleep(pause)
+        pump(0)
+
     def sendkey(self, keys):
         """The monitor's own `sendkey KEYS` on the emulated keyboard."""
         r = self.cmd('human-monitor-command', {'command-line': f'sendkey {keys}'})
@@ -227,6 +272,15 @@ def prefix_then(key):
     mon.sendkey('ctrl-spc')
     pump(0.3)
     mon.sendkey(key)
+
+
+def frame_top(lines):
+    """The float's top edge, `┌─ pN ─…┐`: (line, column of `┌`, N), both counted from 0, or None."""
+    for i, line in enumerate(lines):
+        m = re.search(r'┌─ p(\d+) ─+┐', line)
+        if m:
+            return i, m.start(), m[1]
+    return None
 
 
 def border_on(lines):
@@ -245,6 +299,8 @@ argv = [str(args.pax / 'tools/qemu-run'), '--firmware', FW, '--accel', 'kvm', '-
 if KBD == 'usb':
     argv += ['--usb-kbd']
 argv += [str(args.iso.resolve()), '--', '-m', '2048M', '-qmp', f'unix:{qmp_path},server=on,wait=off']
+if KBD == 'usb':
+    argv += ['-device', 'usb-tablet,id=pax-tablet,bus=pax-usb.0,port=2']
 print('qemu-run: ' + ' '.join(argv), flush=True)
 q = subprocess.Popen(argv, cwd=args.pax, stdin=subprocess.DEVNULL, stdout=open(WORK / f'console-{FW}-{KBD}.qemu', 'wb'),
                      stderr=subprocess.STDOUT)
@@ -377,6 +433,41 @@ try:
         row('C11', ok, f'Ctrl-Space and f: top edge {top[0][:24] if top else "not read"}…, bottom corners '
             f'{bottom is not None}; the float\'s shell {inside[1] if inside else "?"} (tiled {sorted(tiled)}); hidden '
             f'again: {gone}' + ('' if ok else '; screen: ' + ' | '.join(line for line in lines if line)[-400:]))
+    if 'C12' in ROWS:
+        prefix_then('f')
+        pump(2)
+        until_screen(r'┌─ p\d+ ─+┐', 15)
+        lines = screen()
+        was = frame_top(lines)
+        now = None
+        have = mon.tablet()
+        if was is not None and have:
+            line0, col0, _ = was
+            mon.at(col0 + 1, line0)
+            mon.button(True)
+            mon.button(False)
+            pump(1)
+            mon.at(col0 + 1, line0)
+            mon.button(True)
+            for k in range(1, 13):
+                mon.at(col0 + 1 + k, line0 + min(k, 4))
+            mon.button(False)
+            pump(2)
+            end = time.monotonic() + 10
+            while time.monotonic() < end:
+                now = frame_top(screen())
+                if now is not None and now[:2] != was[:2]:
+                    break
+                pump(0.5)
+        ok = (was is not None and now is not None and now[0] == was[0] + 4 and now[1] == was[1] + 12
+              and now[2] == was[2])
+        was_at = (was[1], was[0]) if was else 'not read'
+        now_at = (now[1], now[0]) if now else 'not read'
+        row('C12', ok, f'the tablet on the top edge of p{was[2] if was else "?"}: the corner was at {was_at}, now '
+            f'{now_at} (column, line, from 0; want 12 and 4 more); tablet {have}'
+            + ('' if ok else '; screen: ' + ' | '.join(line for line in screen() if line)[-400:]))
+        prefix_then('f')
+        pump(2)
     prefix_then('d')
     until_stream(r'\[detached from con\]', 20, s81)
     until_stream(r'[$#] $', 10, s81)
