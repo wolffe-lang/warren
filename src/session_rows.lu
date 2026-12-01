@@ -853,7 +853,7 @@ fn row_float_verb_old_server(mut r: Rig) -> str {
     var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
     if !client.until_text(mut a, "$", 5000) { return "no prompt: " + client.screen_text(a) }
     let f = ask(r, "new-float -t p1", "")
-    if f.status != 2 || f.err.trim() != "unknown command: new-float" { return "new-float: {f.status} '{f.err.trim()}'" }
+    if f.status != 2 || f.err.trim() != "warren: unknown command: new-float" { return "new-float: {f.status} '{f.err.trim()}'" }
     let before = listed(r)
     let load = ask(r, "layout load -t work v2", "")
     if load.status == 0 || !load.err.contains("line 2") || !load.err.contains("version 2: warren reads version 1") {
