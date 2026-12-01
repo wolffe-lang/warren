@@ -2545,7 +2545,7 @@ fn command_action(mut s: Server, si: int, tab: int, pane: int, c: config.Command
         }
     }
     if !s.sessions[si].live { return result }
-    if !moves_focus(c.action) && !(c.action == config.A_NEW_FLOAT && c.arg == 0) {
+    if !moves_focus(c.action) && c.action != config.A_NEW_FLOAT {
         let after = focused_slot(s, si)
         if before_focus >= 0 && slot_of(s, before_focus) >= 0 {
             layout.focus_pane(mut s.sessions[si].layout, before_focus) else |_| {}
