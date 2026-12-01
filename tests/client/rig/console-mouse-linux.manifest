@@ -1,0 +1,8 @@
+# Run inside the preflighted pinned image, from a clean committed checkout of
+# the console's mouse: the whole Linux gate, then the rows the plant's record
+# is compared with, row by row.
+floor 35
+rig console-mouse-step.sh sha256=fc9666e37772258234be527c29af0422a3d197168a4d3e4ba88531ced117b58b
+step console-mouse-linux-gate tools=python3,cc script=console-mouse-step.sh -- gate
+step console-mouse-build tools=python3,cc script=console-mouse-step.sh -- build
+step console-mouse-rows needs=console-mouse-build tools=python3 script=console-mouse-step.sh -- rows
