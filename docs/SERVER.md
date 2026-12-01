@@ -665,8 +665,31 @@ redraw. A tiled wide glyph whose right half a float covers is sent one
 column wide, and one whose left half a float covers leaves its right half
 blank in its rendition. The cursor is drawn only on a cell the owner map gives
 the focused pane, so the cursor of a focused tiled pane beneath a float is not
-drawn. A mouse press is still hit-tested against the tiled panes alone: a
-press on a float's cell focuses the tiled pane beneath it.
+drawn.
+
+**The mouse on floats.** A cell is hit-tested from the top: the bar's rows,
+then the shown floats, the topmost first, then the tiled borders, then the
+tiled panes (`layout.hit_at`). A cell a float covers is the float's, whatever
+lies beneath it; a click never reaches a tiled pane through a float. A press
+on an unfocused float, on any part of it, focuses and raises it, and the whole
+gesture is the UI's, as the first gesture into an unfocused tiled pane is.
+On the focused float:
+
+| gesture | what it does |
+|---|---|
+| left drag on its top edge (both top corners included) | moves it with the pointer, held in the area |
+| left drag on its left, right or bottom edge, or a bottom corner | moves that edge, or both, with the opposite edges held, never past the area nor below 4x3; its program hears the new size |
+| a press, motion, release or wheel inside it | its program's, relative to its inside, when it asked for reports; otherwise selection and the wheel's scroll mode, as in a tiled pane |
+| any other gesture on its frame | nothing |
+
+A drag captures the float as a border drag captures a border: the capture
+owns every motion and the release, anywhere. Each motion places the float
+from where it was at the press, by the pointer's distance from the press, so a
+motion report lost on the way changes only the path, not where the float ends.
+A key, a client resize, another client's change to the layout, and a new
+press each end the capture; a new press is then handled as any press. A
+capture is nine ints a connection. A press on a tiled cell beside a shown
+float focuses that tiled pane, and the floats stay shown above it.
 
 Alt+w closes other panes immediately but asks before the final close:
 Escape or any non-yes key keeps the session, and `y` confirms. The warning
