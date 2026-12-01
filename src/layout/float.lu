@@ -326,6 +326,47 @@ pub fn place_float(
     set_box(mut l.tabs[at.tab].floats[at.float], b)
 }
 
+/// Drag a float by one of its parts, `dcol` columns and `drow` rows from
+/// `start`, the rect it showed at when the drag began (so every step of one
+/// drag is measured from its press, and a lost step changes nothing but the
+/// path). The top edge, both top corners included, moves the float, held in
+/// the area. A side, the bottom edge or a bottom corner moves that edge or
+/// both, the opposite edges held, never past the area nor below a float's
+/// minimum. The inside, or no part, changes nothing. The float is not
+/// maximised after. Nothing changes in an area too small to show it.
+pub fn drag_float(
+    mut l: Layout,
+    pane: int,
+    part: int,
+    start: Rect,
+    dcol: int,
+    drow: int,
+    cols: int,
+    rows: int,
+) -> () ! FloatRefusal {
+    let at = find_float(l, pane)?
+    if part == PART_INSIDE || part == PART_NONE { return }
+    if cols < FLOAT_MIN_COLS || rows < FLOAT_MIN_ROWS { return }
+    if part == PART_TOP {
+        let w = hold(start.cols, FLOAT_MIN_COLS, cols)
+        let h = hold(start.rows, FLOAT_MIN_ROWS, rows)
+        let b = Box { col: hold(start.col + dcol, 1, cols - w + 1), row: hold(start.row + drow, 1, rows - h + 1), cols: w,
+            rows: h }
+        set_box(mut l.tabs[at.tab].floats[at.float], b)
+        return
+    }
+    var c0 = start.col
+    var c1 = start.col + start.cols - 1
+    var r0 = start.row
+    var r1 = start.row + start.rows - 1
+    if part == PART_LEFT || part == PART_BOTTOM_LEFT { c0 = hold(c0 + dcol, 1, c1 - FLOAT_MIN_COLS + 1) }
+    if part == PART_RIGHT || part == PART_BOTTOM_RIGHT { c1 = hold(c1 + dcol, c0 + FLOAT_MIN_COLS - 1, cols) }
+    if part == PART_BOTTOM || part == PART_BOTTOM_LEFT || part == PART_BOTTOM_RIGHT {
+        r1 = hold(r1 + drow, r0 + FLOAT_MIN_ROWS - 1, rows)
+    }
+    set_box(mut l.tabs[at.tab].floats[at.float], Box { col: c0, row: r0, cols: c1 - c0 + 1, rows: r1 - r0 + 1 })
+}
+
 /// Centre a float in the area at the size it shows at (restored first when
 /// maximised).
 pub fn centre_float(mut l: Layout, pane: int, cols: int, rows: int) -> () ! FloatRefusal {
