@@ -623,8 +623,9 @@ fn row_verb_inside_pane(mut r: Rig) -> str {
     ""
 }
 
-// list --json, schema 1, on a live server: two sessions in id order, each
-// pane's place and size inside the tab area (the bar takes two lines).
+// list --json, schema 3, on a live server: two sessions in id order, each
+// pane's place and size inside the tab area (the bar takes two lines), each
+// pane tiled (z 0) and each tab's floats shown, with none.
 fn row_list_json(mut r: Rig) -> str {
     let why = start_server(mut r, "/bin/sh")
     if why.len > 0 { return why }
@@ -639,7 +640,7 @@ fn row_list_json(mut r: Rig) -> str {
     let place = moved_listing(env.cwd() else "/").split("|")
     let cwd = place[0]
     let source = place[1]
-    let want = "{{\"schema\":2,\"sessions\":[{{\"id\":\"s1\",\"name\":\"one\",\"cols\":80,\"rows\":24,\"clients\":1,\"active_tab\":\"t1\",\"tabs\":[{{\"id\":\"t1\",\"name\":\"\",\"index\":1,\"focus\":\"p1\",\"zoomed\":false,\"panes\":[{{\"id\":\"p1\",\"index\":1,\"col\":1,\"row\":1,\"cols\":80,\"rows\":22,\"pid\":N,\"title\":\"\",\"cwd\":\"{cwd}\",\"cwd_source\":\"{source}\"}}]}}]}},{{\"id\":\"s2\",\"name\":\"two\",\"cols\":100,\"rows\":30,\"clients\":1,\"active_tab\":\"t2\",\"tabs\":[{{\"id\":\"t2\",\"name\":\"\",\"index\":1,\"focus\":\"p2\",\"zoomed\":false,\"panes\":[{{\"id\":\"p2\",\"index\":1,\"col\":1,\"row\":1,\"cols\":100,\"rows\":28,\"pid\":N,\"title\":\"\",\"cwd\":\"{cwd}\",\"cwd_source\":\"{source}\"}}]}}]}}]}}"
+    let want = "{{\"schema\":3,\"sessions\":[{{\"id\":\"s1\",\"name\":\"one\",\"cols\":80,\"rows\":24,\"clients\":1,\"active_tab\":\"t1\",\"tabs\":[{{\"id\":\"t1\",\"name\":\"\",\"index\":1,\"focus\":\"p1\",\"zoomed\":false,\"panes\":[{{\"id\":\"p1\",\"index\":1,\"col\":1,\"row\":1,\"cols\":80,\"rows\":22,\"pid\":N,\"title\":\"\",\"cwd\":\"{cwd}\",\"cwd_source\":\"{source}\",\"float\":false,\"z\":0}}],\"floats_shown\":true}}]}},{{\"id\":\"s2\",\"name\":\"two\",\"cols\":100,\"rows\":30,\"clients\":1,\"active_tab\":\"t2\",\"tabs\":[{{\"id\":\"t2\",\"name\":\"\",\"index\":1,\"focus\":\"p2\",\"zoomed\":false,\"panes\":[{{\"id\":\"p2\",\"index\":1,\"col\":1,\"row\":1,\"cols\":100,\"rows\":28,\"pid\":N,\"title\":\"\",\"cwd\":\"{cwd}\",\"cwd_source\":\"{source}\",\"float\":false,\"z\":0}}],\"floats_shown\":true}}]}}]}}"
     let got = without_pids(l.out)
     if got != want { return "listing: {got}" }
     if !l.out.ends_with("\n") { return "the listing does not end its line" }
@@ -660,7 +661,7 @@ fn row_list_json_floats_schema_3(mut r: Rig) -> str {
     if !client.until_text(mut a, "$", 5000) { return "no prompt" }
     let before = listed(r)
     if before.status != 0 { return before.err }
-    let tail = ",\"floats_shown\":true}}]}}]}}"
+    let tail = "],\"floats_shown\":true}}]}}]}}"
     if !before.out.trim().ends_with(tail) { return "the listing does not end with its tab's floats_shown: " + before.out }
     let f = ask(r, "new-float -d -t p1", "")
     if f.status != 0 || f.out != "p2\n" { return "new-float -d -t p1: status {f.status} '{f.out.trim()}' '{f.err.trim()}'" }
