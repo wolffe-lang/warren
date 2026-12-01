@@ -2,7 +2,7 @@
 # floats in layout files and on the socket: the whole Linux gate, then the
 # rows the plant's record is compared with, row by row.
 floor 35
-rig float-files-step.sh sha256=5cb6293289502401db4d05234c68dbfa2601d84a4f1feb09e595103447e23936
+rig float-files-step.sh sha256=b1d312b482f494b3810e2a1439e06d9d8f6abb5a31c69ee508f8387222e64eff
 step float-files-linux-gate tools=python3,cc script=float-files-step.sh -- gate
 step float-files-build tools=python3,cc script=float-files-step.sh -- build
 step float-files-rows needs=float-files-build tools=python3 script=float-files-step.sh -- rows
