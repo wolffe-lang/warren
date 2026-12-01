@@ -93,6 +93,7 @@ fn test_the_prefix_table() {
     assert(key_is(scalar(k, p, 61), config.A_EQUALIZE, 0, n), "=")
     assert(key_is(scalar(k, p, 100), config.A_DETACH, 0, n), "d")
     assert(key_is(scalar(k, p, 119), config.A_NONE, 0, config.MODE_PANE), "w")
+    assert(key_is(scalar(k, p, 109), config.A_NONE, 0, config.MODE_FLOAT), "m enters float mode")
     assert(key_is(scalar(k, p, 116), config.A_NONE, 0, config.MODE_TAB), "t")
     assert(key_is(scalar(k, p, 114), config.A_NONE, 0, config.MODE_RESIZE), "r")
     assert(key_is(scalar(k, p, 115), config.A_NONE, 0, config.MODE_SESSION), "s")
@@ -253,11 +254,11 @@ fn test_scroll_mode() {
 
 fn test_the_hint_lines() {
     let k = config.defaults()
-    let prefix = " C-Space prefix  M-\\ M-| |- split  M-t c new tab  M-w x close  ? keys  +18"
+    let prefix = " C-Space prefix  M-\\ M-| |- split  M-t c new tab  M-w x close  ? keys  +19"
     assert(config.hint_text(k, config.MODE_NORMAL, 80) == " C-Space prefix", "idle has only the prefix at 80")
     assert(config.hint_text(k, config.MODE_PREFIX, 80) == prefix, "prefix at 80")
     assert(config.hint_text(k, config.MODE_NORMAL, 40) == " C-Space prefix", "idle has only the prefix at 40")
-    assert(config.hint_text(k, config.MODE_PREFIX, 40) == " C-Space prefix  M-\\ M-| |- split  +21", "prefix at 40")
+    assert(config.hint_text(k, config.MODE_PREFIX, 40) == " C-Space prefix  M-\\ M-| |- split  +22", "prefix at 40")
     assert(config.hint_text(k, config.MODE_PANE, 80) == " |- split  hjkl focus  x close  z zoom  o next pane  = equalize  Esc back  +2", "pane")
     assert(config.hint_text(k, config.MODE_PANE, 120) == " |- split  hjkl focus  x close  z zoom  o next pane  = equalize  Esc back  f floats  e embed", "pane at 120: the float keys after the way back")
     assert(config.hint_text(k, config.MODE_TAB, 80) == " hl prev/next  c new  x close  r rename  1-9 go to  Esc back", "tab")
@@ -293,8 +294,16 @@ fn test_the_key_list() {
         if line == "  PREFIX   f          show or hide floats" { seen += 1 }
         if line == "  PANE     f          show or hide floats" { seen += 1 }
         if line == "  PANE     e          embed or float the pane" { seen += 1 }
+        if line == "  PREFIX   m          float mode" { seen += 1 }
+        if line == "  FLOAT    h          move-float left" { seen += 1 }
+        if line == "  FLOAT    L          the float wider" { seen += 1 }
+        if line == "  FLOAT    H          the float narrower" { seen += 1 }
+        if line == "  FLOAT    J          the float taller" { seen += 1 }
+        if line == "  FLOAT    K          the float shorter" { seen += 1 }
+        if line == "  FLOAT    n          new-float" { seen += 1 }
+        if line == "  FLOAT    c          center-float" { seen += 1 }
     }
-    assert(seen == 11, "the key list's lines")
+    assert(seen == 19, "the key list's lines")
     assert(lines.len == config.defaults().bindings.len, "one line a binding")
 }
 
@@ -363,7 +372,7 @@ fn test_a_configured_prefix() {
     assert(key_is(config.step_with(k, 97, l, 4, 0, 97), config.A_PASS, 0, l), "locked passes C-a")
     assert(key_is(config.step_with(k, 97, l, 4, 0, 103), config.A_NONE, 0, n), "C-g still unlocks")
     assert(config.hint_text_with(k, 97, n, 80) == " C-a prefix", "the idle hint names C-a")
-    assert(config.hint_text_with(k, 97, p, 80) == " C-a prefix  M-\\ M-| |- split  M-t c new tab  M-w x close  ? keys  +18", "the prefix mode's hint")
+    assert(config.hint_text_with(k, 97, p, 80) == " C-a prefix  M-\\ M-| |- split  M-t c new tab  M-w x close  ? keys  +19", "the prefix mode's hint")
     let lines = config.help_lines_with(k, 97)
     var named = 0
     var space = 0
@@ -450,11 +459,50 @@ fn test_the_prefix_shadows() {
     }
 }
 
+// Float mode, from the prefix's m: move, resize and manage the floats, its
+// field FLOAT, its hints from the key table.
+fn test_float_mode() {
+    let k = config.defaults()
+    let f = config.MODE_FLOAT
+    assert(config.mode_name(f) == "FLOAT", "float mode's name")
+    assert(key_is(scalar(k, f, 104), config.A_MOVE_FLOAT, 0, f), "float h moves left")
+    assert(key_is(scalar(k, f, 106), config.A_MOVE_FLOAT, 3, f), "float j moves down")
+    assert(key_is(scalar(k, f, 107), config.A_MOVE_FLOAT, 2, f), "float k moves up")
+    assert(key_is(scalar(k, f, 108), config.A_MOVE_FLOAT, 1, f), "float l moves right")
+    assert(key_is(named(k, f, 4), config.A_MOVE_FLOAT, 0, f), "float Left")
+    assert(key_is(named(k, f, 3), config.A_MOVE_FLOAT, 1, f), "float Right")
+    assert(key_is(named(k, f, 1), config.A_MOVE_FLOAT, 2, f), "float Up")
+    assert(key_is(named(k, f, 2), config.A_MOVE_FLOAT, 3, f), "float Down")
+    // Resized from the top-left corner: the right edge out (L) or in (H), the
+    // bottom edge out (J) or in (K); 4 + a direction is that edge moved in.
+    assert(key_is(scalar(k, f, 76), config.A_RESIZE_FLOAT, 1, f), "float L wider")
+    assert(key_is(scalar(k, f, 72), config.A_RESIZE_FLOAT, 5, f), "float H narrower")
+    assert(key_is(scalar(k, f, 74), config.A_RESIZE_FLOAT, 3, f), "float J taller")
+    assert(key_is(scalar(k, f, 75), config.A_RESIZE_FLOAT, 7, f), "float K shorter")
+    assert(key_is(scalar(k, f, 110), config.A_NEW_FLOAT, 0, f), "float n")
+    assert(key_is(scalar(k, f, 111), config.A_FOCUS_NEXT, 0, f), "float o")
+    assert(key_is(scalar(k, f, 101), config.A_EMBED, 0, f), "float e")
+    assert(key_is(scalar(k, f, 99), config.A_CENTER_FLOAT, 0, f), "float c")
+    assert(key_is(scalar(k, f, 122), config.A_ZOOM, 0, f), "float z")
+    assert(key_is(scalar(k, f, 102), config.A_FLOATS, 0, f), "float f")
+    assert(key_is(scalar(k, f, 120), config.A_CONFIRM, config.A_CLOSE, config.MODE_CONFIRM), "float x")
+    assert(key_is(named(k, f, 14), config.A_NONE, 0, config.MODE_NORMAL), "float Esc")
+    assert(key_is(named(k, f, 13), config.A_NONE, 0, config.MODE_NORMAL), "float Enter")
+    assert(key_is(ctrl(k, f, 32), config.A_NONE, 0, config.MODE_PREFIX), "float prefix")
+    assert(key_is(scalar(k, f, 113), config.A_NONE, 0, f), "float q unbound")
+    assert(key_is(config.step_with(k, 97, f, 4, 0, 97), config.A_NONE, 0, config.MODE_PREFIX), "C-a leaves float mode for the prefix")
+    assert(config.hint_text(k, f, 80) == " hjkl move  HJKL size  n new  o next  e embed  c center  z zoom  f floats  +2", "float mode's hints at 80")
+    assert(config.hint_text(k, f, 40) == " hjkl move  HJKL size  n new  o next  +6", "float mode's hints at 40")
+    let l = config.MODE_LOCKED
+    assert(key_is(scalar(k, l, 109), config.A_PASS, 0, l), "locked passes m")
+}
+
 fn main() -> int {
     test_the_prefix_enters_and_sends_itself()
     test_prefix_free_quick_keys()
     test_the_prefix_table()
     test_the_sticky_modes()
+    test_float_mode()
     test_resize_repeats_and_each_exit_key()
     test_locked_passes_everything_but_its_one_key()
     test_confirm_and_help()
