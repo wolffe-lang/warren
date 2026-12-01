@@ -577,6 +577,7 @@ its table:
 | `H J K L` | move a border of the focused pane left, down, up, right (its own on that side, else the one on the other side), 2 columns or 1 row |
 | `z` | zoom the focused pane, or unzoom; a focused float is maximised to the whole area, or put back |
 | `f` | show or hide the tab's floats; with none, a new float |
+| `m` | float mode |
 | `=` | every split of the tab back to halves |
 | `x` | close the focused pane, after `y` |
 | `c` | a new tab |
@@ -589,12 +590,12 @@ its table:
 | `g` | locked mode |
 | Ctrl-Space | send Ctrl-Space (NUL) to the pane |
 
-A key that is not in the table is dropped. The four sticky modes keep taking
+A key that is not in the table is dropped. The five sticky modes keep taking
 their keys until Esc or Enter (Ctrl-Space goes to the prefix from them): pane
 mode `| - h j k l` (and arrows) `x z o =`, `f` the floats as after the
 prefix, `e` embed the focused float or float the focused tiled pane; tab mode `h l` (arrows, `n p`)
 previous and next, `c` new, `x` close, `r` rename, `1`-`9`; resize mode `h j k
-l` (arrows, `H J K L`) and `=`; session mode `d`. Locked mode passes every key
+l` (arrows, `H J K L`) and `=`; session mode `d`; float mode (Floats, below). Locked mode passes every key
 to the pane, the prefix included, and is left only with Ctrl-g. A close (`x`)
 asks on the hint line; `y` closes and any other key keeps. The rename and
 command prompts take printable keys, Backspace and Ctrl-u, run on Enter and are
@@ -603,8 +604,8 @@ they came from. The command line takes the table's action names and their
 arguments: `split-right`, `split-down`, `focus left|right|up|down`,
 `focus-next`, `resize DIRECTION [N]`, `zoom`, `equalize`, `close-pane`,
 `new-tab`, `close-tab`, `next-tab`, `previous-tab`, `select-tab N`,
-`rename-tab NAME`, `kill-session`, `rename-session NAME`, `detach`, `lock`; an
-unknown verb or a bad argument is
+`rename-tab NAME`, `kill-session`, `rename-session NAME`, `detach`, `lock`,
+and the ten float verbs (CLI.md, Floats); an unknown verb or a bad argument is
 answered on the hint line. INPUT, PASTE and mouse events reach the pane only in
 normal and locked mode, and are dropped in the others.
 
@@ -630,6 +631,28 @@ inside's size (its rect less the frame); a float the area cannot hold is held
 to it, and is back where it was when the area grows. A float hidden, or in a
 tab not shown, keeps its size. A tab whose floats are hidden carries `^` on
 the bar, after its other marks.
+
+Float mode (the prefix's `m`; the mode field reads `FLOAT`) acts on the
+focused float until Esc or Enter. `h j k l` (and arrows) move it 2 columns or
+1 row, held inside the tab area. `H J K L` resize it with its top-left corner
+held: `L` and `H` move its right edge out and in 2 columns, `J` and `K` its
+bottom edge out and in 1 row, never below a float's minimum or past the area.
+`n` makes a new float, `o` raises the bottom float and focuses it (from a
+tiled pane, the next tiled pane), `e` tiles the float (or floats a focused
+tiled pane, as pane mode's `e`), `c` centres it, `z` maximises it or puts it
+back, `f` shows or hides the floats, and `x` closes the focused pane after
+`y`. With no float focused, a move or resize key or `c` changes nothing and
+the hint line says `no float focused` for 2 s. The hints come from the key table:
+` hjkl move  HJKL size  n new  o next  e embed  c center  z zoom  f floats  +2`
+at 80 columns. Locked mode passes `m`, as it passes every key.
+
+The float verbs (CLI.md, Floats) do the same from the command line and from a
+shell, on a target: `new-float [-d]`, `toggle-floats`, `show-floats`,
+`hide-floats`, `move-float`, `resize-float`, `place-float`, `center-float`,
+`float-pane` and `embed-pane`. Sent from a shell they act on the target float
+without focusing it, so the stack is not changed by a verb that does not
+raise. One that needs a float, aimed at a tiled pane, is refused
+`not-a-float`. The `zoom` verb on a float maximises it, as `z` does.
 
 The owner map gives each frame cell of the tab's float k (bottom first) the
 code -2 - k, and the frame's glyphs are border cells: `┌ ─ ┐ │ └ ┘`, with
