@@ -137,6 +137,9 @@ pub fn parse_verb(argv: List[str]) -> Verb {
     }
     if has_layout && v != "new-session" { return usage_error("usage: -l goes with new-session") }
     if existing && v != "new-session" { return usage_error("usage: -A goes with new-session") }
+    // new-float's -c and -- are surface but not built in this version.
+    if v == "new-float" && has_dir { return usage_error("usage: new-float -c: not in this version") }
+    if v == "new-float" && dashed { return usage_error("usage: new-float --: not in this version") }
     if has_dir || dashed {
         if !makes_a_pane(v) { return usage_error("usage: {v} makes no pane: -c and -- go with split-right, split-down, new-tab and new-session") }
         if dashed && v == "new-session" { return usage_error("usage: new-session takes no command") }
