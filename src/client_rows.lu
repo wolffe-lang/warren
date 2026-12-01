@@ -1132,6 +1132,62 @@ fn row_console_choice(warren: str, name: str) -> str {
     clipboard_under(warren, name, words_in, console)
 }
 
+// At the console the client asks for the one mouse mode PAX's console
+// serves, button-event tracking (1002) in the SGR encoding (1006), and no
+// other (a DECSET of 1000 or 1003 after it would select that instead, and
+// the console takes no paste or focus modes); a drag through it moves a
+// split's border; on its way out it leaves both, after its last entry and
+// before the alternate screen, and the terminal's mode is as before.
+fn row_console_mouse(warren: str) -> str {
+    let name = "console-mouse"
+    var extra = List[str]()
+    (mut extra).push("XDG_CONFIG_HOME=" + row_dir(name) + "-config")
+    (mut extra).push("WARREN_RENDER=console")
+    var r = launch_window(warren, name, "", words("new -s cm"), 80, 24, 80, 24, extra) else |e| { return "launch: {e}" }
+    if !until_screen(mut r, "$", 10000) { close_run(r); return "no prompt" }
+    let t = output_text(r)
+    let enter = t.rfind("\u{1b}[?1049h") else 0 - 1
+    if enter < 0 { close_run(r); return "the client never took the terminal" }
+    let asked = t[enter..t.len]
+    for m in ["1000h", "1003h", "2004h", "1004h"] {
+        if asked.contains("\u{1b}[?" + m) { close_run(r); return "the console client asked for ?{m}" }
+    }
+    if !asked.contains("\u{1b}[?1002h\u{1b}[?1006h") { close_run(r); return "the console client asked for no mouse" }
+    let bm = r.screen.mode_values[9]
+    let sgr = r.screen.mode_values[12]
+    let am = r.screen.mode_values[10]
+    let pr = r.screen.mode_values[8]
+    if bm != 1 || sgr != 1 || am == 1 || pr == 1 {
+        close_run(r)
+        return "the modes after entry: button-motion {bm}, sgr {sgr}, any-motion {am}, press-release {pr}"
+    }
+    type_text(mut r, "\u{0}|")
+    if !until_border(mut r, 40, 22, 22, 5000) { close_run(r); return "no split" }
+    terminal_pointer(mut r, false, 0, 40, 3)
+    terminal_pointer(mut r, false, 2, 46, 3)
+    if !until_border(mut r, 46, 22, 22, 3000) { close_run(r); return "the drag did not move the border" }
+    terminal_pointer(mut r, false, 1, 46, 3)
+    pump(mut r, 100)
+    type_text(mut r, "\u{0}d")
+    if !until_end(mut r, 10000) { close_run(r); return "the console client did not end" }
+    pump(mut r, 100)
+    let status = r.status
+    let out = output_text(r)
+    let last = out.rfind("\u{1b}[?1049h") else 0 - 1
+    let off = out.rfind("\u{1b}[?1006l\u{1b}[?1002l") else 0 - 1
+    let alt = out.rfind("\u{1b}[?1049l") else 0 - 1
+    let after = term.pack(term.mode(r.slave) else { close_run(r); return "the mode cannot be read" })
+    let bm_end = r.screen.mode_values[9]
+    let sgr_end = r.screen.mode_values[12]
+    close_run(r)
+    if status != 0 { return "the console client ended {status}" }
+    if !out.contains("[detached") { return "no '[detached' after the end" }
+    if off < last || alt < off { return "the leave bytes out of place: entry at {last}, modes off at {off}, the alternate screen left at {alt}" }
+    if bm_end == 1 || sgr_end == 1 { return "the modes after the end: button-motion {bm_end}, sgr {sgr_end}" }
+    if after != r.before { return "the mode was {after}, not {r.before} as before" }
+    ""
+}
+
 // The clipboard row under `words_in` (NAME=VALUE words for the client's
 // environment), expecting the console policy or the terminal one.
 fn clipboard_under(warren: str, name: str, words_in: List[str], console: bool) -> str {
@@ -1702,6 +1758,7 @@ fn run_row(warren: str, name: str) -> str {
     if name == "mouse-legacy" { return row_mouse_e2e(warren, true) }
     if name == "clipboard-osc52" { return row_clipboard_e2e(warren, false) }
     if name == "clipboard-console" { return row_clipboard_e2e(warren, true) }
+    if name == "console-mouse" { return row_console_mouse(warren) }
     if name.starts_with("console-term-") { return row_console_choice(warren, name) }
     if name == "zero-window" { return row_zero_window(warren) }
     if name == "zero-window-env" { return row_zero_window_env(warren) }
@@ -1742,7 +1799,7 @@ fn main() -> int {
     }
     let quick_defaults = rows.len == 0
     if rows.len == 0 {
-        rows = words("detach-reattach server-stopping too-small refused server-eof image-refused terminate hangup suspend-continue kill-reported terminal-gone new-session new-a-attaches new-a-detached second-client server-outlives-client unknown-verb session-names split-e2e mouse-sgr mouse-legacy clipboard-osc52 clipboard-console console-term-linux console-term-linux-variable console-term-linux-overridden console-term-other zero-window zero-window-env window-too-large reply-slower-than-a-second")
+        rows = words("detach-reattach server-stopping too-small refused server-eof image-refused terminate hangup suspend-continue kill-reported terminal-gone new-session new-a-attaches new-a-detached second-client server-outlives-client unknown-verb session-names split-e2e mouse-sgr mouse-legacy clipboard-osc52 clipboard-console console-mouse console-term-linux console-term-linux-variable console-term-linux-overridden console-term-other zero-window zero-window-env window-too-large reply-slower-than-a-second")
         // The memory row reads the client's resident set from /proc.
         if fs.exists("/proc/self/status") {
             (mut rows).push("memory-bounded")
