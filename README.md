@@ -79,8 +79,8 @@ in panes may write the clipboard too; by default they may not. `vt-dump` is a di
 - **Panes and tabs.** A split tree inside tabs, with layouts as a declarative
   file from the start. Floating panes: the layout module holds them
   (docs/LAYOUT.md, Floats); they are drawn above the tiled panes and moved
-  and resized with their keys, their verbs and the mouse (docs/SERVER.md);
-  keeping them in layout files is planned.
+  and resized with their keys, their verbs and the mouse (docs/SERVER.md),
+  and kept in layout files and saved sessions (docs/LAYOUT.md, Layout files).
 - **Keys you can see.** Modes with an always-visible hint bar, plus a
   configurable prefix (Ctrl-Space by default).
 - **Mouse on by default,** passed through to a program that asks for reports.
