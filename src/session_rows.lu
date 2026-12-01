@@ -648,21 +648,215 @@ fn row_list_json(mut r: Rig) -> str {
     ""
 }
 
-// list --json, schema 2, is the same line byte for byte with a float in the
-// tab: floats come in schema 3. `new-float -d` prints the float's id and
-// leaves the focus on the tiled pane.
-fn row_list_json_floats_unchanged(mut r: Rig) -> str {
+// list --json schema 3 with a float: the listing before it is the tiled
+// part of the listing after it, and the float comes between, after p1, as a
+// float with z 1 at its inside (the default rect at 80x24, 21,6 40x11). Its
+// tab says its floats show; hidden, the float is at the zero rect and the
+// tab says they do not.
+fn row_list_json_floats_schema_3(mut r: Rig) -> str {
     let why = start_server(mut r, "/bin/sh")
     if why.len > 0 { return why }
     var a = attach(r, 80, 24, "one", 1) else |e| { return "dial-{e}" }
     if !client.until_text(mut a, "$", 5000) { return "no prompt" }
     let before = listed(r)
     if before.status != 0 { return before.err }
+    let tail = ",\"floats_shown\":true}}]}}]}}"
+    if !before.out.trim().ends_with(tail) { return "the listing does not end with its tab's floats_shown: " + before.out }
     let f = ask(r, "new-float -d -t p1", "")
     if f.status != 0 || f.out != "p2\n" { return "new-float -d -t p1: status {f.status} '{f.out.trim()}' '{f.err.trim()}'" }
     let after = listed(r)
     if after.status != 0 { return after.err }
-    if after.out != before.out { return "the listing changed with a float in the tab:\n{before.out}{after.out}" }
+    let head = before.out.trim().replace(tail, "")
+    let mid = after.out.trim().replace(head, "").replace(tail, "")
+    if head + mid + tail != after.out.trim() { return "the listing before is not the tiled part of the one after:\n{before.out}{after.out}" }
+    if !mid.starts_with(",{{\"id\":\"p2\",\"index\":2,\"col\":22,\"row\":7,\"cols\":38,\"rows\":9,") || !mid.ends_with(",\"float\":true,\"z\":1}}") {
+        return "the float is listed as '{mid}'"
+    }
+    let h = ask(r, "hide-floats -t p1", "")
+    if h.status != 0 { return "hide-floats: {h.status} '{h.err.trim()}'" }
+    let hidden = listed(r)
+    if hidden.status != 0 { return hidden.err }
+    if !hidden.out.contains("{{\"id\":\"p2\",\"index\":2,\"col\":0,\"row\":0,\"cols\":0,\"rows\":0,") ||
+        !hidden.out.trim().ends_with(",\"float\":true,\"z\":1}}],\"floats_shown\":false}}]}}]}}") {
+        return "hidden, the float is listed as: " + hidden.out
+    }
+    client.hang_up(mut a)
+    ""
+}
+
+// The floats of a listing in its order, each its inside rect and z, as
+// `[col,row,cols,rows zN]`; "" with none.
+fn float_words(json: str) -> str {
+    var out = ""
+    for chunk in json.split("{{\"id\":\"p") {
+        let at = chunk.split(",\"col\":")
+        if chunk.contains("\"float\":true") && at.len > 1 {
+            let rect = at[1].split(",\"pid\":")[0].replace("\"row\":", "").replace("\"cols\":", "").replace("\"rows\":", "")
+            let z = chunk.split("\"z\":")
+            let zv = if z.len > 1 then z[1].split("}}")[0] else "?"
+            out = out + "[" + rect + " z" + zv + "]"
+        }
+    }
+    out
+}
+
+// new-float's options from a shell: a corner and a size in cells, then in
+// percents of the 80x22 tab area (10% 25% 50% 50%: 9,6 40x11), each listed
+// at its inside; -c and -- start the float's program in that directory; the
+// printed id; without -d the new float takes the focus.
+fn row_float_verbs_socket(mut r: Rig) -> str {
+    let dir = beside(r, "fdir")
+    let mark = beside(r, "fpwd")
+    fs.create_dir_all(dir) else |e| { return "mkdir: {e}" }
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var a = attach(r, 80, 24, "one", 1) else |e| { return "dial-{e}" }
+    if !client.until_text(mut a, "$", 5000) { return "no prompt" }
+    let c = ask(r, "new-float -d -t p1 -x 5 -y 3 -w 30 -h 8", "")
+    if c.status != 0 || c.out != "p2\n" { return "new-float -x 5 -y 3 -w 30 -h 8: {c.status} '{c.out.trim()}' '{c.err.trim()}'" }
+    let pc = ask(r, "new-float -d -t p1 -x 10% -y 25% -w 50% -h 50%", "")
+    if pc.status != 0 || pc.out != "p3\n" { return "new-float in percents: {pc.status} '{pc.out.trim()}' '{pc.err.trim()}'" }
+    let l = listed(r)
+    if l.status != 0 { return l.err }
+    if !l.out.contains("{{\"id\":\"p2\",\"index\":2,\"col\":6,\"row\":4,\"cols\":28,\"rows\":6,") { return "p2 is not at 6,4 28x6: " + l.out }
+    if !l.out.contains("{{\"id\":\"p3\",\"index\":3,\"col\":10,\"row\":7,\"cols\":38,\"rows\":9,") { return "p3 is not at 10,7 38x9: " + l.out }
+    var words = List[str]()
+    for w in "new-float -d -t p1 -c".split(" ") { (mut words).push(w) }
+    (mut words).push(dir)
+    for w in "-- /bin/sh -c".split(" ") { (mut words).push(w) }
+    (mut words).push("pwd > " + mark + "; exec /bin/sh")
+    let d = ask_words(r, words, "")
+    if d.status != 0 || d.out != "p4\n" { return "new-float -c -- : {d.status} '{d.out.trim()}' '{d.err.trim()}'" }
+    if !until_present(mark, false, 5000) { return "the float's program never ran" }
+    time.sleep(time.millis(200))
+    let pwd = (fs.read_text(mark) else "").trim()
+    if !pwd.ends_with("-fdir") { return "the float's program ran in '{pwd}', not {dir}" }
+    let f = ask(r, "new-float -t p1 -w 20 -h 5", "")
+    if f.status != 0 || f.out != "p5\n" { return "new-float without -d: {f.status} '{f.out.trim()}' '{f.err.trim()}'" }
+    let l2 = listed(r)
+    if l2.status != 0 { return l2.err }
+    if !l2.out.contains("\"focus\":\"p5\"") { return "the new float does not have the focus: " + l2.out }
+    client.hang_up(mut a)
+    ""
+}
+
+// `layout save` writes a tab's floats (version 2, each in cells, bottom
+// first, the focus on the top one) and `layout load` makes them again at the
+// same cells in the tab it opens.
+fn row_layout_save_floats(mut r: Rig) -> str {
+    let layouts = layout_home(r)
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_text(mut a, "$", 5000) { return "no prompt: " + client.screen_text(a) }
+    for line in ["new-float -d -t p1 -x 5 -y 3 -w 30 -h 8", "new-float -t p1 -x 40 -y 10 -w 20 -h 6"] {
+        let v = ask(r, line, "")
+        if v.status != 0 { return "{line}: {v.status} '{v.err.trim()}'" }
+    }
+    let saved = ask(r, "layout save -t work floats", "")
+    if saved.status != 0 { return "layout save: {saved.status} '{saved.err.trim()}'" }
+    let text = fs.read_text(layouts + "/floats.toml") else ""
+    for want in ["\nversion = 2\n", "\nfocus = 3\n", "\nfloats = \"shown\"\n",
+        "\n[[tab.float]]\nx = 5\ny = 3\nwidth = 30\nheight = 8\nmax = false\n",
+        "\n[[tab.float]]\nx = 40\ny = 10\nwidth = 20\nheight = 6\nmax = false\n"] {
+        if !text.contains(want) { return "the saved file lacks '{want.trim()}':\n" + text }
+    }
+    let before = listed(r)
+    if before.status != 0 { return before.err }
+    let load = ask(r, "layout load -t work floats", "")
+    if load.status != 0 { return "layout load: {load.status} '{load.err.trim()}'" }
+    let after = listed(r)
+    if after.status != 0 { return after.err }
+    let one = float_words(before.out)
+    if one != "[6,4,28,6 z1][41,11,18,4 z2]" { return "the floats before the load are {one}" }
+    if float_words(after.out) != one + one { return "after the load the floats are {float_words(after.out)}, not {one} twice" }
+    client.hang_up(mut a)
+    ""
+}
+
+// A saved session keeps its floats: after kill-server and a start, each
+// tab's floats come back at their cells and in their order, the maximised
+// one maximised, a tab's hidden floats hidden.
+fn row_saved_session_floats(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_text(mut a, "$", 5000) { return "no prompt: " + client.screen_text(a) }
+    for line in ["new-float -d -t p1 -x 5 -y 3 -w 30 -h 8", "new-float -t p1 -w 20 -h 6", "zoom -t p3", "new-tab -t work",
+        "new-float -d -t p4 -x 2 -y 2 -w 10 -h 4", "hide-floats -t p4"] {
+        let v = ask(r, line, "")
+        if v.status != 0 { return "{line}: {v.status} '{v.err.trim()}'" }
+    }
+    time.sleep(time.millis(1500))
+    let before = listed(r)
+    if before.status != 0 { return before.err }
+    let fb = float_words(before.out)
+    if !fb.contains("z2") || !before.out.contains("\"floats_shown\":false") { return "the floats are not listed as made: " + before.out }
+    client.hang_up(mut a)
+    let _k = stop_server(mut r)
+    let again = start_server(mut r, "/bin/sh")
+    if again.len > 0 { return again }
+    let after = listed(r)
+    if after.status != 0 { return after.err }
+    if float_words(after.out) != fb { return "the floats came back as {float_words(after.out)}, not {fb}" }
+    if !after.out.contains("\"floats_shown\":true") || !after.out.contains("\"floats_shown\":false") {
+        return "the tabs' floats did not come back shown and hidden: " + after.out
+    }
+    ""
+}
+
+// The one place a loaded float that does not fit is decided: a float of at
+// least 4x3 wider and taller than the area is kept at its wanted rect and
+// shown clamped, never refused; on a larger client it shows whole.
+fn row_layout_load_float_too_big(mut r: Rig) -> str {
+    let layouts = layout_home(r)
+    fs.create_dir_all(layouts) else |e| { return "mkdir: {e}" }
+    let text = "# warren layout\nversion = 2\nactive = 1\n\n[[tab]]\nname = \"big\"\nfocus = 2\nzoomed = false\nfloats = \"shown\"\n\n[tab.root]\n\n[[tab.float]]\nx = 1\ny = 1\nwidth = 100\nheight = 30\nmax = false\n"
+    fs.write_text(layouts + "/big.toml", text) else |e| { return "big.toml: {e}" }
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_text(mut a, "$", 5000) { return "no prompt: " + client.screen_text(a) }
+    let load = ask(r, "layout load -t work big", "")
+    if load.status != 0 { return "layout load: {load.status} '{load.err.trim()}'" }
+    let small = listed(r)
+    if small.status != 0 { return small.err }
+    if float_words(small.out) != "[2,2,78,20 z1]" { return "at 80x24 the float shows as {float_words(small.out)}, not clamped to the area" }
+    client.hang_up(mut a)
+    var b = attach(r, 120, 40, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_kind(mut b, 131, 5000) { return "no image at 120x40" }
+    let large = listed(r)
+    if large.status != 0 { return large.err }
+    if float_words(large.out) != "[2,2,98,28 z1]" { return "at 120x40 the float shows as {float_words(large.out)}, not whole" }
+    client.hang_up(mut b)
+    ""
+}
+
+// A take step, not a gate row (WARREN_OLD_SERVER names a warren from before
+// the float verbs): that server answers a newer client's new-float with
+// `unknown command: new-float`, status 2, and refuses a version-2 layout
+// file at its version line, making nothing.
+fn row_float_verb_old_server(mut r: Rig) -> str {
+    let old = env.get("WARREN_OLD_SERVER") else ""
+    if old.len == 0 { return "WARREN_OLD_SERVER names no older warren" }
+    r.warren = old
+    let layouts = layout_home(r)
+    fs.create_dir_all(layouts) else |e| { return "mkdir: {e}" }
+    let text = "# warren layout\nversion = 2\nactive = 1\n\n[[tab]]\nname = \"f\"\nfocus = 1\nzoomed = false\nfloats = \"shown\"\n\n[tab.root]\n\n[[tab.float]]\nx = 5\ny = 3\nwidth = 30\nheight = 8\nmax = false\n"
+    fs.write_text(layouts + "/v2.toml", text) else |e| { return "v2.toml: {e}" }
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_text(mut a, "$", 5000) { return "no prompt: " + client.screen_text(a) }
+    let f = ask(r, "new-float -t p1", "")
+    if f.status != 2 || f.err.trim() != "unknown command: new-float" { return "new-float: {f.status} '{f.err.trim()}'" }
+    let before = listed(r)
+    let load = ask(r, "layout load -t work v2", "")
+    if load.status == 0 || !load.err.contains("line 2") || !load.err.contains("version 2: warren reads version 1") {
+        return "layout load of a version-2 file: {load.status} '{load.err.trim()}'"
+    }
+    let after = listed(r)
+    if after.out != before.out { return "the refused load changed the session:\n{before.out}{after.out}" }
     client.hang_up(mut a)
     ""
 }
@@ -4352,7 +4546,12 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "verb-refused-target" { why = row_verb_refused_target(mut r) }
     else if name == "verb-inside-pane" { why = row_verb_inside_pane(mut r) }
     else if name == "list-json" { why = row_list_json(mut r) }
-    else if name == "list-json-floats-unchanged" { why = row_list_json_floats_unchanged(mut r) }
+    else if name == "list-json-floats-schema-3" { why = row_list_json_floats_schema_3(mut r) }
+    else if name == "float-verbs-socket" { why = row_float_verbs_socket(mut r) }
+    else if name == "layout-save-floats" { why = row_layout_save_floats(mut r) }
+    else if name == "saved-session-floats" { why = row_saved_session_floats(mut r) }
+    else if name == "layout-load-float-too-big" { why = row_layout_load_float_too_big(mut r) }
+    else if name == "float-verb-old-server" { why = row_float_verb_old_server(mut r) }
     else if name == "ids-never-reused" { why = row_ids_never_reused(mut r) }
     else if name == "kill-session-ends" { why = row_kill_session_ends(mut r) }
     else if name == "rename-session" { why = row_rename_session(mut r) }
@@ -4432,7 +4631,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-unchanged".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big".split(" ") {
         (mut x).push(n)
     }
     x
