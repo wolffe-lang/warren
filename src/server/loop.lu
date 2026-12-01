@@ -2292,7 +2292,8 @@ fn mouse_event(mut s: Server, index: int, body: List[byte]) {
         return
     }
     // Top-down: a float's cell is the float's, whatever lies beneath it.
-    let h = layout.hit_at(s.sessions[si].layout, tab, cols, area, col, row)
+    var h = layout.hit_at(s.sessions[si].layout, tab, cols, area, col, row)
+    if h.kind == layout.HIT_FLOAT { h = layout.Hit { kind: layout.HIT_PANE, pane: layout.pane_at(s.sessions[si].layout, tab, cols, area, col, row), part: layout.PART_NONE, border: layout.no_border_hit() } }
     let id = if h.kind == layout.HIT_FLOAT || h.kind == layout.HIT_PANE then h.pane else 0 - 1
     let focused = focus_id(s, si)
     if kind == 0 && button == 1 && mods == 0 {
