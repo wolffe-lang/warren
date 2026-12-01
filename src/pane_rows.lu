@@ -4142,23 +4142,70 @@ fn row_float_rss_flat(mut r: Rig) -> str {
 
 // The server's resident size with one tiled pane, then with 31 floats beside
 // it (each a split floated by pane mode's e, the floats hidden between), and
-// the size a float from 1 to 31 floats; or why it was not measured. The
-// server is stopped after, and `end` is what that stop found ("" when clean).
+// the size a float from 1 to 31 floats; or why it was not measured. With a
+// counter (`so`, tools/vt/live_bytes.c, preloaded into the server alone and
+// writing to `live`), its live and mapped figures at the same two moments,
+// and its count of aligned allocations at the second. The server is stopped
+// after, and `end` is what that stop found ("" when clean).
 struct FloatCost {
     r1: int,
     r32: int,
     per: int,
+    l1: int,
+    l32: int,
+    m1: int,
+    m32: int,
+    aligned: int,
     why: str,
     end: str,
 }
 
 fn cost_refused(why: str) -> FloatCost {
-    FloatCost { r1: 0, r32: 0, per: 0, why: why, end: "" }
+    FloatCost { r1: 0, r32: 0, per: 0, l1: 0, l32: 0, m1: 0, m32: 0, aligned: 0, why: why, end: "" }
 }
 
-fn float_cost(mut r: Rig) -> FloatCost {
+/// The counter's line as read: its live and mapped figures and its aligned
+/// count, or why not (no file, or a line torn three times running).
+struct LiveRead {
+    live: int,
+    mapped: int,
+    aligned: int,
+    why: str,
+}
+
+// One `NAME=N` field of the counter's line, or -1.
+fn live_field(line: str, name: str) -> int {
+    for w in line.trim().split(" ") {
+        if w.starts_with(name + "=") { return w[name.len + 1..w.len].to_int() else 0 - 1 }
+    }
+    0 - 1
+}
+
+fn live_read(path: str) -> LiveRead {
+    var tries = 0
+    while tries < 3 {
+        let t = fs.read_text(path) else { return LiveRead { live: 0, mapped: 0, aligned: 0, why: "no counter file {path}" } }
+        let live = live_field(t, "live")
+        if live >= 0 && live == live_field(t, "check") {
+            return LiveRead { live: live, mapped: live_field(t, "mapped"), aligned: live_field(t, "aligned"), why: "" }
+        }
+        time.sleep(time.millis(20))
+        tries += 1
+    }
+    LiveRead { live: 0, mapped: 0, aligned: 0, why: "the counter's line in {path} was torn three reads running" }
+}
+
+fn float_cost(mut r: Rig, so: str, live: str) -> FloatCost {
     if !has_proc() { return cost_refused("no /proc here") }
+    if so.len > 0 {
+        env.set("LD_PRELOAD", so) else { return cost_refused("env") }
+        env.set("WARREN_LIVE_FILE", live) else { return cost_refused("env") }
+    }
     let why = start_server(mut r, "/bin/cat")
+    if so.len > 0 {
+        env.unset("LD_PRELOAD") else |_| {}
+        env.unset("WARREN_LIVE_FILE") else |_| {}
+    }
     if why.len > 0 { return cost_refused(why) }
     let pid = server_pid(r)
     var p = attach(r, 80, 24, "", 1) else |e| { return cost_refused("dial-{e}") }
@@ -4166,6 +4213,11 @@ fn float_cost(mut r: Rig) -> FloatCost {
     drain(mut p, 300)
     time.sleep(time.millis(300))
     let r1 = status_field(pid, "VmRSS")
+    var first = LiveRead { live: 0, mapped: 0, aligned: 0, why: "" }
+    if so.len > 0 {
+        first = live_read(live)
+        if first.why.len > 0 { return cost_refused(first.why) }
+    }
     var n = 1
     while n < 32 {
         if n > 1 {
@@ -4190,14 +4242,20 @@ fn float_cost(mut r: Rig) -> FloatCost {
     time.sleep(time.millis(300))
     let r32 = status_field(pid, "VmRSS")
     if r1 < 1 || r32 < 1 { return cost_refused("no VmRSS for the server ({r1} {r32})") }
+    var last = LiveRead { live: 0, mapped: 0, aligned: 0, why: "" }
+    if so.len > 0 {
+        last = live_read(live)
+        if last.why.len > 0 { return cost_refused(last.why) }
+    }
     let end = finish(mut r, mut p)
-    FloatCost { r1: r1, r32: r32, per: (r32 - r1) / 31, why: "", end: end }
+    FloatCost { r1: r1, r32: r32, per: (r32 - r1) / 31, l1: first.live, l32: last.live, m1: first.mapped,
+        m32: last.mapped, aligned: last.aligned, why: "", end: end }
 }
 
 // 1 to 31 floats beside one tiled pane: the server's resident size a pane
 // stays under the projection's screens and fixed buffers, as tabs' do.
 fn row_pane_cost_floats(mut r: Rig) -> str {
-    let c = float_cost(mut r)
+    let c = float_cost(mut r, "", "")
     if c.why.len > 0 { return c.why }
     let bound = (server.pane_bytes(80, AREA) - 6 * server.HISTORY_BYTES) / 1024
     print("MEASURE pane-cost-floats server-rss-kb 1={c.r1} 32={c.r32} per-pane-kb 1-32={c.per} bound-kb={bound} (one tiled pane and 31 floats, /bin/cat)")
@@ -4214,11 +4272,30 @@ fn row_pane_cost_floats(mut r: Rig) -> str {
 // the low one; what a float holds, live, is bounded on its own (the
 // live-bytes row).
 fn row_float_cost_bound(mut r: Rig) -> str {
-    let c = float_cost(mut r)
+    let c = float_cost(mut r, "", "")
     if c.why.len > 0 { return c.why }
     print("MEASURE float-cost-bound server-rss-kb 1={c.r1} 32={c.r32} per-float-kb={c.per} bound-kb=470")
     if c.end.len > 0 { return c.end }
     if c.per > 470 { return "{c.per} kB a float from 1 to 31 floats, past 470 kB" }
+    ""
+}
+
+// What a float holds, not what is resident: the server's live heap bytes (the
+// live-bytes counter, tools/vt/live_bytes.c, named by WARREN_LIVE_SO and
+// preloaded into the server alone) with one tiled pane and with 31 floats,
+// and a float's share from 1 to 31 floats. The counter counts every block
+// asked for through malloc, calloc, realloc and the aligned entries, at its
+// usable size; the anonymous memory the server maps itself (its runtime's
+// signal stacks) is printed apart, and thread stacks are not seen. MEASURE
+// only until its record bounds it.
+fn row_float_live_bound(mut r: Rig) -> str {
+    let so = env.get("WARREN_LIVE_SO") else ""
+    if so.len == 0 { return "WARREN_LIVE_SO names no counter" }
+    let c = float_cost(mut r, so, out_file(r, "live-bytes"))
+    if c.why.len > 0 { return c.why }
+    print("MEASURE float-live-bound live-bytes 1={c.l1} 32={c.l32} per-float-bytes={(c.l32 - c.l1) / 31} mapped-bytes 1={c.m1} 32={c.m32} aligned-calls={c.aligned} server-rss-kb 1={c.r1} 32={c.r32} per-float-kb={c.per}")
+    if c.end.len > 0 { return c.end }
+    if c.l1 < 1 || c.l32 <= c.l1 { return "the counter read {c.l1} then {c.l32} live bytes" }
     ""
 }
 
@@ -5244,6 +5321,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "float-rss-flat" { why = row_float_rss_flat(mut r) }
     else if name == "pane-cost-floats" { why = row_pane_cost_floats(mut r) }
     else if name == "float-cost-bound" { why = row_float_cost_bound(mut r) }
+    else if name == "float-live-bound" { why = row_float_live_bound(mut r) }
     else if name == "activity-marks" { why = row_activity_marks(mut r) }
     else if name == "clock" { why = row_clock(mut r) }
     else if name == "clock-tick" { why = row_clock_tick(mut r) }
