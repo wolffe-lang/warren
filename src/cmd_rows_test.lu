@@ -597,6 +597,47 @@ fn floats(mut t: Tally) {
     row(mut t, "float-new-not-yet-cmd", usage("new-float -- htop", "usage: new-float --: not in this version"))
 }
 
+// The owner's rulings of 2026-12-01: place-float refuses only a word that is
+// not a position (a corner past the area is held by the layout, not here);
+// resize-float's N is signed, outward when positive; and N or N% for a move
+// or a resize, as for place-float.
+fn float_rulings(mut t: Tally) {
+    let place = "usage: place-float COL ROW"
+    var why = ""
+    why = either(why, refused_as("place-float 0 3", place))
+    why = either(why, refused_as("place-float 3 0", place))
+    why = either(why, refused_as("place-float 101% 5", place))
+    why = either(why, refused_as("place-float x 5", place))
+    why = either(why, refused_as("place-float -2 5", place))
+    why = either(why, usage("place-float 0 3", place))
+    why = either(why, parsed("place-float 200 90", config.A_PLACE_FLOAT, 200, 90))
+    why = either(why, parsed("place-float 100% 1", config.A_PLACE_FLOAT, 0 - 100, 1))
+    row(mut t, "float-place-refusals", why)
+    let resize = "usage: resize-float left|right|up|down [N]"
+    var signed = ""
+    signed = either(signed, parsed("resize-float left -3", config.A_RESIZE_FLOAT, 0, 0 - 3))
+    signed = either(signed, parsed("resize-float down -1", config.A_RESIZE_FLOAT, 3, 0 - 1))
+    signed = either(signed, parsed("resize-float up 2", config.A_RESIZE_FLOAT, 2, 2))
+    signed = either(signed, refused_as("resize-float up 0", resize))
+    signed = either(signed, refused_as("resize-float up -0", resize))
+    signed = either(signed, refused_as("resize-float up -", resize))
+    signed = either(signed, refused_as("move-float left -2", "usage: move-float left|right|up|down [N]"))
+    signed = either(signed, same("resize-float left -3"))
+    let v = verb("resize-float -t p7 down -2")
+    if !v.ok || v.target != "p7" || v.command.action != config.A_RESIZE_FLOAT || v.command.count != 0 - 2 {
+        signed = either(signed, "'resize-float -t p7 down -2' read as {v.ok} '{v.target}' {v.command.action}/{v.command.count}: {v.why}")
+    }
+    row(mut t, "float-resize-signed", signed)
+    // A share: the arg carries 8 beside the direction, the count the percent.
+    var share = ""
+    share = either(share, parsed("move-float right 50%", config.A_MOVE_FLOAT, 9, 50))
+    share = either(share, parsed("resize-float down -10%", config.A_RESIZE_FLOAT, 11, 0 - 10))
+    share = either(share, refused_as("move-float right 101%", "usage: move-float left|right|up|down [N]"))
+    share = either(share, refused_as("resize-float right 0%", resize))
+    share = either(share, same("move-float right 50%"))
+    row(mut t, "float-share-counts", share)
+}
+
 fn main() -> int {
     var t = Tally { rows: 0, failed: 0 }
     ids(mut t)
@@ -608,6 +649,7 @@ fn main() -> int {
     capture_parse(mut t)
     listing(mut t)
     floats(mut t)
+    float_rulings(mut t)
     print("CMD-ROWS rows={t.rows} failed={t.failed}")
     if t.failed > 0 { return 1 }
     0
