@@ -32,6 +32,9 @@ pub struct Server {
     listen_key: int,
     listening: bool,
     conns: List[Conn],
+    // A float the mouse has captured, one a connection slot (beside each
+    // Conn's `drag`, a captured border), kept out of Conn.
+    fdrags: List[FloatDrag],
     sessions: List[Session],
     panes: List[Pane],
     orphans: List[int],
@@ -1835,7 +1838,7 @@ fn prompt_erase(mut s: Server, index: int) {
 fn key_event(mut s: Server, index: int, mods: int, kind: int, code: int) {
     // A keyboard action cancels mouse capture, but its release stays consumed.
     s.conns[index].drag = layout.no_border_hit()
-    s.conns[index].fdrag = no_float_drag()
+    s.fdrags[index] = no_float_drag()
     let si = s.conns[index].session
     let mode = s.conns[index].mode
     let st = config.step_with(s.keys, s.settings.prefix, mode, mods, kind, code)
@@ -2194,14 +2197,14 @@ fn shown_float(s: Server, si: int, pane: int) -> layout.Rect {
 // another client's change to the layout end it; the new press is then handled
 // as any press.
 fn float_gesture(mut s: Server, index: int, kind: int, button: int, col: int, row: int) -> bool {
-    if s.conns[index].fdrag.pane < 0 { return false }
+    if s.fdrags[index].pane < 0 { return false }
     if kind == 0 {
-        s.conns[index].fdrag = no_float_drag()
+        s.fdrags[index] = no_float_drag()
         return false
     }
     if kind != 2 && !(kind == 1 && button == 1) { return false }
     let si = s.conns[index].session
-    let d = copy s.conns[index].fdrag
+    let d = copy s.fdrags[index]
     let valid = si >= 0 && s.sessions[si].live && s.sessions[si].layout_gen == d.layout_gen && mouse_chrome(s.conns[index].mode)
     if valid && (kind == 1 || button == 1) {
         let before = shown_float(s, si, d.pane)
@@ -2211,10 +2214,10 @@ fn float_gesture(mut s: Server, index: int, kind: int, button: int, col: int, ro
         let after = shown_float(s, si, d.pane)
         if after.col != before.col || after.row != before.row || after.cols != before.cols || after.rows != before.rows {
             layout_changed(mut s, si)
-            s.conns[index].fdrag.layout_gen = s.sessions[si].layout_gen
+            s.fdrags[index].layout_gen = s.sessions[si].layout_gen
         }
     }
-    if !valid || kind == 1 { s.conns[index].fdrag = no_float_drag() }
+    if !valid || kind == 1 { s.fdrags[index] = no_float_drag() }
     if kind == 1 { s.conns[index].mouse_consumed = s.conns[index].mouse_consumed & 6 }
     true
 }
@@ -2304,7 +2307,7 @@ fn mouse_event(mut s: Server, index: int, body: List[byte]) {
         }
         if h.kind == layout.HIT_FLOAT && h.part != layout.PART_INSIDE && h.pane == focused {
             let r = shown_float(s, si, h.pane)
-            s.conns[index].fdrag = FloatDrag { pane: h.pane, part: h.part, col: col, row: row, start_col: r.col,
+            s.fdrags[index] = FloatDrag { pane: h.pane, part: h.part, col: col, row: row, start_col: r.col,
                 start_row: r.row, start_cols: r.cols, start_rows: r.rows, layout_gen: s.sessions[si].layout_gen }
             s.conns[index].mouse_consumed = s.conns[index].mouse_consumed | 1
             return
@@ -2355,7 +2358,7 @@ fn attached_message(mut s: Server, index: int, kind: int, body: List[byte]) {
         }
     } else if kind == 6 {
         s.conns[index].drag = layout.no_border_hit()
-        s.conns[index].fdrag = no_float_drag()
+        s.fdrags[index] = no_float_drag()
         let cols = u(body, 0, 2)
         let rows = u(body, 2, 2)
         if cols < MIN_COLS || rows < MIN_ROWS {
@@ -4424,6 +4427,7 @@ fn accept_some(mut s: Server, now: int) {
         net.set_deadline(mut sock, 1) else |_| {}
         s.next_id = s.next_id + 1
         reset_conn(mut s.conns[slot], sock.fd, s.next_id, now)
+        s.fdrags[slot] = no_float_drag()
         s.conns[slot].first_turn = s.turns
         let key = poll.add_socket(mut s.w, sock, poll.READ) else |_| {
             net.close(take sock) else |_| {}
@@ -4742,9 +4746,11 @@ pub fn serve() -> int {
     var reply_wait = (env.get("WARREN_REPLY_WAIT_MS") else "0").to_int() else 0
     if reply_wait <= 0 || reply_wait > REPLY_WAIT_MS { reply_wait = REPLY_WAIT_MS }
     var conns = List[Conn]()
+    var fdrags = List[FloatDrag]()
     var i = 0
     while i < MAX_CONNECTIONS {
         (mut conns).push(new_conn())
+        (mut fdrags).push(no_float_drag())
         i += 1
     }
     // The key table. The prefix it is read with is the settings' (warren.toml's
@@ -4758,7 +4764,7 @@ pub fn serve() -> int {
     let host = machine_name()
     var s = Server {
         place: place, w: waiter, listen_key: 0 - 1, listening: false,
-        conns: conns, sessions: List[Session](), panes: List[Pane](), orphans: List[int](), key_kind: List[int](),
+        conns: conns, fdrags: fdrags, sessions: List[Session](), panes: List[Pane](), orphans: List[int](), key_kind: List[int](),
         key_owner: List[int](), key_gen: List[int](), next_id: 0, next_pane: 1, next_session: 1, next_tab: 1, told: List[byte](), reply: List[byte](), reply_len: 0, reply_off: 0, reply_conn: 0 - 1, reply_gen: 0,
         reply_waiters: List[int](), reply_waiter_gens: List[int](), reply_wait_ms: reply_wait, hold_stop: false, stop_owed: false, stopping: false, stop_deadline: 0,
         started: now_ns(), idle_since: now_ns(), lifetime: lifetime_ms * 1000000, pid: env.pid(),
