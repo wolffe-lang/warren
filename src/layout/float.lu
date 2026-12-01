@@ -97,6 +97,23 @@ pub fn floats(l: Layout, tab: int) -> List[int] {
     out
 }
 
+/// The tab's floats' panes in the order they were made (a raise moves none
+/// of them); empty for an unknown tab.
+pub fn floats_made(l: Layout, tab: int) -> List[int] {
+    var out = List[int]()
+    let ti = tab_index(l, tab)
+    if ti < 0 { return out }
+    var seqs = List[int]()
+    for f in l.tabs[ti].floats {
+        // Insert in seq order: a tab holds at most 32 floats.
+        var at = seqs.len
+        while at > 0 && seqs[at - 1] > f.seq { at -= 1 }
+        (mut seqs).insert(at, f.seq)
+        (mut out).insert(at, f.pane)
+    }
+    out
+}
+
 /// Whether the tab's floats show; false for an unknown tab.
 pub fn floats_shown(l: Layout, tab: int) -> bool {
     let ti = tab_index(l, tab)
@@ -179,7 +196,8 @@ fn default_box(t: Tab, cols: int, rows: int) -> Box {
 
 /// A float on top of the tab's floats, which show; it takes focus.
 fn add_float(mut t: Tab, pane: int, b: Box) {
-    (mut t.floats).push(Float { pane: pane, col: b.col, row: b.row, cols: b.cols, rows: b.rows, max: false })
+    (mut t.floats).push(Float { pane: pane, col: b.col, row: b.row, cols: b.cols, rows: b.rows, max: false, seq: t.made })
+    t.made += 1
     t.floats_shown = true
     focus_on(mut t, pane)
 }

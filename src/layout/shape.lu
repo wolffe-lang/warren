@@ -145,6 +145,7 @@ fn tree_tab(
         focus_order: order,
         floats: List[Float](),
         floats_shown: true,
+        made: 0,
     }
     var at = ShapeCursor { node: 0, leaf: 0 }
     t.root = shape_build(mut t, shape, panes, mut at, -1)

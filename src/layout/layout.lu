@@ -85,11 +85,14 @@ pub struct Float {
     cols: int,
     rows: int,
     max: bool,
+    seq: int,
 }
 
 /// A tab: its id, its name's bytes, the arena and root of its split tree,
 /// the focused pane (tiled or a float), the zoom flag, every pane most
-/// recently focused first, its floats bottom first, and whether they show.
+/// recently focused first, its floats bottom first, whether they show, and
+/// how many floats it has made (each float's `seq` is its place in that
+/// count, so the order they were made survives any raise).
 pub struct Tab {
     id: int,
     name: List[byte],
@@ -100,6 +103,7 @@ pub struct Tab {
     focus_order: List[int],
     floats: List[Float],
     floats_shown: bool,
+    made: int,
 }
 
 /// A float's part under a cell: none.
