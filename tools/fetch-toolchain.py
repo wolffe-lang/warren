@@ -60,8 +60,11 @@ def stage_std(pin, out, work):
 
 
 def curl_argv(url, out):
-    """The download's command, one place, so a row can run exactly what the fetcher runs."""
-    return ['curl', '-fLsS', '--retry', '3', '--connect-timeout', '30', '--max-time', '600', url, '-o', str(out)]
+    """The download's command, one place, so a row can run exactly what the fetcher runs. Every error is retried
+    (GitHub has answered a release download with HTTP 618, which --retry alone does not count); the archive's
+    digest is still read twice and held to its pin, so a retried download is accepted only if it is the pinned one."""
+    return ['curl', '-fLsS', '--retry', '3', '--retry-all-errors', '--connect-timeout', '30', '--max-time', '600', url,
+            '-o', str(out)]
 
 
 def main():
