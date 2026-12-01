@@ -570,6 +570,9 @@ fn drag_cases(mut cs: List[Case]) {
     // Each step is from the press: two steps give the second's delta, not the sum.
     fadd(mut cs, "f60-drag-from-the-press", 80, 24, d + "fdrag 2 top 21 7 40 12 2 0; fdrag 2 top 21 7 40 12 5 0",
         d_float_at(26, 7, 40, 12))
+    // Pending the owner's word: a maximised float is dragged from the rect it shows, the whole area, and is not
+    // maximised after.
+    fadd(mut cs, "f61-drag-maximised", 80, 24, d + "fmax 2; fdrag 2 right 1 1 80 24 -40 0", d_float_at(1, 1, 40, 24))
     fadd(
         mut cs,
         "f62-drag-refusals",
