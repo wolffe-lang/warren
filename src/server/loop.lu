@@ -1213,12 +1213,12 @@ fn act_new_float(mut s: Server, index: int, si: int) -> int {
 }
 
 // A side of new-float's rect: the option's cells, or its percent of `whole`
-// (from column or row 1 for a corner), or the default's when not given.
-fn float_side(rect: List[int], at: int, whole: int, corner: bool, default: int) -> int {
+// read as place-float reads one (cells_or_share), or the default's when not
+// given.
+fn float_side(rect: List[int], at: int, whole: int, default: int) -> int {
     if rect.len < 8 || rect[at] < 0 { return default }
     if rect[at + 1] == 0 { return rect[at] }
-    let n = whole * rect[at] / 100
-    if corner { n + 1 } else { n }
+    cells_or_share(0 - rect[at], whole)
 }
 
 /// A new float, as act_new_float, at the rect new-float's options give
@@ -1250,10 +1250,10 @@ fn act_new_float_in(mut s: Server, index: int, si: int, rect: List[int], dir: st
     if rect.len == 8 && (rect[0] >= 0 || rect[2] >= 0 || rect[4] >= 0 || rect[6] >= 0) {
         for r in layout.float_rects(trial, tab, cols, area) {
             if r.pane == id {
-                pc = float_side(rect, 0, cols, true, r.col)
-                pr = float_side(rect, 2, area, true, r.row)
-                pw = float_side(rect, 4, cols, false, r.cols)
-                ph = float_side(rect, 6, area, false, r.rows)
+                pc = float_side(rect, 0, cols, r.col)
+                pr = float_side(rect, 2, area, r.row)
+                pw = float_side(rect, 4, cols, r.cols)
+                ph = float_side(rect, 6, area, r.rows)
             }
         }
         layout.place_float(mut trial, id, pc, pr, pw, ph, cols, area) else |_| {}
@@ -3676,12 +3676,12 @@ fn read_load(word: str, base: str) -> LoadFile {
 /// session's size, and the memory budget for all the leaves together. ""
 /// or why; the leaves, in file order, in `out`.
 // A layout file's float as cells at a `cols` x `area` tab area: a percent
-// side resolved as new-float's options are (a corner from column or row 1).
+// side read as new-float's options and place-float read one.
 fn file_float_rect(fl: config.FloatFile, cols: int, area: int) -> layout.Rect {
-    let col = if fl.x_pct then cols * fl.x / 100 + 1 else fl.x
-    let row = if fl.y_pct then area * fl.y / 100 + 1 else fl.y
-    let w = if fl.width_pct then cols * fl.width / 100 else fl.width
-    let h = if fl.height_pct then area * fl.height / 100 else fl.height
+    let col = if fl.x_pct then cells_or_share(0 - fl.x, cols) else fl.x
+    let row = if fl.y_pct then cells_or_share(0 - fl.y, area) else fl.y
+    let w = if fl.width_pct then cells_or_share(0 - fl.width, cols) else fl.width
+    let h = if fl.height_pct then cells_or_share(0 - fl.height, area) else fl.height
     layout.Rect { pane: 0, col: col, row: row, cols: w, rows: h }
 }
 
