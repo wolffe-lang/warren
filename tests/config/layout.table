@@ -12,12 +12,6 @@ case no-version
 > [tab.root]
 ! 1 version is missing
 
-case version-2
-> version = 2
-> [[tab]]
-> [tab.root]
-! 1 version 2: warren reads version 1
-
 case version-string
 > version = "1"
 > [[tab]]
@@ -587,3 +581,389 @@ case session-grid-over
 > [[tab]]
 > [tab.root]
 ! 6 1000x1000: a session holds at most 262144 cells
+
+# ---- floats (version 2) ----
+case version-3
+> version = 3
+> [[tab]]
+> [tab.root]
+! 1 version 3: warren reads versions 1 and 2
+
+case float-v1-floats-key
+> version = 1
+> [[tab]]
+> floats = "shown"
+> [tab.root]
+! 3 floats need version 2
+
+case float-v1-float-table
+> version = 1
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+! 4 floats need version 2
+
+case float-floats-word
+> version = 2
+> [[tab]]
+> floats = "maybe"
+> [tab.root]
+! 3 floats is "maybe", not "shown" or "hidden"
+
+case float-floats-boolean
+> version = 2
+> [[tab]]
+> floats = true
+> [tab.root]
+! 3 floats is a boolean, not a string
+
+case float-a-integer
+> version = 2
+> [[tab]]
+> float = 3
+> [tab.root]
+! 3 float is an integer, not an array of tables
+
+case float-x-zero
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 0
+> y = 6
+> width = 40
+> height = 11
+! 5 x 0: columns count from 1
+
+case float-y-zero
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = 0
+> width = 40
+> height = 11
+! 6 y 0: rows count from 1
+
+case float-x-past
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 70000
+> y = 6
+> width = 40
+> height = 11
+! 5 x 70000: a float's corner or side is at most 65535
+
+case float-width-small
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 3
+> height = 11
+! 7 width 3: a float is at least 4 columns wide
+
+case float-height-small
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 2
+! 8 height 2: a float is at least 3 rows tall
+
+case float-percent-zero
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = "0%"
+> y = 6
+> width = 40
+> height = 11
+! 5 x "0%": a percent is 1% to 100%
+
+case float-percent-over
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = "101%"
+> height = 11
+! 7 width "101%": a percent is 1% to 100%
+
+case float-percent-word
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = "half"
+> width = 40
+> height = 11
+! 6 y "half": neither cells nor a percent like "25%"
+
+case float-x-boolean
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = true
+> y = 6
+> width = 40
+> height = 11
+! 5 x is a boolean, not an integer or a percent
+
+case float-no-width
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = 6
+> height = 11
+! 4 float.width is missing
+
+case float-max-integer
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> max = 1
+! 9 max is an integer, not a boolean
+
+case float-unknown-key
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> share = 5000
+! 9 unknown key share
+
+case float-cwd-empty
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> cwd = ""
+! 9 an empty cwd
+
+case float-command-empty
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> command = []
+! 9 an empty command
+
+case float-focus-past
+> version = 2
+> [[tab]]
+> focus = 4
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+! 3 focus 4: the tab has 1 leaf and 2 floats
+
+case float-past-32
+> version = 2
+> [[tab]]
+> [tab.root]
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+> [[tab.float]]
+> x = 21
+> y = 6
+> width = 40
+> height = 11
+! 159 a float past 32: a layout holds at most 32 leaves and floats
