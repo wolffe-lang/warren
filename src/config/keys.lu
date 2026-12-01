@@ -36,8 +36,10 @@ pub const MODE_HELP: int = 10
 pub const MODE_SCROLL: int = 11
 /// A search's text, typed on the hint line from scroll mode.
 pub const MODE_SEARCH: int = 12
+/// Float mode (sticky): move, resize and manage the tab's floats.
+pub const MODE_FLOAT: int = 13
 /// How many modes there are.
-pub const MODES: int = 13
+pub const MODES: int = 14
 /// A step's next mode: the mode the client was in before confirm, help or a
 /// prompt (a sticky mode, or normal). The server keeps it.
 pub const MODE_BACK: int = -1
@@ -132,6 +134,25 @@ pub const A_FLOATS: int = 40
 /// Make the focused float a tiled pane, or the focused tiled pane a float.
 /// Not a command line verb.
 pub const A_EMBED: int = 41
+/// A new float (a shell at the default rect); `arg` 1 leaves the focus
+/// where it was (`new-float -d`).
+pub const A_NEW_FLOAT: int = 42
+/// Show the tab's floats.
+pub const A_SHOW_FLOATS: int = 43
+/// Hide the tab's floats.
+pub const A_HIDE_FLOATS: int = 44
+/// Move the float toward direction `arg`; the command's `count` is cells.
+pub const A_MOVE_FLOAT: int = 45
+/// Move the float's edge on direction `arg`'s side; the command's `count` is cells.
+pub const A_RESIZE_FLOAT: int = 46
+/// Put the float's top-left corner at a cell (the command's `arg`, `count`).
+pub const A_PLACE_FLOAT: int = 47
+/// Center the float in the tab area.
+pub const A_CENTER_FLOAT: int = 48
+/// Make a tiled pane a float.
+pub const A_FLOAT_PANE: int = 49
+/// Make a float a tiled pane.
+pub const A_EMBED_PANE: int = 50
 
 const SHIFT: int = 1
 const ALT: int = 2
@@ -451,7 +472,7 @@ pub fn step(k: Keys, mode: int, mods: int, kind: int, code: int) -> Step {
 /// The mode's name, as the bar's mode field shows it.
 pub fn mode_name(mode: int) -> str {
     let names = ["NORMAL", "PREFIX", "PANE", "TAB", "RESIZE", "SESSION", "LOCKED", "COMMAND", "RENAME",
-        "CONFIRM", "HELP", "SCROLL", "SEARCH"]
+        "CONFIRM", "HELP", "SCROLL", "SEARCH", ""]
     if mode < 0 || mode >= MODES { return "" }
     names[mode]
 }
