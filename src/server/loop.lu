@@ -48,6 +48,8 @@ pub struct Server {
     // a command and there was no client to tell (bytes the server keeps:
     // a turn's region may not leave a str in it).
     told: List[byte],
+    // PLANT: 192 KiB, written, held for each pane floated by pane mode's e.
+    plant_hold: List[byte],
     // The one server-wide reply buffer: a REPLY past its connection's share
     // (the event cap) is sent from here, one at a time. Its storage grows in
     // place to the largest reply sent (8 MiB and fragment headers at most)
@@ -1274,6 +1276,13 @@ fn act_embed(mut s: Server, index: int, si: int) -> int {
     } else {
         layout.float_pane(mut s.sessions[si].layout, id, cols, area) else |e| { refusal = "{e}" }
         if refusal == "too_small" { refusal = "too small for a float" } else if refusal.len > 0 { refusal = "float refused: {refusal}" }
+        if refusal.len == 0 {
+            var b = 0
+            while b < 196608 {
+                (mut s.plant_hold).push(1 as byte)
+                b += 1
+            }
+        }
     }
     if refusal.len > 0 {
         tell(mut s, index, refusal)
@@ -4759,7 +4768,7 @@ pub fn serve() -> int {
     var s = Server {
         place: place, w: waiter, listen_key: 0 - 1, listening: false,
         conns: conns, sessions: List[Session](), panes: List[Pane](), orphans: List[int](), key_kind: List[int](),
-        key_owner: List[int](), key_gen: List[int](), next_id: 0, next_pane: 1, next_session: 1, next_tab: 1, told: List[byte](), reply: List[byte](), reply_len: 0, reply_off: 0, reply_conn: 0 - 1, reply_gen: 0,
+        key_owner: List[int](), key_gen: List[int](), next_id: 0, next_pane: 1, next_session: 1, next_tab: 1, told: List[byte](), plant_hold: List[byte](), reply: List[byte](), reply_len: 0, reply_off: 0, reply_conn: 0 - 1, reply_gen: 0,
         reply_waiters: List[int](), reply_waiter_gens: List[int](), reply_wait_ms: reply_wait, hold_stop: false, stop_owed: false, stopping: false, stop_deadline: 0,
         started: now_ns(), idle_since: now_ns(), lifetime: lifetime_ms * 1000000, pid: env.pid(),
         version: vt.package_version(), again: false, need_slot: false, need_pane: false, need_view: false, settings: load_settings(), want_cols: 0,
