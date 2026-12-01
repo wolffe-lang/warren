@@ -3288,9 +3288,26 @@ fn layout_file_of(s: Server, si: int) -> config.LayoutFile {
             (mut leaves).push(config.LeafFile { cwd: cwd, command: words, line: 0 })
             j += 1
         }
+        // Its floats bottom first, each at the rect it wants (its maximised flag
+        // apart), with its directory and words as a leaf's; the focus counts them
+        // after the leaves.
+        var floats = List[config.FloatFile]()
+        for fl in t.floats {
+            if fl.pane == t.focus { focus = ps.len + floats.len + 1 }
+            let k = slot_of(s, fl.pane)
+            var cwd = ""
+            var words = List[str]()
+            if k >= 0 {
+                let dir = pane_dir(s, k)
+                if dir.source != "start" || dir.path != cwd_of(s.sessions[si]) { cwd = dir.path }
+                words = argv_words(s.panes[k])
+            }
+            (mut floats).push(config.FloatFile { x: fl.col, x_pct: false, y: fl.row, y_pct: false, width: fl.cols,
+                width_pct: false, height: fl.rows, height_pct: false, max: fl.max, cwd: cwd, command: words, line: 0 })
+        }
         let name = str_from_utf8(t.name) else ""
         (mut tabs).push(config.TabFile { name: name, named: true, focus: focus, zoomed: t.zoomed,
-            shape: layout.shape_of(l, t.id), leaves: leaves, floats_shown: true, floats: List[config.FloatFile]() })
+            shape: layout.shape_of(l, t.id), leaves: leaves, floats_shown: t.floats_shown, floats: floats })
         i += 1
     }
     config.LayoutFile { ok: true, line: 0, why: "", active: active, tabs: tabs, session: config.no_session() }
@@ -3658,12 +3675,41 @@ fn read_load(word: str, base: str) -> LoadFile {
 /// (by line), the session's pane cap, every leaf at least one cell at the
 /// session's size, and the memory budget for all the leaves together. ""
 /// or why; the leaves, in file order, in `out`.
+// A layout file's float as cells at a `cols` x `area` tab area: a percent
+// side resolved as new-float's options are (a corner from column or row 1).
+fn file_float_rect(fl: config.FloatFile, cols: int, area: int) -> layout.Rect {
+    let col = if fl.x_pct then cols * fl.x / 100 + 1 else fl.x
+    let row = if fl.y_pct then area * fl.y / 100 + 1 else fl.y
+    let w = if fl.width_pct then cols * fl.width / 100 else fl.width
+    let h = if fl.height_pct then area * fl.height / 100 else fl.height
+    layout.Rect { pane: 0, col: col, row: row, cols: w, rows: h }
+}
+
+// A loaded float is made at the rect its file gives, kept as it wants to be
+// (a float of at least 4x3 that does not fit the area is shown held in it,
+// never refused), the one place this is decided; LAYOUT.md, Layout files.
+fn load_float(mut l: layout.Layout, tab: int, pane: int, fl: config.FloatFile, cols: int, area: int) -> str {
+    let r = file_float_rect(fl, cols, area)
+    var why = ""
+    layout.new_float_at(mut l, tab, pane, r.col, r.row, r.cols, r.rows, cols, area) else |e| { why = "{e}" }
+    why
+}
+
 fn check_load(s: Server, f: config.LayoutFile, label: str, cols: int, rows: int, start: str, names: List[str],
     values: List[str], held: int, mut out: List[LoadLeaf]) -> str {
     let home = env_value(names, values, "HOME")
     var count = 0
-    for t in f.tabs { count += t.leaves.len }
+    for t in f.tabs { count += t.leaves.len + t.floats.len }
     for t in f.tabs {
+        for fl in t.floats {
+            let dir = leaf_dir(fl.cwd, start, home)
+            if dir.len == 0 { return "{label} line {fl.line}: {fl.cwd} names HOME, and the session has none" }
+            if !is_directory(dir) { return "{label} line {fl.line}: no such directory: {dir}" }
+            if fl.command.len > 0 {
+                let missing = program_problem(fl.command[0], dir, names, values)
+                if missing.len > 0 { return "{label} line {fl.line}: {missing}" }
+            }
+        }
         for leaf in t.leaves {
             let dir = leaf_dir(leaf.cwd, start, home)
             if dir.len == 0 { return "{label} line {leaf.line}: {leaf.cwd} names HOME, and the session has none" }
@@ -3714,6 +3760,34 @@ fn check_load(s: Server, f: config.LayoutFile, label: str, cols: int, rows: int,
             made += 1
             i += 1
         }
+        // The tab's floats on the trial, each at the size it shows at.
+        var t2 = copy trial
+        var fi = 0
+        while fi < t.floats.len {
+            let fl = copy t.floats[fi]
+            let fid = t.leaves.len + fi + 1
+            let refused = load_float(mut t2, t2.active, fid, fl, cols, area)
+            if refused.len > 0 {
+                if refused == "too_small" { return "{label}: too small for this layout at {cols}x{rows}" }
+                return "{label} line {fl.line}: the float is refused: {refused}"
+            }
+            var fc = 0
+            var fr = 0
+            for r in layout.float_rects(t2, t2.active, cols, area) {
+                if r.pane == fid {
+                    let inside = layout.float_inside(r)
+                    fc = inside.cols
+                    fr = inside.rows
+                }
+            }
+            if fc < 1 || fr < 1 { return "{label}: too small for this layout at {cols}x{rows}" }
+            let fd = leaf_dir(fl.cwd, start, home)
+            (mut out).push(LoadLeaf { dir: fd, words: copy fl.command, cols: fc, rows: fr, line: fl.line })
+            if made >= free { extra += pane_bytes(fc, fr) }
+            extra += argv_bytes(fl.command) + fd.len
+            made += 1
+            fi += 1
+        }
     }
     if projected(s, extra) > s.budget { return "{label}: past the memory budget" }
     ""
@@ -3762,7 +3836,9 @@ fn load_tabs(mut s: Server, si: int, f: config.LayoutFile, label: str) -> Loaded
         // The layout hands out the server's next tab id, and the server
         // takes back the count it reached.
         s.sessions[si].layout.next_id = s.next_tab
-        let tab = layout.add_tree(mut s.sessions[si].layout, t.shape, ids, t.name, t.focus, t.zoomed) else |e| {
+        // A focus on a float is put after the floats are made.
+        let leaf_focus = if t.focus <= ids.len then t.focus else 1
+        let tab = layout.add_tree(mut s.sessions[si].layout, t.shape, ids, t.name, leaf_focus, t.zoomed) else |e| {
             failed = "{label}: the tree is refused: {e}"
             0
         }
@@ -3785,6 +3861,48 @@ fn load_tabs(mut s: Server, si: int, f: config.LayoutFile, label: str) -> Loaded
             }
             n += 1
             i += 1
+        }
+        // Its floats, bottom first, each at its file's rect (load_float), then
+        // maximised where the file says, hidden where it says, and the tab's
+        // focus put where the file puts it; the session's active tab is kept.
+        let keep = s.sessions[si].layout.active
+        var fids = List[int]()
+        var fi = 0
+        while fi < t.floats.len && failed.len == 0 {
+            let fl = copy t.floats[fi]
+            let leaf = copy leaves[n]
+            let fid = s.next_pane
+            s.next_pane = s.next_pane + 1
+            let refused = load_float(mut s.sessions[si].layout, tab, fid, fl, s.sessions[si].cols, s.sessions[si].rows - BAR_LINES)
+            if refused.len > 0 {
+                failed = "{label} line {fl.line}: the float is refused: {refused}"
+            } else {
+                (mut fids).push(fid)
+                let k = acquire_pane(mut s, leaf.cols, leaf.rows)
+                if k < 0 {
+                    failed = "{label}: no pane slot was free"
+                } else {
+                    let started = spawn_pane_in(mut s, si, k, fid, leaf.cols, leaf.rows, leaf.dir, leaf.words)
+                    if started.len > 0 {
+                        failed = "{label} line {leaf.line}: the program did not start: {started}"
+                    } else {
+                        (mut slots).push(k)
+                    }
+                }
+                if fl.max { layout.maximise_float(mut s.sessions[si].layout, fid) else |_| {} }
+            }
+            n += 1
+            fi += 1
+        }
+        if failed.len == 0 && t.floats.len > 0 {
+            if !t.floats_shown { layout.show_floats(mut s.sessions[si].layout, tab, false) else |_| {} }
+            if t.focus <= ids.len {
+                layout.focus_pane(mut s.sessions[si].layout, ids[t.focus - 1]) else |_| {}
+                if !t.floats_shown { layout.show_floats(mut s.sessions[si].layout, tab, false) else |_| {} }
+            } else if t.focus - ids.len <= fids.len {
+                layout.focus_pane(mut s.sessions[si].layout, fids[t.focus - ids.len - 1]) else |_| {}
+            }
+            layout.select_tab_id(mut s.sessions[si].layout, keep) else |_| {}
         }
     }
     if failed.len > 0 {
