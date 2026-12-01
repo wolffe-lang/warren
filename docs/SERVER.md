@@ -887,6 +887,11 @@ prefix and its key sent together: showing the float again is 600 to 720
 bytes, hiding it 500 to 620, and a keystroke in the float exactly 54. As for
 focus changes, an image that repaints an unchanged cell fails below the bound.
 
+The float-drag row (`float-drag-bytes`) bounds one drag step at 80x24, the
+same float over one tiled shell moved two columns right by its top edge: the
+step's image measured 1,202 bytes, and the bound of 1,340 adds 138 (about
+11%). An image that repaints an unchanged cell fails below the bound here too.
+
 **Rows.** `src/pane_rows.lu` drives a real server through key events: split
 sizes, keys reaching the focused pane, the window change a pane's program hears
 after a split, a border move, zoom and a client resize (`--winch`), the hangup
@@ -911,7 +916,13 @@ floating a tiled pane, the last tiled pane's close, tabs, zoom, maximise, two
 clients, the bytes of a show, a hide and a keystroke, the time of a keystroke
 in it beside one in a split and of its re-show (measured only), wide glyphs under its
 edges and the `^` mark, then (with /proc) a flat resident size over 200 float
-opens and closes and a float's resident cost from 1 to 31 floats. The gate
+opens and closes and a float's resident cost from 1 to 31 floats; and the
+mouse on floats, each in SGR and legacy reports: a press on a float never
+reaching the tiled program beneath, focus and raise, reports relative to the
+float's inside, a move by the top edge and a resize by each other edge and
+corner, the wheel, a selection, a tiled pane beside a float, a capture ended
+by another client's change, lost motions, and the bytes and time (measured
+only) of a drag step. The gate
 runs every row in the pane rows' default list, the mouse rows among them, then
 the pane-count refusals (tabs, and a float) and, on Linux, the rows that read
 /proc. The client rows drive the same
