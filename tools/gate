@@ -111,6 +111,15 @@ mkdir -p target/native
 step resource-wrapper-build cc -std=c11 -O2 -Wall -Wextra -Werror tools/vt/measure_child.c -o "$root/target/native/measure-child"
 step resource-wrapper-rows python3 -I tests/vt/resource_wrapper_rows.py "$root/target/native/measure-child"
 step peak-bound-rows python3 -I tests/vt/peak_bound_rows.py "$root/target/native/measure-child"
+# The live-bytes counter (Linux, glibc): preloaded into a server, it counts the heap blocks the server holds
+# (tools/vt/live_bytes.c); its own check allocates and frees known blocks from two threads and maps 1 MiB, and must
+# read each back (live-bytes-counter). float-live-bound, among the pane rows that read /proc, uses it.
+if [ "$mode" = linux ]; then
+  step live-bytes-build cc -std=c11 -O2 -Wall -Wextra -Werror -shared -fPIC -pthread tools/vt/live_bytes.c -o "$root/target/native/live-bytes.so" -ldl
+  step live-bytes-check-build cc -std=c11 -O2 -Wall -Wextra -Werror -pthread tools/vt/live_bytes_check.c -o "$root/target/native/live-bytes-check"
+  step live-bytes-counter env LD_PRELOAD="$root/target/native/live-bytes.so" WARREN_LIVE_FILE="$root/target/live-bytes-check.txt" \
+    WARREN_LIVE_ANY=1 WARREN_LIVE_STEP=1 "$root/target/native/live-bytes-check"
+fi
 # One pane's resident cost (warren#67), each stage in a process of its own under measure-child, held to the
 # takes recorded for this host in tests/vt/ring-resident-takes.json; early, so a change that makes a pane dearer
 # stops the gate here.
