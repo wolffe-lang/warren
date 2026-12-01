@@ -1394,7 +1394,7 @@ fn float_verb(mut s: Server, index: int, si: int, id: int, action: int, arg: int
         if d == layout.LEFT { dcol = 0 - n } else if d == layout.RIGHT { dcol = n } else if d == layout.UP { drow = 0 - n } else { drow = n }
         layout.move_float(mut s.sessions[si].layout, id, dcol, drow, cols, area) else |e| { refusal = "{e}" }
     } else if action == config.A_RESIZE_FLOAT {
-        layout.resize_float(mut s.sessions[si].layout, id, d, float_cells(arg, count, cols, area), cols, area) else |e| {
+        layout.resize_float(mut s.sessions[si].layout, id, d, 0 - float_cells(arg, count, cols, area), cols, area) else |e| {
             refusal = "{e}"
         }
     } else if action == config.A_PLACE_FLOAT {
