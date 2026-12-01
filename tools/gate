@@ -232,12 +232,15 @@ session_rows() (
 )
 step deps-rows python3 -I tests/deps/run.py --wolf "$WOLF" --lupin "$LUPIN" --std "$WOLF_STD"
 step compose-build "$WOLF" build --deny-warnings src/compose_rows.lu -o "$root/target/native/compose-rows"
-# Peaks measured 2026-11-21 under measure-child, three takes each: Linux x86-64 in the pinned oracle image and macOS arm64.
-# Each bound is four times the larger, rounded up to a whole MiB; peak_bound.py names a peak past it.
-#   compose-native: Linux 183,504,896, macOS 183,631,872 bytes -> 701 MiB
+# Each bound was set from peaks measured 2026-11-21 under measure-child, three takes each, Linux x86-64 in the
+# pinned oracle image and macOS arm64: four times the larger, rounded up to a whole MiB. The peaks were
+# measured again on 2026-12-01 at wolf 0.2.42 the same way (the largest of three takes each); the bounds hold
+# and were not raised.
+# peak_bound.py names a peak past its bound.
+#   compose-native: Linux 236,892,160, macOS 238,698,496 bytes (2026-11-21: 183,504,896 and 183,631,872) -> 701 MiB, 0.32 of it
 step compose-native python3 -I tools/vt/peak_bound.py --name compose-native --bound 735051776 -- "$root/target/native/measure-child" "$root/target/native/compose-rows"
 step compose-damage-build "$WOLF" build --deny-warnings src/compose_damage_test.lu -o "$root/target/native/compose-damage"
-#   compose-damage-native: Linux 918,937,600, macOS 954,269,696 bytes -> 3,641 MiB
+#   compose-damage-native: Linux 1,320,988,672, macOS 1,381,351,424 bytes (2026-11-21: 918,937,600 and 954,269,696) -> 3,641 MiB, 0.36 of it
 step compose-damage-native python3 -I tools/vt/peak_bound.py --name compose-damage-native --bound 3817865216 -- "$root/target/native/measure-child" "$root/target/native/compose-damage" 12
 step compose-damage-corpus-build "$WOLF" build --deny-warnings src/compose_corpus_rows.lu -o "$root/target/native/compose-corpus"
 step compose-damage-corpus python3 -I tests/vt/compose_damage_corpus.py "$root/target/native/compose-corpus"
