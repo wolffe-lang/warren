@@ -143,6 +143,7 @@ struct LayReading {
     total: int,
     line: int,
     why: str,
+    version: int,
 }
 
 fn lay_refuse(mut r: LayReading, line: int, why: str) -> bool {
@@ -230,12 +231,120 @@ fn lay_node(d: Toml, n: int, mut r: LayReading) -> bool {
     true
 }
 
+/// One of a float's corner or size keys read: cells, or `N%` of the tab area
+/// (1 to 100); `least` is the smallest number of cells it may hold and
+/// `unit` what it counts, for a refusal.
+struct LayExtent {
+    ok: bool,
+    n: int,
+    pct: bool,
+}
+
+fn lay_extent(d: Toml, c: int, mut r: LayReading, least: int, unit: str) -> LayExtent {
+    let key = d.nodes[c].key
+    let line = d.nodes[c].line
+    let kind = d.nodes[c].kind
+    let no = LayExtent { ok: false, n: 0, pct: false }
+    if kind == TOML_INT {
+        let v = d.nodes[c].number
+        if v < least {
+            if least == 1 {
+                let _r = lay_refuse(mut r, line, "{key} {v}: {unit} count from 1")
+            } else {
+                let _r = lay_refuse(mut r, line, "{key} {v}: a float is at least {least} {unit}")
+            }
+            return no
+        }
+        if v > SESSION_SIDE {
+            let _r = lay_refuse(mut r, line, "{key} {v}: a float's corner or side is at most {SESSION_SIDE}")
+            return no
+        }
+        return LayExtent { ok: true, n: v, pct: false }
+    }
+    if kind != TOML_STRING {
+        let _r = lay_refuse(mut r, line, "{key} is {lay_kind(kind)}, not an integer or a percent")
+        return no
+    }
+    let text = d.nodes[c].text
+    let digits = text.replace("%", "")
+    let v = digits.to_int() else 0 - 1
+    if !text.ends_with("%") || digits.len == 0 || digits.len + 1 != text.len || v < 0 {
+        let _r = lay_refuse(mut r, line, "{key} {lay_shown(text)}: neither cells nor a percent like \"25%\"")
+        return no
+    }
+    if v < 1 || v > 100 {
+        let _r = lay_refuse(mut r, line, "{key} {lay_shown(text)}: a percent is 1% to 100%")
+        return no
+    }
+    LayExtent { ok: true, n: v, pct: true }
+}
+
+/// Read float element `e` of a tab: its corner and size (each required),
+/// `max`, and a leaf's `cwd` and `command`; appended to the tab, or the
+/// refusal set in `r`.
+fn lay_float(d: Toml, e: int, mut r: LayReading, mut tab: TabFile) -> bool {
+    let at = d.nodes[e].line
+    r.total += 1
+    if r.total > LAYOUT_LEAVES {
+        return lay_refuse(mut r, at, "a float past {LAYOUT_LEAVES}: a layout holds at most {LAYOUT_LEAVES} leaves and floats")
+    }
+    var f = FloatFile { x: 0, x_pct: false, y: 0, y_pct: false, width: 0, width_pct: false, height: 0, height_pct: false,
+        max: false, cwd: "", command: List[str](), line: at }
+    for c in d.nodes[e].children {
+        let key = d.nodes[c].key
+        let line = d.nodes[c].line
+        let kind = d.nodes[c].kind
+        if key == "x" {
+            let v = lay_extent(d, c, mut r, 1, "columns")
+            if !v.ok { return false }
+            f.x = v.n
+            f.x_pct = v.pct
+        } else if key == "y" {
+            let v = lay_extent(d, c, mut r, 1, "rows")
+            if !v.ok { return false }
+            f.y = v.n
+            f.y_pct = v.pct
+        } else if key == "width" {
+            let v = lay_extent(d, c, mut r, 4, "columns wide")
+            if !v.ok { return false }
+            f.width = v.n
+            f.width_pct = v.pct
+        } else if key == "height" {
+            let v = lay_extent(d, c, mut r, 3, "rows tall")
+            if !v.ok { return false }
+            f.height = v.n
+            f.height_pct = v.pct
+        } else if key == "max" {
+            if kind != TOML_BOOL { return lay_refuse(mut r, line, "max is {lay_kind(kind)}, not a boolean") }
+            f.max = d.nodes[c].number == 1
+        } else if key == "cwd" {
+            if kind != TOML_STRING { return lay_refuse(mut r, line, "cwd is {lay_kind(kind)}, not a string") }
+            if d.nodes[c].text == "" { return lay_refuse(mut r, line, "an empty cwd") }
+            f.cwd = d.nodes[c].text
+        } else if key == "command" {
+            if kind != TOML_STRINGS {
+                return lay_refuse(mut r, line, "command is {lay_kind(kind)}, not an array of strings")
+            }
+            if d.nodes[c].strings.len == 0 { return lay_refuse(mut r, line, "an empty command") }
+            f.command = copy d.nodes[c].strings
+        } else {
+            return lay_refuse(mut r, line, "unknown key {key}")
+        }
+    }
+    for key in "x y width height".split(" ") {
+        if toml_child(d, e, key) < 0 { return lay_refuse(mut r, at, "float.{key} is missing") }
+    }
+    (mut tab.floats).push(f)
+    true
+}
+
 /// Read tab element `e`: its keys, its tree and its focus; the tab, or the
 /// refusal set in `r`.
 fn lay_tab(d: Toml, e: int, mut r: LayReading, mut tabs: List[TabFile]) -> bool {
     var tab = TabFile { name: "", named: false, focus: 1, zoomed: false, shape: List[layout.ShapeNode](),
         leaves: List[LeafFile](), floats_shown: true, floats: List[FloatFile]() }
     var focus_line = 0
+    var floats_at = 0 - 1
     for c in d.nodes[e].children {
         let key = d.nodes[c].key
         let line = d.nodes[c].line
@@ -254,6 +363,19 @@ fn lay_tab(d: Toml, e: int, mut r: LayReading, mut tabs: List[TabFile]) -> bool 
             }
             tab.focus = d.nodes[c].number
             focus_line = line
+        } else if key == "floats" || key == "float" {
+            if r.version < 2 { return lay_refuse(mut r, line, "floats need version 2") }
+            if key == "floats" {
+                if kind != TOML_STRING { return lay_refuse(mut r, line, "floats is {lay_kind(kind)}, not a string") }
+                let word = d.nodes[c].text
+                if word != "shown" && word != "hidden" {
+                    return lay_refuse(mut r, line, "floats is {lay_shown(word)}, not \"shown\" or \"hidden\"")
+                }
+                tab.floats_shown = word == "shown"
+            } else {
+                if kind != TOML_TABLES { return lay_refuse(mut r, line, "float is {lay_kind(kind)}, not an array of tables") }
+                floats_at = c
+            }
         } else if key != "root" {
             return lay_refuse(mut r, line, "unknown key {key}")
         }
@@ -266,9 +388,15 @@ fn lay_tab(d: Toml, e: int, mut r: LayReading, mut tabs: List[TabFile]) -> bool 
     r.shape = List[layout.ShapeNode]()
     r.leaves = List[LeafFile]()
     if !lay_node(d, root, mut r) { return false }
-    if tab.focus > r.leaves.len {
-        return lay_refuse(mut r, focus_line,
-            "focus {tab.focus}: the tab has {lay_count(r.leaves.len, "leaf", "leaves")}")
+    if floats_at >= 0 {
+        for e in d.nodes[floats_at].children {
+            if !lay_float(d, e, mut r, mut tab) { return false }
+        }
+    }
+    if tab.focus > r.leaves.len + tab.floats.len {
+        var has = lay_count(r.leaves.len, "leaf", "leaves")
+        if tab.floats.len > 0 { has = has + " and " + lay_count(tab.floats.len, "float", "floats") }
+        return lay_refuse(mut r, focus_line, "focus {tab.focus}: the tab has {has}")
     }
     tab.shape = copy r.shape
     tab.leaves = copy r.leaves
@@ -367,8 +495,8 @@ pub fn read_layout(text: str) -> LayoutFile {
     if d.nodes[v].kind != TOML_INT {
         return lay_refused(d.nodes[v].line, "version is {lay_kind(d.nodes[v].kind)}, not an integer")
     }
-    if d.nodes[v].number != 1 {
-        return lay_refused(d.nodes[v].line, "version {d.nodes[v].number}: warren reads version 1")
+    if d.nodes[v].number != 1 && d.nodes[v].number != 2 {
+        return lay_refused(d.nodes[v].line, "version {d.nodes[v].number}: warren reads versions 1 and 2")
     }
     for c in d.nodes[0].children {
         let key = d.nodes[c].key
@@ -391,7 +519,8 @@ pub fn read_layout(text: str) -> LayoutFile {
     if d.nodes[t].kind != TOML_TABLES {
         return lay_refused(d.nodes[t].line, "tab is {lay_kind(d.nodes[t].kind)}, not an array of tables")
     }
-    var r = LayReading { shape: List[layout.ShapeNode](), leaves: List[LeafFile](), total: 0, line: 0, why: "" }
+    var r = LayReading { shape: List[layout.ShapeNode](), leaves: List[LeafFile](), total: 0, line: 0, why: "",
+        version: d.nodes[v].number }
     var tabs = List[TabFile]()
     for e in d.nodes[t].children {
         if !lay_tab(d, e, mut r, mut tabs) { return lay_refused(r.line, r.why) }
@@ -418,7 +547,11 @@ pub fn read_layout(text: str) -> LayoutFile {
 /// nodes in preorder, each header followed by its keys in a fixed order.
 pub fn write_layout(f: LayoutFile) -> str {
     var out = List[byte]()
-    lay_put(mut out, "# warren layout\nversion = 1\nactive = {f.active}\n")
+    var version = 1
+    for t in f.tabs {
+        if t.floats.len > 0 { version = 2 }
+    }
+    lay_put(mut out, "# warren layout\nversion = {version}\nactive = {f.active}\n")
     if f.session.saved {
         lay_put(mut out, "\n[session]\nname = ")
         lay_string(mut out, f.session.name)
@@ -432,10 +565,52 @@ pub fn write_layout(f: LayoutFile) -> str {
         var zoomed = "false"
         if t.zoomed { zoomed = "true" }
         lay_put(mut out, "\nfocus = {t.focus}\nzoomed = {zoomed}\n")
+        if t.floats.len > 0 {
+            let shown = if t.floats_shown then "shown" else "hidden"
+            lay_put(mut out, "floats = \"{shown}\"\n")
+        }
         var at = LayCursor { node: 0, leaf: 0 }
         lay_write_node(mut out, t, "tab.root", mut at)
+        for fl in t.floats {
+            lay_put(mut out, "\n[[tab.float]]\n")
+            lay_extent_put(mut out, "x", fl.x, fl.x_pct)
+            lay_extent_put(mut out, "y", fl.y, fl.y_pct)
+            lay_extent_put(mut out, "width", fl.width, fl.width_pct)
+            lay_extent_put(mut out, "height", fl.height, fl.height_pct)
+            let max = if fl.max then "true" else "false"
+            lay_put(mut out, "max = {max}\n")
+            lay_words_put(mut out, fl.cwd, fl.command)
+        }
     }
     str_from_utf8(out) else ""
+}
+
+// `key = N` in cells, or `key = "N%"`.
+fn lay_extent_put(mut out: List[byte], key: str, n: int, pct: bool) {
+    if pct {
+        lay_put(mut out, "{key} = \"{n}%\"\n")
+    } else {
+        lay_put(mut out, "{key} = {n}\n")
+    }
+}
+
+// A leaf's or a float's `cwd` and `command`, each when it has one.
+fn lay_words_put(mut out: List[byte], cwd: str, command: List[str]) {
+    if cwd != "" {
+        lay_put(mut out, "cwd = ")
+        lay_string(mut out, cwd)
+        lay_put(mut out, "\n")
+    }
+    if command.len > 0 {
+        lay_put(mut out, "command = [")
+        var i = 0
+        while i < command.len {
+            if i > 0 { lay_put(mut out, ", ") }
+            lay_string(mut out, command[i])
+            i += 1
+        }
+        lay_put(mut out, "]\n")
+    }
 }
 
 fn lay_put(mut out: List[byte], s: str) {
@@ -476,21 +651,7 @@ fn lay_write_node(mut out: List[byte], t: TabFile, path: str, mut at: LayCursor)
     if n.kind == layout.LEAF {
         let l = copy t.leaves[at.leaf]
         at.leaf += 1
-        if l.cwd != "" {
-            lay_put(mut out, "cwd = ")
-            lay_string(mut out, l.cwd)
-            lay_put(mut out, "\n")
-        }
-        if l.command.len > 0 {
-            lay_put(mut out, "command = [")
-            var i = 0
-            while i < l.command.len {
-                if i > 0 { lay_put(mut out, ", ") }
-                lay_string(mut out, l.command[i])
-                i += 1
-            }
-            lay_put(mut out, "]\n")
-        }
+        lay_words_put(mut out, l.cwd, l.command)
         return
     }
     var axis = "cols"
