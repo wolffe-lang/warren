@@ -64,7 +64,9 @@ fn main() -> int {
         let before = budget.charged(large)
         let pane = new(320, 90, 0)
         let retained = budget.charged(large) - before
-        assert(pane.primary.cells.len == 28800 && retained == 3724368, "pane-native-large-no-history-budget")
+        // wolf 0.2.42 charges this pane 3,723,488 bytes where 0.2.40 charged 3,724,368: the same 880 fewer as the
+        // 80x24 pane, so the lists whose headers shrank do not grow in number with the rows.
+        assert(pane.primary.cells.len == 28800 && retained == 3723488, "pane-native-large-no-history-budget")
         io.write_line("MEASURE pane-default cols=320 rows=90 history-cap=0 retained={retained}")
     }
     region large_history(cap: 16777216) {
