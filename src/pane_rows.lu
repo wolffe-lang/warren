@@ -4185,6 +4185,392 @@ fn row_pane_cost_floats(mut r: Rig) -> str {
 }
 
 
+// ---------------- float mode, the float verbs, targets, zoom (PR 2b) ----------------
+
+// A command line typed after the prefix's `:`, then Enter.
+fn colon(p: client.Peer, line: str) -> bool {
+    let _a = prefix(p, 58)
+    let _t = type_keys(p, line)
+    enter(p)
+}
+
+// A float's frame at col,row with the default size, focused, its id `id`.
+fn until_float_at(mut p: client.Peer, col: int, row: int, id: int) -> str {
+    until_frame(mut p, col, row, FLOAT_COLS, FLOAT_ROWS, id, GREEN, 5000)
+}
+
+// The text a pane's program printed, inside the float's default inside.
+fn until_inside(mut p: client.Peer, text: str) -> bool {
+    until_rect(mut p, text, FLOAT_COL + 1, FLOAT_ROW + 1, FLOAT_COLS - 2, FLOAT_ROWS - 2, 5000)
+}
+
+// Prefix m enters float mode: the field reads FLOAT, the hints come from
+// the key table; Esc leaves it.
+fn row_float_mode_field(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "fm") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _m = prefix(p, 109)
+    if !until_mode(mut p, "FLOAT", 3000) { return "the mode field reads '" + mode_of(p.image) + "'" }
+    if !until_hint(mut p, " hjkl move  HJKL size  n new  o next  e embed  c center  z zoom  f floats  +2", 3000) {
+        return "float mode's hints: '" + hint_of(p.image) + "'"
+    }
+    let _e = esc(p)
+    if !until_mode(mut p, "NORMAL", 3000) { return "Esc did not leave float mode" }
+    finish(mut r, mut p)
+}
+
+// h j k l move the focused float 2 columns or 1 row; its program's size
+// does not change.
+fn row_float_move_keys(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "mk") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _m = prefix(p, 109)
+    if !until_mode(mut p, "FLOAT", 3000) { return "no float mode" }
+    let _l = client.key(p, 0, 0, 108)
+    let a = until_float_at(mut p, FLOAT_COL + 2, FLOAT_ROW, 2)
+    if a.len > 0 { return "l: " + a }
+    let _j = client.key(p, 0, 0, 106)
+    let b = until_float_at(mut p, FLOAT_COL + 2, FLOAT_ROW + 1, 2)
+    if b.len > 0 { return "j: " + b }
+    let _h = client.key(p, 0, 0, 104)
+    let c = until_float_at(mut p, FLOAT_COL, FLOAT_ROW + 1, 2)
+    if c.len > 0 { return "h: " + c }
+    let _k = client.key(p, 0, 0, 107)
+    let d = until_float_at(mut p, FLOAT_COL, FLOAT_ROW, 2)
+    if d.len > 0 { return "k: " + d }
+    let _e = esc(p)
+    let _s = client.input(p, "clear; {self_path()} --print-size M\r")
+    if !until_inside(mut p, "M 9 38") { return "the moved float's size:\n" + client.screen_text(p) }
+    finish(mut r, mut p)
+}
+
+// One float-mode key, then Esc and the float's program's size.
+fn resized(mut p: client.Peer, code: int, tag: str, cols: int, rows: int) -> str {
+    let _m = prefix(p, 109)
+    if !until_mode(mut p, "FLOAT", 3000) { return "{tag}: no float mode" }
+    let _k = client.key(p, 0, 0, code)
+    let f = until_frame(mut p, FLOAT_COL, FLOAT_ROW, cols, rows, 2, GREEN, 5000)
+    if f.len > 0 { return "{tag}: " + f }
+    let _e = esc(p)
+    let _s = client.input(p, "clear; {self_path()} --print-size {tag}\r")
+    if !until_rect(mut p, "{tag} {rows - 2} {cols - 2}", FLOAT_COL + 1, FLOAT_ROW + 1, cols - 2, rows - 2, 5000) {
+        return "{tag}: the program's size:\n" + client.screen_text(p)
+    }
+    ""
+}
+
+// H J K L resize the float from its top-left corner: L wider, H narrower,
+// J taller, K shorter; its program hears each size.
+fn row_float_resize_keys(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "rk") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let a = resized(mut p, 76, "L", FLOAT_COLS + 2, FLOAT_ROWS)
+    if a.len > 0 { return a }
+    let b = resized(mut p, 74, "J", FLOAT_COLS + 2, FLOAT_ROWS + 1)
+    if b.len > 0 { return b }
+    let c = resized(mut p, 72, "H", FLOAT_COLS, FLOAT_ROWS + 1)
+    if c.len > 0 { return c }
+    let d = resized(mut p, 75, "K", FLOAT_COLS, FLOAT_ROWS)
+    if d.len > 0 { return d }
+    finish(mut r, mut p)
+}
+
+// With no float focused, float mode's move and resize keys change nothing
+// and say so on the hint line.
+fn row_float_mode_no_float(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "nf") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _h = prefix(p, 102)
+    if !until_box_cells(mut p, 0, 3000) { return "the float did not hide" }
+    let _m = prefix(p, 109)
+    if !until_mode(mut p, "FLOAT", 3000) { return "no float mode" }
+    let _l = client.key(p, 0, 0, 108)
+    if !until_rect(mut p, "no float focused", 1, 24, 80, 1, 3000) { return "l with no float focused: '" + hint_of(p.image) + "'" }
+    let _k = client.key(p, 0, 0, 76)
+    drain(mut p, 300)
+    if border_cells(p.image) != 0 { return "a frame was drawn" }
+    if !rect_has(p.image, "no float focused", 1, 24, 80, 1) { return "L with no float focused: '" + hint_of(p.image) + "'" }
+    let _e = esc(p)
+    let _s = prefix(p, 102)
+    let f = until_default_frame(mut p, 2, GREEN)
+    if f.len > 0 { return "the float moved or changed while hidden: " + f }
+    finish(mut r, mut p)
+}
+
+// The float verbs from the command line, each on the focused float.
+fn row_float_verbs_line(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "vl") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _a = colon(p, "move-float right 4")
+    let a = until_float_at(mut p, FLOAT_COL + 4, FLOAT_ROW, 2)
+    if a.len > 0 { return "move-float right 4: " + a }
+    let _b = colon(p, "center-float")
+    let b = until_float_at(mut p, FLOAT_COL, FLOAT_ROW, 2)
+    if b.len > 0 { return "center-float: " + b }
+    let _c = colon(p, "hide-floats")
+    if !until_box_cells(mut p, 0, 3000) { return "hide-floats: a frame is drawn" }
+    let _d = colon(p, "show-floats")
+    let d = until_float_at(mut p, FLOAT_COL, FLOAT_ROW, 2)
+    if d.len > 0 { return "show-floats: " + d }
+    let _e = colon(p, "toggle-floats")
+    if !until_box_cells(mut p, 0, 3000) { return "toggle-floats: a frame is drawn" }
+    let _f = colon(p, "toggle-floats")
+    let f = until_float_at(mut p, FLOAT_COL, FLOAT_ROW, 2)
+    if f.len > 0 { return "toggle-floats again: " + f }
+    let _g = colon(p, "embed-pane")
+    if !until_borders(mut p, AREA, 5000) { return "embed-pane: {border_cells(p.image)} box cells:\n" + client.screen_text(p) }
+    let _h = colon(p, "float-pane")
+    let h = until_float_at(mut p, FLOAT_COL, FLOAT_ROW, 2)
+    if h.len > 0 { return "float-pane: " + h }
+    let _i = colon(p, "new-float")
+    let i = until_float_at(mut p, FLOAT_COL + 2, FLOAT_ROW + 1, 3)
+    if i.len > 0 { return "new-float: " + i }
+    // -d leaves the focus where it was. With the tiled pane focused (a click
+    // outside the floats), the new float is on top and its frame is not lit.
+    if !mouse_click(p, false, 70, 3) { return "no mouse" }
+    let k = until_frame(mut p, FLOAT_COL + 2, FLOAT_ROW + 1, FLOAT_COLS, FLOAT_ROWS, 3, 0, 5000)
+    if k.len > 0 { return "the tiled pane did not take focus: " + k }
+    let _j = colon(p, "new-float -d")
+    let j = until_frame(mut p, FLOAT_COL + 4, FLOAT_ROW + 2, FLOAT_COLS, FLOAT_ROWS, 4, 0, 5000)
+    if j.len > 0 { return "new-float -d: " + j }
+    finish(mut r, mut p)
+}
+
+// The float verbs from a shell, each aimed at the float by its id or at its
+// session.
+fn row_float_verbs_shell(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "vs") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let a = run_warren(r, ["move-float", "-t", "p2", "right", "4"])
+    if a.status != 0 { return "move-float -t p2 right 4: status {a.status} '{a.err}'" }
+    let fa = until_float_at(mut p, FLOAT_COL + 4, FLOAT_ROW, 2)
+    if fa.len > 0 { return "move-float -t p2: " + fa }
+    let b = run_warren(r, ["hide-floats", "-t", "vs"])
+    if b.status != 0 { return "hide-floats -t vs: status {b.status} '{b.err}'" }
+    if !until_box_cells(mut p, 0, 3000) { return "hide-floats -t vs: a frame is drawn" }
+    let c = run_warren(r, ["show-floats", "-t", "vs"])
+    if c.status != 0 { return "show-floats -t vs: status {c.status} '{c.err}'" }
+    let d = run_warren(r, ["center-float", "-t", "p2"])
+    if d.status != 0 { return "center-float -t p2: status {d.status} '{d.err}'" }
+    let fd = until_float_at(mut p, FLOAT_COL, FLOAT_ROW, 2)
+    if fd.len > 0 { return "center-float -t p2: " + fd }
+    finish(mut r, mut p)
+}
+
+// A verb that needs a float, aimed at a tiled pane, is refused not-a-float:
+// status 1 from a shell, and on the hint line from the command line.
+fn row_float_not_a_float(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "na") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    for v in ["move-float -t p1 right", "resize-float -t p1 down", "place-float -t p1 3 3", "center-float -t p1", "embed-pane -t p1"] {
+        let a = run_warren(r, v.split(" "))
+        if a.status != 1 || !a.err.contains("not-a-float") { return "'{v}': status {a.status} '{a.err}'" }
+    }
+    let _h = prefix(p, 102)
+    if !until_box_cells(mut p, 0, 3000) { return "the float did not hide" }
+    let _c = colon(p, "move-float right")
+    if !until_rect(mut p, "not-a-float", 1, 24, 80, 1, 3000) { return "the command line on a tiled pane: '" + hint_of(p.image) + "'" }
+    finish(mut r, mut p)
+}
+
+// A tab's floats are counted after its tiled panes in the order they were
+// made: raising one moves no index.
+fn row_float_index_target(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "ix") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _a = client.input(p, "echo FIRST-$((40+1))\r")
+    if !until_inside(mut p, "FIRST-41") { return "no output in the first float" }
+    let _n = colon(p, "new-float")
+    let f = until_float_at(mut p, FLOAT_COL + 2, FLOAT_ROW + 1, 3)
+    if f.len > 0 { return "the second float: " + f }
+    if !until_rect_line(mut p, "$", FLOAT_COL + 3, FLOAT_ROW + 2, FLOAT_COLS - 2, FLOAT_ROWS - 2, 5000) { return "no prompt in the second float" }
+    let _b = client.input(p, "echo SECOND-$((40+2))\r")
+    if !until_rect(mut p, "SECOND-42", FLOAT_COL + 3, FLOAT_ROW + 2, FLOAT_COLS - 2, FLOAT_ROWS - 2, 5000) { return "no output in the second float" }
+    let two = run_warren(r, ["capture-pane", "-p", "-t", "ix:1.2"])
+    if two.status != 0 || !two.out.contains("FIRST-41") || two.out.contains("SECOND-42") { return "ix:1.2 before a raise: status {two.status} '{two.err}'" }
+    let three = run_warren(r, ["capture-pane", "-p", "-t", "ix:1.3"])
+    if three.status != 0 || !three.out.contains("SECOND-42") { return "ix:1.3: status {three.status} '{three.err}'" }
+    // Float mode's o raises the bottom float (the first) over the second.
+    let _m = prefix(p, 109)
+    if !until_mode(mut p, "FLOAT", 3000) { return "no float mode" }
+    let _o = client.key(p, 0, 0, 111)
+    let g = until_float_at(mut p, FLOAT_COL, FLOAT_ROW, 2)
+    if g.len > 0 { return "the first float raised: " + g }
+    let _e = esc(p)
+    let again = run_warren(r, ["capture-pane", "-p", "-t", "ix:1.2"])
+    if again.status != 0 || !again.out.contains("FIRST-41") || again.out.contains("SECOND-42") {
+        return "ix:1.2 after the first float was raised names another pane: status {again.status} '{again.err}'"
+    }
+    finish(mut r, mut p)
+}
+
+// A float by its id, and a verb run in a float with no target while
+// another pane has the focus: each names that float.
+fn row_float_target_by_id(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "bi") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _a = client.input(p, "echo BYID-$((40+3))\r")
+    if !until_inside(mut p, "BYID-43") { return "no output in the float" }
+    let a = run_warren(r, ["capture-pane", "-p", "-t", "p2"])
+    if a.status != 0 || !a.out.contains("BYID-43") { return "capture-pane -t p2: status {a.status} '{a.err}'" }
+    // In two seconds, from the float with no -t, while the tiled pane has the
+    // focus. The pane's shell is told where the server is, as a user's is.
+    // This long line scrolls the float's nine rows, so the capture takes its
+    // history too (-S -).
+    let out = out_file(r, "from-float")
+    let _b = client.input(p, "(sleep 2; WARREN_RUNTIME_DIR={here()}/{r.dir} {r.warren} capture-pane -p -S - > {out} 2> {out}-err) &\r")
+    let _h = prefix(p, 102)
+    if !until_box_cells(mut p, 0, 3000) { return "the float did not hide" }
+    if !until_file(out, "BYID-43", 8000) {
+        return "a verb run in the float with no target did not name it: '" + (fs.read_text(out) else "") + "' '" +
+            (fs.read_text(out + "-err") else "") + "'"
+    }
+    finish(mut r, mut p)
+}
+
+// The zoom verb on a focused float maximises it and puts it back, as z
+// does; from a shell aimed at the float, the same. The tab is not zoomed.
+fn row_zoom_float(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = attach(r, 80, 24, "zf", 1) else |e| { return "dial-{e}" }
+    if !client.until_kind(mut p, 131, 5000) { return "no image" }
+    let _f = prefix(p, 102)
+    let f = until_default_frame(mut p, 2, GREEN)
+    if f.len > 0 { return "no float: " + f }
+    let _a = colon(p, "zoom")
+    let a = until_frame(mut p, 1, 1, 80, AREA, 2, GREEN, 5000)
+    if a.len > 0 { return ":zoom: " + a }
+    let _b = colon(p, "zoom")
+    let b = until_default_frame(mut p, 2, GREEN)
+    if b.len > 0 { return ":zoom again: " + b }
+    let c = run_warren(r, ["zoom", "-t", "p2"])
+    if c.status != 0 { return "zoom -t p2: status {c.status} '{c.err}'" }
+    let fc = until_frame(mut p, 1, 1, 80, AREA, 2, GREEN, 5000)
+    if fc.len > 0 { return "zoom -t p2: " + fc }
+    if label_of(p.image, 1) != "1" { return "the tab was zoomed: '" + label_of(p.image, 1) + "'" }
+    finish(mut r, mut p)
+}
+
+// The zoom verb on a tiled pane zooms the tab as before floats, with a
+// float shown over it.
+fn row_zoom_tiled_unchanged(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = attach(r, 80, 24, "zt", 1) else |e| { return "dial-{e}" }
+    if !client.until_kind(mut p, 131, 5000) { return "no image" }
+    let _s = prefix(p, 124)
+    if !until_borders(mut p, AREA, 3000) { return "no split" }
+    let _f = prefix(p, 102)
+    let f = until_frame(mut p, FLOAT_COL, FLOAT_ROW, FLOAT_COLS, FLOAT_ROWS, 3, GREEN, 5000)
+    if f.len > 0 { return "no float: " + f }
+    if !mouse_click(p, false, 70, 3) { return "no mouse" }
+    let g = until_frame(mut p, FLOAT_COL, FLOAT_ROW, FLOAT_COLS, FLOAT_ROWS, 3, 0, 5000)
+    if g.len > 0 { return "the tiled pane did not take focus: " + g }
+    let _a = colon(p, "zoom")
+    if !until_active(mut p, "zt", "1Z", 3000) { return ":zoom on the tiled pane: '" + label_of(p.image, 1) + "'" }
+    let _b = colon(p, "zoom")
+    if !until_active(mut p, "zt", "1", 3000) { return ":zoom again: '" + label_of(p.image, 1) + "'" }
+    finish(mut r, mut p)
+}
+
+fn bytes_until_float_at(mut p: client.Peer, col: int, row: int, id: int, ms: int, mut captured: List[str], label: str) -> int {
+    let until = now_ms() + ms
+    var total = 0
+    while now_ms() < until {
+        let before = focus_before(p)
+        let body = next_image(mut p, until - now_ms())
+        if body.len == 0 { return 0 - 1 }
+        capture_focus(mut captured, before, p.image, body, label)
+        total += 6 + body.len
+        if frame_is(p.image, col, row, FLOAT_COLS, FLOAT_ROWS, id, GREEN).len == 0 { return total }
+    }
+    0 - 1
+}
+
+// The wire bytes of float mode's two-column move, one tiled shell and a
+// fresh shell float at 80x24; no image repaints a cell that did not change.
+fn row_float_move_bytes(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "mb") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _m = prefix(p, 109)
+    if !until_mode(mut p, "FLOAT", 3000) { return "no float mode" }
+    drain(mut p, 300)
+    p.auto_ack = false
+    var captured = List[str]()
+    let _l = client.key(p, 0, 0, 108)
+    let n = bytes_until_float_at(mut p, FLOAT_COL + 2, FLOAT_ROW, 2, 3000, mut captured, "float-move")
+    p.auto_ack = true
+    if n < 0 { return "no image moved the float" }
+    for line in captured { print(line) }
+    print("MEASURE float-move-bytes 80x24 move-wire-bytes={n}")
+    let end = finish(mut r, mut p)
+    if end.len > 0 { return end }
+    if n > 1340 { return "a two-column move took {n} bytes, past 1,340" }
+    ""
+}
+
+// MEASURE only: float mode's move key, from the KEY to the image holding
+// the frame at its new place, 30 times.
+fn row_float_move_latency(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "ml") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _m = prefix(p, 109)
+    if !until_mode(mut p, "FLOAT", 3000) { return "no float mode" }
+    var times = List[int]()
+    var n = 0
+    while n < 30 {
+        time.sleep(time.millis(25))
+        let right = n % 2 == 0
+        let t0 = time.monotonic_ns()
+        let _k = client.key(p, 0, 0, if right then 108 else 104)
+        let col = if right then FLOAT_COL + 2 else FLOAT_COL
+        let f = until_float_at(mut p, col, FLOAT_ROW, 2)
+        if f.len > 0 { return "move {n}: " + f }
+        (mut times).push((time.monotonic_ns() - t0) / 1000)
+        n += 1
+    }
+    var sorted = copy times
+    sort.sort_ints(mut sorted)
+    print("MEASURE float-move-latency 80x24 moves={times.len} p50-us={percentile(sorted, 50)} p90-us={percentile(sorted, 90)} max-us={percentile(sorted, 100)}")
+    let _e = esc(p)
+    finish(mut r, mut p)
+}
+
+
 fn run_row(warren: str, name: str) -> str {
     // This row's own state directory (XDG_STATE_HOME), made empty: what one
     // row's server saves is never restored by another's.
@@ -4298,6 +4684,19 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "float-pane-limit" { why = row_float_pane_limit(mut r) }
     else if name == "float-bytes" { why = row_float_bytes(mut r) }
     else if name == "float-latency" { why = row_float_latency(mut r) }
+    else if name == "float-mode-field" { why = row_float_mode_field(mut r) }
+    else if name == "float-move-keys" { why = row_float_move_keys(mut r) }
+    else if name == "float-resize-keys" { why = row_float_resize_keys(mut r) }
+    else if name == "float-mode-no-float" { why = row_float_mode_no_float(mut r) }
+    else if name == "float-verbs-line" { why = row_float_verbs_line(mut r) }
+    else if name == "float-verbs-shell" { why = row_float_verbs_shell(mut r) }
+    else if name == "float-not-a-float" { why = row_float_not_a_float(mut r) }
+    else if name == "float-index-target" { why = row_float_index_target(mut r) }
+    else if name == "float-target-by-id" { why = row_float_target_by_id(mut r) }
+    else if name == "zoom-float" { why = row_zoom_float(mut r) }
+    else if name == "zoom-tiled-unchanged" { why = row_zoom_tiled_unchanged(mut r) }
+    else if name == "float-move-bytes" { why = row_float_move_bytes(mut r) }
+    else if name == "float-move-latency" { why = row_float_move_latency(mut r) }
     else if name == "float-wide-edges" { why = row_float_wide_edges(mut r) }
     else if name == "float-hidden-mark" { why = row_float_hidden_mark(mut r) }
     else if name == "float-rss-flat" { why = row_float_rss_flat(mut r) }
@@ -4313,7 +4712,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "mouse-tab-snapshot-sgr mouse-tab-snapshot-x10 mouse-tab-removed-sgr mouse-tab-removed-x10 mouse-tab-identity-frame mouse-border-sgr mouse-border-legacy scroll-wheel-sgr scroll-wheel-legacy scroll-keys scroll-live-edit scroll-reporting-child scroll-two-clients scroll-alternate select-drag-sgr select-drag-legacy select-reporting-child select-origin-clamp select-two-clients select-in-scroll paste-bracketed clip-copy clip-program-default clip-program-config config-refused source-applies-live source-refused-keeps source-named-file source-missing-file source-no-file-defaults source-clears-start-refusal source-at-command-line prefix-configured-splits prefix-configured-space-passes prefix-configured-twice-sends-it prefix-source-changes-it prefix-refused-keeps-it prefix-wins-in-scroll layout-at-command-line select-ends-when-its-pane-goes search-older search-repeat search-newer search-live search-wrapped search-not-found search-cancel mouse-sgr-off mouse-sgr-sgr mouse-sgr-legacy mouse-tabs-sgr mouse-legacy-off mouse-legacy-sgr mouse-legacy-legacy mouse-tabs-legacy split-sizes keys-reach-focused sigwinch-on-change close-hangs-up exit-closes-pane tabs resize-all-tabs zoom too-small pane-memory frame-golden damage-in-rect focus-bytes focus-prefix-bytes keys-in-split split-latency mode-field hint-line prefix-twice locked pane-mode tab-mode resize-mode session-mode confirm-close rename-tab command-mode modes-per-client input-in-modes help-overlay help-overlay-minute bar-line-one zoom-mark activity-marks clock clock-tick float-new float-keys-reach float-hide-show float-clamp-resize float-cursor-occluded float-embed float-tiled-to-float float-close-last-tiled float-tab-switch float-zoom float-max float-two-clients float-bytes float-latency float-wide-edges float-hidden-mark".split(" ") {
+    for n in "mouse-tab-snapshot-sgr mouse-tab-snapshot-x10 mouse-tab-removed-sgr mouse-tab-removed-x10 mouse-tab-identity-frame mouse-border-sgr mouse-border-legacy scroll-wheel-sgr scroll-wheel-legacy scroll-keys scroll-live-edit scroll-reporting-child scroll-two-clients scroll-alternate select-drag-sgr select-drag-legacy select-reporting-child select-origin-clamp select-two-clients select-in-scroll paste-bracketed clip-copy clip-program-default clip-program-config config-refused source-applies-live source-refused-keeps source-named-file source-missing-file source-no-file-defaults source-clears-start-refusal source-at-command-line prefix-configured-splits prefix-configured-space-passes prefix-configured-twice-sends-it prefix-source-changes-it prefix-refused-keeps-it prefix-wins-in-scroll layout-at-command-line select-ends-when-its-pane-goes search-older search-repeat search-newer search-live search-wrapped search-not-found search-cancel mouse-sgr-off mouse-sgr-sgr mouse-sgr-legacy mouse-tabs-sgr mouse-legacy-off mouse-legacy-sgr mouse-legacy-legacy mouse-tabs-legacy split-sizes keys-reach-focused sigwinch-on-change close-hangs-up exit-closes-pane tabs resize-all-tabs zoom too-small pane-memory frame-golden damage-in-rect focus-bytes focus-prefix-bytes keys-in-split split-latency mode-field hint-line prefix-twice locked pane-mode tab-mode resize-mode session-mode confirm-close rename-tab command-mode modes-per-client input-in-modes help-overlay help-overlay-minute bar-line-one zoom-mark activity-marks clock clock-tick float-new float-keys-reach float-hide-show float-clamp-resize float-cursor-occluded float-embed float-tiled-to-float float-close-last-tiled float-tab-switch float-zoom float-max float-two-clients float-bytes float-latency float-wide-edges float-hidden-mark float-mode-field float-move-keys float-resize-keys float-mode-no-float float-verbs-line float-verbs-shell float-not-a-float float-index-target float-target-by-id zoom-float zoom-tiled-unchanged float-move-bytes float-move-latency".split(" ") {
         (mut x).push(n)
     }
     x
