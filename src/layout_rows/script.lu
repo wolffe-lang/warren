@@ -228,6 +228,24 @@ fn do_fplace(mut l: layout.Layout, op: str, w: List[str], cols: int, rows: int) 
     ""
 }
 
+// `fdrag PANE PART COL ROW COLS ROWS DCOL DROW`: PART as `hit` names it.
+fn do_fdrag(mut l: layout.Layout, op: str, w: List[str], cols: int, rows: int) -> str {
+    if w.len != 9 { return "bad op: {op}" }
+    var part = 0 - 1
+    var k = layout.PART_NONE
+    while k <= layout.PART_BOTTOM_RIGHT {
+        if part_name(k) == w[2] { part = k }
+        k += 1
+    }
+    if part < 0 { return "bad op: {op}" }
+    let start = layout.Rect { pane: number(w[1]), col: number(w[3]), row: number(w[4]), cols: number(w[5]),
+        rows: number(w[6]) }
+    layout.drag_float(mut l, number(w[1]), part, start, number(w[7]), number(w[8]), cols, rows) else |e| {
+        return "refused: {op}: {e}"
+    }
+    ""
+}
+
 fn do_fcentre(mut l: layout.Layout, op: str, w: List[str], cols: int, rows: int) -> str {
     if w.len != 2 { return "bad op: {op}" }
     layout.centre_float(mut l, number(w[1]), cols, rows) else |e| { return "refused: {op}: {e}" }
@@ -366,6 +384,8 @@ pub fn run(c: Case) -> str {
             line = do_fresize(mut l, op, w, cols, rows)
         } else if w[0] == "fplace" {
             line = do_fplace(mut l, op, w, cols, rows)
+        } else if w[0] == "fdrag" {
+            line = do_fdrag(mut l, op, w, cols, rows)
         } else if w[0] == "fcentre" {
             line = do_fcentre(mut l, op, w, cols, rows)
         } else if w[0] == "fmax" {
