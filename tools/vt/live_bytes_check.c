@@ -1,7 +1,7 @@
 // tools/vt/live_bytes_check.c: the live-bytes counter's own check (the gate's live-bytes-counter step, Linux).
 // Run under the counter (LD_PRELOAD=live_bytes.so WARREN_LIVE_FILE=FILE WARREN_LIVE_ANY=1). Two threads allocate
 // blocks of known sizes through every entry the counter hooks; the file must read the start plus their usable sizes
-// within 4 KiB; freed, the start again; a 1 MiB anonymous mapping moves the mapped figure by 1 MiB, and its munmap
+// within 4 KiB, and its aligned-bytes the start plus those of the aligned blocks; freed, the start again; a 1 MiB anonymous mapping moves the mapped figure by 1 MiB, and its munmap
 // moves it back. Prints `PASS live-bytes-counter ...` or `FAIL live-bytes-counter ...` and exits 0 or 1.
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -19,12 +19,12 @@
 
 struct reading {
     int ok;
-    unsigned long long live, mapped;
+    unsigned long long live, mapped, aligned_bytes;
 };
 
 // The counter's file: `live=N mapped=N ... check=N`, N each 20 digits; the check must equal live.
 static struct reading read_file(const char *path) {
-    struct reading r = {0, 0, 0};
+    struct reading r = {0, 0, 0, 0};
     char b[512];
     for (int tries = 0; tries < 3 && !r.ok; tries++) {
         int f = open(path, O_RDONLY);
@@ -34,8 +34,8 @@ static struct reading read_file(const char *path) {
         if (n <= 0) continue;
         b[n] = 0;
         unsigned long long live = 0, mapped = 0, check = 1;
-        char *p = strstr(b, "live="), *q = strstr(b, "mapped="), *c = strstr(b, "check=");
-        if (!p || !q || !c) continue;
+        char *p = strstr(b, "live="), *q = strstr(b, "mapped="), *c = strstr(b, "check="), *a = strstr(b, "aligned-bytes=");
+        if (!p || !q || !c || !a) continue;
         live = strtoull(p + 5, NULL, 10);
         mapped = strtoull(q + 7, NULL, 10);
         check = strtoull(c + 6, NULL, 10);
@@ -43,6 +43,7 @@ static struct reading read_file(const char *path) {
             r.ok = 1;
             r.live = live;
             r.mapped = mapped;
+            r.aligned_bytes = strtoull(a + 14, NULL, 10);
         }
     }
     return r;
@@ -50,7 +51,7 @@ static struct reading read_file(const char *path) {
 
 struct work {
     void *blocks[BLOCKS];
-    unsigned long long usable;
+    unsigned long long usable, aligned;
     int which;
 };
 
@@ -70,6 +71,7 @@ static void *allocate(void *arg) {
         memset(p, 1, malloc_usable_size(p));
         w->blocks[i] = p;
         w->usable += malloc_usable_size(p);
+        if (i % 5 == 2 || i % 5 == 3) w->aligned += malloc_usable_size(p);
     }
     return w;
 }
@@ -112,6 +114,11 @@ int main(void) {
     long long d1 = r1.ok ? diff(r1.live, r0.live) - (long long)want : 0;
     if (!r1.ok || d1 > SLACK || d1 < -SLACK)
         snprintf(why, sizeof why, "after the blocks: read %llu, want %llu + %llu (off by %lld)", r1.live, r0.live, want, d1);
+    unsigned long long want_aligned = a.aligned + b.aligned;
+    long long da = r1.ok ? diff(r1.aligned_bytes, r0.aligned_bytes) - (long long)want_aligned : 0;
+    if (!why[0] && (da > SLACK || da < -SLACK))
+        snprintf(why, sizeof why, "after the blocks: aligned-bytes read %llu, want %llu + %llu (off by %lld)",
+                 r1.aligned_bytes, r0.aligned_bytes, want_aligned, da);
     pthread_create(&ta, NULL, release, &a);
     pthread_create(&tb, NULL, release, &b);
     pthread_join(ta, NULL);
@@ -140,7 +147,8 @@ int main(void) {
         printf("FAIL live-bytes-counter %s\n", why);
         return 1;
     }
-    printf("PASS live-bytes-counter blocks=%d usable=%llu start=%llu after=%llu freed=%llu mapped-start=%llu\n",
-           2 * BLOCKS, want, r0.live, r1.live, r2.live, r0.mapped);
+    printf("PASS live-bytes-counter blocks=%d usable=%llu start=%llu after=%llu freed=%llu aligned-usable=%llu "
+           "aligned-bytes=%llu mapped-start=%llu\n",
+           2 * BLOCKS, want, r0.live, r1.live, r2.live, want_aligned, r1.aligned_bytes - r0.aligned_bytes, r0.mapped);
     return 0;
 }
