@@ -1,0 +1,8 @@
+# Run inside the preflighted pinned image, from a clean committed checkout of
+# floats in layout files and on the socket: the whole Linux gate, then the
+# rows the plant's record is compared with, row by row.
+floor 35
+rig float-files-step.sh sha256=5cb6293289502401db4d05234c68dbfa2601d84a4f1feb09e595103447e23936
+step float-files-linux-gate tools=python3,cc script=float-files-step.sh -- gate
+step float-files-build tools=python3,cc script=float-files-step.sh -- build
+step float-files-rows needs=float-files-build tools=python3 script=float-files-step.sh -- rows
