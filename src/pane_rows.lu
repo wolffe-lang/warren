@@ -4683,6 +4683,373 @@ fn row_float_resize_verb(mut r: Rig) -> str {
 }
 
 
+// ---------------- the mouse on floats (PR 3) ----------------
+// The default float of an 80x24 session (FLOAT_COL, FLOAT_ROW, 40x11 with its
+// frame): its top edge is row 6, columns 21 to 60; its bottom edge row 16; its
+// inside columns 22 to 59, rows 7 to 15.
+
+// The lines the mouse probe logs for these bytes.
+fn probe_lines(s: str) -> str {
+    var out = ""
+    for b in s.bytes() { out = out + "b {b as int}\n" }
+    out
+}
+
+// The focused pane's program replaced by the mouse probe (1003, and 1006 for
+// encoding 1), logging to `file`.
+fn start_probe(p: client.Peer, file: str, encoding: int) -> bool {
+    fs.remove(file) else |_| {}
+    let _x = client.input(p, "exec {self_path()} --mouse-probe {file} {encoding}\r")
+    until_file(file, "ready", 5000)
+}
+
+// A press, motions through `path` (col, row pairs) and a release at the last.
+fn drag_through(p: client.Peer, legacy: bool, col: int, row: int, path: List[int]) -> bool {
+    if !outer_mouse(p, legacy, 0, col, row) { return false }
+    var i = 0
+    while i + 1 < path.len {
+        if !outer_mouse(p, legacy, 2, path[i], path[i + 1]) { return false }
+        i += 2
+    }
+    outer_mouse(p, legacy, 1, path[path.len - 2], path[path.len - 1])
+}
+
+// A session `name` whose tiled pane runs the SGR probe (logging to the file it
+// answers) and a default float, focused, over it; "" when not.
+fn tiled_probe_and_float(r: Rig, mut p: client.Peer, name: str) -> str {
+    let tiled = out_file(r, name + "-tiled.txt")
+    if !start_probe(p, tiled, 1) { return "the tiled probe did not start" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    ""
+}
+
+// A press on a float's cells never reaches the tiled program beneath it,
+// whether on its inside or its frame, the first press or the next.
+fn row_mouse_float_occludes(mut r: Rig, legacy: bool) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "mo") else |e| { return "dial-{e}" }
+    let t = tiled_probe_and_float(r, mut p, "mo")
+    if t.len > 0 { return t }
+    let tiled = out_file(r, "mo-tiled.txt")
+    let _a = mouse_click(p, legacy, 30, 10)
+    let _b = mouse_click(p, legacy, 30, 10)
+    let _c = mouse_click(p, legacy, 40, 6)
+    let _d = mouse_click(p, legacy, 21, 10)
+    let _e = mouse_click(p, legacy, 60, 16)
+    drain(mut p, 200)
+    let leaked = mouse_probe_text(tiled)
+    if leaked != "" { return "a press on the float reached the tiled program beneath: " + leaked.replace("\n", " ") }
+    let f = frame_is(p.image, FLOAT_COL, FLOAT_ROW, FLOAT_COLS, FLOAT_ROWS, 2, GREEN)
+    if f.len > 0 { return "the float lost the focus or moved: " + f }
+    finish(mut r, mut p)
+}
+
+// A press on an unfocused float, anywhere on it, focuses and raises it, and
+// the whole gesture reaches no program; the next press on it is its program's.
+fn row_mouse_float_focus(mut r: Rig, legacy: bool) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "mf") else |e| { return "dial-{e}" }
+    let t = tiled_probe_and_float(r, mut p, "mf")
+    if t.len > 0 { return t }
+    let tiled = out_file(r, "mf-tiled.txt")
+    let fl = out_file(r, "mf-float.txt")
+    if !start_probe(p, fl, 1) { return "the float's probe did not start" }
+    // A second float over the first: 23,7, focused, on top.
+    let _n = colon(p, "new-float")
+    let n = until_frame(mut p, FLOAT_COL + 2, FLOAT_ROW + 1, FLOAT_COLS, FLOAT_ROWS, 3, GREEN, 5000)
+    if n.len > 0 { return "the second float: " + n }
+    // 22,8 is the first float's inside, beside the second's frame.
+    let _down = outer_mouse(p, legacy, 0, 22, 8)
+    let _move = outer_mouse(p, legacy, 2, 24, 9)
+    let _up = outer_mouse(p, legacy, 1, 24, 9)
+    let g = until_frame(mut p, FLOAT_COL, FLOAT_ROW, FLOAT_COLS, FLOAT_ROWS, 2, GREEN, 5000)
+    if g.len > 0 { return "a press on the unfocused float did not focus and raise it: " + g }
+    drain(mut p, 200)
+    if mouse_probe_text(fl) != "" { return "the focusing gesture reached the float's program: " + mouse_probe_text(fl).replace("\n", " ") }
+    if mouse_probe_text(tiled) != "" { return "the focusing gesture reached the tiled program" }
+    let _click = mouse_click(p, legacy, 22, 8)
+    if !until_mouse_bytes(fl, probe_lines("\u{1b}[<0;1;2M\u{1b}[<0;1;2m")) {
+        return "the next press did not reach the float's program at 1,2 of its inside: " + mouse_probe_text(fl).replace("\n", " ")
+    }
+    finish(mut r, mut p)
+}
+
+// A float whose program asked for reports gets each press and release at its
+// place in the float's inside.
+fn row_mouse_float_report(mut r: Rig, legacy: bool) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "mr") else |e| { return "dial-{e}" }
+    let t = tiled_probe_and_float(r, mut p, "mr")
+    if t.len > 0 { return t }
+    let tiled = out_file(r, "mr-tiled.txt")
+    let fl = out_file(r, "mr-float.txt")
+    if !start_probe(p, fl, 1) { return "the float's probe did not start" }
+    let _a = mouse_click(p, legacy, 30, 10)
+    let _b = mouse_click(p, legacy, 59, 15)
+    let want = probe_lines("\u{1b}[<0;9;4M\u{1b}[<0;9;4m\u{1b}[<0;38;9M\u{1b}[<0;38;9m")
+    if !until_mouse_bytes(fl, want) { return "the float's program read: " + mouse_probe_text(fl).replace("\n", " ") }
+    if mouse_probe_text(tiled) != "" { return "the tiled program read a report meant for the float" }
+    finish(mut r, mut p)
+}
+
+// A drag on the focused float's top edge moves it with the pointer, held in
+// the area; a motion after the release moves nothing.
+fn row_mouse_float_move(mut r: Rig, legacy: bool) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "mm") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _down = outer_mouse(p, legacy, 0, 30, 6)
+    let _move = outer_mouse(p, legacy, 2, 35, 9)
+    let a = until_float_at(mut p, FLOAT_COL + 5, FLOAT_ROW + 3, 2)
+    if a.len > 0 { return "the float did not follow the pointer to 26,9: " + a }
+    let _far = outer_mouse(p, legacy, 2, 80, 1)
+    let b = until_float_at(mut p, 41, 1, 2)
+    if b.len > 0 { return "the float was not held in the area at 41,1: " + b }
+    let _up = outer_mouse(p, legacy, 1, 80, 1)
+    let _stray = outer_mouse(p, legacy, 2, 30, 12)
+    drain(mut p, 200)
+    let c = frame_is(p.image, 41, 1, FLOAT_COLS, FLOAT_ROWS, 2, GREEN)
+    if c.len > 0 { return "a motion after the release moved the float: " + c }
+    finish(mut r, mut p)
+}
+
+// A drag on an edge or a bottom corner resizes the float, the opposite edges
+// held, never under 4x3 nor past the area; its program hears the size.
+fn row_mouse_float_resize(mut r: Rig, legacy: bool) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "mz") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _corner = drag_through(p, legacy, 60, 16, [64, 18])
+    let a = until_frame(mut p, FLOAT_COL, FLOAT_ROW, 44, 13, 2, GREEN, 5000)
+    if a.len > 0 { return "the bottom-right corner: " + a }
+    let _s = client.input(p, "clear; {self_path()} --print-size R\r")
+    if !until_rect(mut p, "R 11 42", FLOAT_COL + 1, FLOAT_ROW + 1, 42, 11, 5000) { return "the program's size after the corner:\n" + client.screen_text(p) }
+    let _narrow = drag_through(p, legacy, 64, 10, [10, 10])
+    let b = until_frame(mut p, FLOAT_COL, FLOAT_ROW, 4, 13, 2, GREEN, 5000)
+    if b.len > 0 { return "the right edge to its minimum: " + b }
+    let _left = drag_through(p, legacy, 21, 10, [1, 10])
+    let c = until_frame(mut p, 1, FLOAT_ROW, 24, 13, 2, GREEN, 5000)
+    if c.len > 0 { return "the left edge to the area's edge: " + c }
+    let _bottom = drag_through(p, legacy, 10, 18, [10, 24])
+    let d = until_frame(mut p, 1, FLOAT_ROW, 24, AREA - FLOAT_ROW + 1, 2, GREEN, 5000)
+    if d.len > 0 { return "the bottom edge held at the area: " + d }
+    finish(mut r, mut p)
+}
+
+// The wheel over a float is the float's: its program's report when it asked,
+// else the float's own scroll mode; never the tiled program's.
+fn row_mouse_float_wheel(mut r: Rig, legacy: bool) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "mw") else |e| { return "dial-{e}" }
+    let t = tiled_probe_and_float(r, mut p, "mw")
+    if t.len > 0 { return t }
+    let tiled = out_file(r, "mw-tiled.txt")
+    let fl = out_file(r, "mw-float.txt")
+    if !start_probe(p, fl, 1) { return "the float's probe did not start" }
+    let _up = outer_wheel(p, legacy, true, 30, 10)
+    if !until_mouse_bytes(fl, probe_lines("\u{1b}[<64;9;4M")) { return "the wheel over the float: " + mouse_probe_text(fl).replace("\n", " ") }
+    // A second float, a shell that asked for nothing, over the first, with rows to look back on.
+    let _n = colon(p, "new-float")
+    let n = until_frame(mut p, FLOAT_COL + 2, FLOAT_ROW + 1, FLOAT_COLS, FLOAT_ROWS, 3, GREEN, 5000)
+    if n.len > 0 { return "the second float: " + n }
+    if numbered_output(mut p, 20, FLOAT_COL + 3, FLOAT_COLS - 2) == 0 { return "no rows in the second float:\n" + client.screen_text(p) }
+    let _back = outer_wheel(p, legacy, true, 30, 10)
+    if !until_mode(mut p, "SCROLL", 3000) { return "the wheel over a float that asked for nothing did not enter scroll mode: '" + mode_of(p.image) + "'" }
+    drain(mut p, 200)
+    if mouse_probe_text(tiled) != "" { return "the wheel over a float reached the tiled program" }
+    if mouse_probe_text(fl) != probe_lines("\u{1b}[<64;9;4M") { return "the wheel over the second float reached the first" }
+    let _esc = esc(p)
+    finish(mut r, mut p)
+}
+
+// A drag inside the focused float selects its text, and the release copies
+// it; the tiled text beneath is not taken.
+fn row_mouse_float_select(mut r: Rig, legacy: bool) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "ms") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _x = client.input(p, "clear; printf 'S1 alpha\\nS2 beta\\n'\r")
+    if !until_rect_line(mut p, "S2 beta", FLOAT_COL + 1, FLOAT_ROW + 1, FLOAT_COLS - 2, FLOAT_ROWS - 2, 5000) { return "no rows in the float:\n" + client.screen_text(p) }
+    let at = row_reading(p.image, "S1 alpha", FLOAT_COL + 1, FLOAT_COLS - 2)
+    if at == 0 { return "no S1 row in the float" }
+    let _down = outer_mouse(p, legacy, 0, FLOAT_COL + 1, at)
+    let _move = outer_mouse(p, legacy, 2, FLOAT_COL + 7, at + 1)
+    if !until_mode(mut p, "SCROLL", 3000) { return "a drag in the float did not open a window: '" + mode_of(p.image) + "'" }
+    let _up = outer_mouse(p, legacy, 1, FLOAT_COL + 7, at + 1)
+    if !until_hint(mut p, "copied 16 bytes", 3000) { return "the release did not copy the float's 16 bytes: '" + hint_of(p.image) + "'" }
+    finish(mut r, mut p)
+}
+
+// A press on a tiled cell beside a shown float focuses the tiled pane; the
+// float stays shown, unfocused; a press on the float takes the focus back.
+fn row_mouse_tiled_beside_float(mut r: Rig, legacy: bool) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "mb") else |e| { return "dial-{e}" }
+    let t = tiled_probe_and_float(r, mut p, "mb")
+    if t.len > 0 { return t }
+    let tiled = out_file(r, "mb-tiled.txt")
+    let _a = mouse_click(p, legacy, 70, 3)
+    let a = until_frame(mut p, FLOAT_COL, FLOAT_ROW, FLOAT_COLS, FLOAT_ROWS, 2, 0, 5000)
+    if a.len > 0 { return "the tiled pane did not take the focus with the float still shown: " + a }
+    let _b = mouse_click(p, legacy, 70, 3)
+    let once = probe_lines("\u{1b}[<0;70;3M\u{1b}[<0;70;3m")
+    if !until_mouse_bytes(tiled, once) { return "the tiled program's next press: " + mouse_probe_text(tiled).replace("\n", " ") }
+    let _c = mouse_click(p, legacy, 30, 10)
+    let c = until_frame(mut p, FLOAT_COL, FLOAT_ROW, FLOAT_COLS, FLOAT_ROWS, 2, GREEN, 5000)
+    if c.len > 0 { return "a press on the float did not take the focus back: " + c }
+    drain(mut p, 200)
+    if mouse_probe_text(tiled) != once { return "the press on the float reached the tiled program" }
+    finish(mut r, mut p)
+}
+
+// A capture ends on a key, a client resize, another client's change to the
+// layout, and a new press: a motion after any of them moves nothing.
+fn row_mouse_float_capture_cancel(mut r: Rig, legacy: bool) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "mc") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    // A key.
+    let _d1 = outer_mouse(p, legacy, 0, 30, 6)
+    let _m1 = outer_mouse(p, legacy, 2, 32, 6)
+    let a = until_float_at(mut p, 23, 6, 2)
+    if a.len > 0 { return "the first capture did not move the float: " + a }
+    let _k = client.key(p, 0, 0, 120)
+    let _m1b = outer_mouse(p, legacy, 2, 40, 6)
+    drain(mut p, 200)
+    if frame_is(p.image, 23, 6, FLOAT_COLS, FLOAT_ROWS, 2, GREEN).len > 0 { return "a motion after a key moved the float" }
+    let _u1 = outer_mouse(p, legacy, 1, 40, 6)
+    // A client resize (to the same size).
+    let _d2 = outer_mouse(p, legacy, 0, 32, 6)
+    let _m2 = outer_mouse(p, legacy, 2, 34, 6)
+    let b = until_float_at(mut p, 25, 6, 2)
+    if b.len > 0 { return "the second capture did not move the float: " + b }
+    let _rs = client.resize(p, 80, 24)
+    let _m2b = outer_mouse(p, legacy, 2, 44, 6)
+    drain(mut p, 200)
+    if frame_is(p.image, 25, 6, FLOAT_COLS, FLOAT_ROWS, 2, GREEN).len > 0 { return "a motion after a client resize moved the float" }
+    let _u2 = outer_mouse(p, legacy, 1, 44, 6)
+    // Another client's change to the layout.
+    var b2 = attach(r, 80, 24, "mc", 1) else |e| { return "second-dial-{e}" }
+    if !client.until_kind(mut b2, 131, 5000) { return "the second client's image" }
+    let _d3 = outer_mouse(p, legacy, 0, 34, 6)
+    let _m3 = outer_mouse(p, legacy, 2, 36, 6)
+    let c = until_float_at(mut p, 27, 6, 2)
+    if c.len > 0 { return "the third capture did not move the float: " + c }
+    // The other client hides and shows the floats: two changes to the layout, the float left where it was.
+    let _hide = colon(b2, "hide-floats")
+    if !until_box_cells(mut p, 0, 3000) { return "the second client's hide-floats" }
+    let _show = colon(b2, "show-floats")
+    let c2 = until_float_at(mut p, 27, 6, 2)
+    if c2.len > 0 { return "the second client's show-floats: " + c2 }
+    let _m3b = outer_mouse(p, legacy, 2, 46, 6)
+    drain(mut p, 200)
+    if frame_is(p.image, 27, 6, FLOAT_COLS, FLOAT_ROWS, 2, GREEN).len > 0 { return "a motion after another client's change moved the float" }
+    let _u3 = outer_mouse(p, legacy, 1, 46, 6)
+    client.hang_up(mut b2)
+    // A new press while captured.
+    let _d4 = outer_mouse(p, legacy, 0, 36, 6)
+    let _m4 = outer_mouse(p, legacy, 2, 38, 6)
+    let d = until_float_at(mut p, 29, 6, 2)
+    if d.len > 0 { return "the fourth capture did not move the float: " + d }
+    let _again = outer_mouse(p, legacy, 0, 10, 20)
+    let _m4b = outer_mouse(p, legacy, 2, 50, 6)
+    drain(mut p, 200)
+    // The new press is on the tiled pane, which takes the focus; the float stays where the capture left it.
+    let e = frame_is(p.image, 29, 6, FLOAT_COLS, FLOAT_ROWS, 2, 0)
+    if e.len > 0 { return "a motion after a new press moved the float: " + e }
+    let _u4 = outer_mouse(p, legacy, 1, 50, 6)
+    finish(mut r, mut p)
+}
+
+// The same drag with every other motion report lost ends at the same rect:
+// each motion is measured from the press.
+fn row_mouse_float_motion_loss(mut r: Rig, legacy: bool) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "ml") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _all = drag_through(p, legacy, 30, 6, [31, 6, 32, 7, 33, 7, 34, 8, 35, 9])
+    let a = until_float_at(mut p, 26, 9, 2)
+    if a.len > 0 { return "every motion: " + a }
+    let _back = colon(p, "place-float 21 6")
+    let b = until_float_at(mut p, FLOAT_COL, FLOAT_ROW, 2)
+    if b.len > 0 { return "place-float back: " + b }
+    let _half = drag_through(p, legacy, 30, 6, [32, 7, 34, 8, 35, 9])
+    let c = until_float_at(mut p, 26, 9, 2)
+    if c.len > 0 { return "every other motion lost: " + c }
+    finish(mut r, mut p)
+}
+
+// The wire bytes of one drag step (two columns) of a fresh shell float over
+// one tiled shell at 80x24; no image repaints a cell that did not change.
+fn row_float_drag_bytes(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "db") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _down = outer_mouse(p, false, 0, 30, 6)
+    drain(mut p, 300)
+    p.auto_ack = false
+    var captured = List[str]()
+    let _step = outer_mouse(p, false, 2, 32, 6)
+    let n = bytes_until_float_at(mut p, FLOAT_COL + 2, FLOAT_ROW, 2, 3000, mut captured, "float-drag")
+    p.auto_ack = true
+    let _up = outer_mouse(p, false, 1, 32, 6)
+    if n < 0 { return "no image moved the float" }
+    for line in captured { print(line) }
+    print("MEASURE float-drag-bytes 80x24 drag-step-wire-bytes={n}")
+    let end = finish(mut r, mut p)
+    if end.len > 0 { return end }
+    if n > 1340 { return "a drag step took {n} bytes, past 1,340" }
+    ""
+}
+
+// MEASURE only: a drag step, from the motion to the image holding the frame
+// at its new place, 30 times within one capture.
+fn row_float_drag_latency(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "dl") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _down = outer_mouse(p, false, 0, 30, 6)
+    drain(mut p, 300)
+    var times = List[int]()
+    var n = 0
+    while n < 30 {
+        time.sleep(time.millis(25))
+        let right = n % 2 == 0
+        let t0 = time.monotonic_ns()
+        let _m = outer_mouse(p, false, 2, if right then 32 else 30, 6)
+        let f = until_float_at(mut p, if right then FLOAT_COL + 2 else FLOAT_COL, FLOAT_ROW, 2)
+        if f.len > 0 { return "step {n}: " + f }
+        (mut times).push((time.monotonic_ns() - t0) / 1000)
+        n += 1
+    }
+    let _up = outer_mouse(p, false, 1, 30, 6)
+    var sorted = copy times
+    sort.sort_ints(mut sorted)
+    print("MEASURE float-drag-latency 80x24 steps={times.len} p50-us={percentile(sorted, 50)} p90-us={percentile(sorted, 90)} max-us={percentile(sorted, 100)}")
+    finish(mut r, mut p)
+}
+
+
 fn run_row(warren: str, name: str) -> str {
     // This row's own state directory (XDG_STATE_HOME), made empty: what one
     // row's server saves is never restored by another's.
@@ -4809,6 +5176,28 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "zoom-tiled-unchanged" { why = row_zoom_tiled_unchanged(mut r) }
     else if name == "float-move-bytes" { why = row_float_move_bytes(mut r) }
     else if name == "float-move-latency" { why = row_float_move_latency(mut r) }
+    else if name == "mouse-float-occludes-sgr" { why = row_mouse_float_occludes(mut r, false) }
+    else if name == "mouse-float-occludes-legacy" { why = row_mouse_float_occludes(mut r, true) }
+    else if name == "mouse-float-focus-sgr" { why = row_mouse_float_focus(mut r, false) }
+    else if name == "mouse-float-focus-legacy" { why = row_mouse_float_focus(mut r, true) }
+    else if name == "mouse-float-report-sgr" { why = row_mouse_float_report(mut r, false) }
+    else if name == "mouse-float-report-legacy" { why = row_mouse_float_report(mut r, true) }
+    else if name == "mouse-float-move-sgr" { why = row_mouse_float_move(mut r, false) }
+    else if name == "mouse-float-move-legacy" { why = row_mouse_float_move(mut r, true) }
+    else if name == "mouse-float-resize-sgr" { why = row_mouse_float_resize(mut r, false) }
+    else if name == "mouse-float-resize-legacy" { why = row_mouse_float_resize(mut r, true) }
+    else if name == "mouse-float-wheel-sgr" { why = row_mouse_float_wheel(mut r, false) }
+    else if name == "mouse-float-wheel-legacy" { why = row_mouse_float_wheel(mut r, true) }
+    else if name == "mouse-float-select-sgr" { why = row_mouse_float_select(mut r, false) }
+    else if name == "mouse-float-select-legacy" { why = row_mouse_float_select(mut r, true) }
+    else if name == "mouse-tiled-beside-float-sgr" { why = row_mouse_tiled_beside_float(mut r, false) }
+    else if name == "mouse-tiled-beside-float-legacy" { why = row_mouse_tiled_beside_float(mut r, true) }
+    else if name == "mouse-float-capture-cancel-sgr" { why = row_mouse_float_capture_cancel(mut r, false) }
+    else if name == "mouse-float-capture-cancel-legacy" { why = row_mouse_float_capture_cancel(mut r, true) }
+    else if name == "mouse-float-motion-loss-sgr" { why = row_mouse_float_motion_loss(mut r, false) }
+    else if name == "mouse-float-motion-loss-legacy" { why = row_mouse_float_motion_loss(mut r, true) }
+    else if name == "float-drag-bytes" { why = row_float_drag_bytes(mut r) }
+    else if name == "float-drag-latency" { why = row_float_drag_latency(mut r) }
     else if name == "float-new-target-tab" { why = row_float_new_target_tab(mut r) }
     else if name == "float-place-held" { why = row_float_place_held(mut r) }
     else if name == "float-resize-verb" { why = row_float_resize_verb(mut r) }
@@ -4827,7 +5216,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "mouse-tab-snapshot-sgr mouse-tab-snapshot-x10 mouse-tab-removed-sgr mouse-tab-removed-x10 mouse-tab-identity-frame mouse-border-sgr mouse-border-legacy scroll-wheel-sgr scroll-wheel-legacy scroll-keys scroll-live-edit scroll-reporting-child scroll-two-clients scroll-alternate select-drag-sgr select-drag-legacy select-reporting-child select-origin-clamp select-two-clients select-in-scroll paste-bracketed clip-copy clip-program-default clip-program-config config-refused source-applies-live source-refused-keeps source-named-file source-missing-file source-no-file-defaults source-clears-start-refusal source-at-command-line prefix-configured-splits prefix-configured-space-passes prefix-configured-twice-sends-it prefix-source-changes-it prefix-refused-keeps-it prefix-wins-in-scroll layout-at-command-line select-ends-when-its-pane-goes search-older search-repeat search-newer search-live search-wrapped search-not-found search-cancel mouse-sgr-off mouse-sgr-sgr mouse-sgr-legacy mouse-tabs-sgr mouse-legacy-off mouse-legacy-sgr mouse-legacy-legacy mouse-tabs-legacy split-sizes keys-reach-focused sigwinch-on-change close-hangs-up exit-closes-pane tabs resize-all-tabs zoom too-small pane-memory frame-golden damage-in-rect focus-bytes focus-prefix-bytes keys-in-split split-latency mode-field hint-line prefix-twice locked pane-mode tab-mode resize-mode session-mode confirm-close rename-tab command-mode modes-per-client input-in-modes help-overlay help-overlay-minute bar-line-one zoom-mark activity-marks clock clock-tick float-new float-keys-reach float-hide-show float-clamp-resize float-cursor-occluded float-embed float-tiled-to-float float-close-last-tiled float-tab-switch float-zoom float-max float-two-clients float-bytes float-latency float-wide-edges float-hidden-mark float-mode-field float-move-keys float-resize-keys float-mode-no-float float-verbs-line float-verbs-shell float-not-a-float float-index-target float-target-by-id zoom-float zoom-tiled-unchanged float-move-bytes float-move-latency float-new-target-tab float-place-held float-resize-verb".split(" ") {
+    for n in "mouse-tab-snapshot-sgr mouse-tab-snapshot-x10 mouse-tab-removed-sgr mouse-tab-removed-x10 mouse-tab-identity-frame mouse-border-sgr mouse-border-legacy scroll-wheel-sgr scroll-wheel-legacy scroll-keys scroll-live-edit scroll-reporting-child scroll-two-clients scroll-alternate select-drag-sgr select-drag-legacy select-reporting-child select-origin-clamp select-two-clients select-in-scroll paste-bracketed clip-copy clip-program-default clip-program-config config-refused source-applies-live source-refused-keeps source-named-file source-missing-file source-no-file-defaults source-clears-start-refusal source-at-command-line prefix-configured-splits prefix-configured-space-passes prefix-configured-twice-sends-it prefix-source-changes-it prefix-refused-keeps-it prefix-wins-in-scroll layout-at-command-line select-ends-when-its-pane-goes search-older search-repeat search-newer search-live search-wrapped search-not-found search-cancel mouse-sgr-off mouse-sgr-sgr mouse-sgr-legacy mouse-tabs-sgr mouse-legacy-off mouse-legacy-sgr mouse-legacy-legacy mouse-tabs-legacy split-sizes keys-reach-focused sigwinch-on-change close-hangs-up exit-closes-pane tabs resize-all-tabs zoom too-small pane-memory frame-golden damage-in-rect focus-bytes focus-prefix-bytes keys-in-split split-latency mode-field hint-line prefix-twice locked pane-mode tab-mode resize-mode session-mode confirm-close rename-tab command-mode modes-per-client input-in-modes help-overlay help-overlay-minute bar-line-one zoom-mark activity-marks clock clock-tick float-new float-keys-reach float-hide-show float-clamp-resize float-cursor-occluded float-embed float-tiled-to-float float-close-last-tiled float-tab-switch float-zoom float-max float-two-clients float-bytes float-latency float-wide-edges float-hidden-mark float-mode-field float-move-keys float-resize-keys float-mode-no-float float-verbs-line float-verbs-shell float-not-a-float float-index-target float-target-by-id zoom-float zoom-tiled-unchanged float-move-bytes float-move-latency float-new-target-tab float-place-held float-resize-verb mouse-float-occludes-sgr mouse-float-occludes-legacy mouse-float-focus-sgr mouse-float-focus-legacy mouse-float-report-sgr mouse-float-report-legacy mouse-float-move-sgr mouse-float-move-legacy mouse-float-resize-sgr mouse-float-resize-legacy mouse-float-wheel-sgr mouse-float-wheel-legacy mouse-float-select-sgr mouse-float-select-legacy mouse-tiled-beside-float-sgr mouse-tiled-beside-float-legacy mouse-float-capture-cancel-sgr mouse-float-capture-cancel-legacy mouse-float-motion-loss-sgr mouse-float-motion-loss-legacy float-drag-bytes float-drag-latency".split(" ") {
         (mut x).push(n)
     }
     x
