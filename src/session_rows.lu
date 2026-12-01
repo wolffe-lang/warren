@@ -834,18 +834,21 @@ fn row_layout_load_float_too_big(mut r: Rig) -> str {
 }
 
 // A take step, not a gate row (WARREN_OLD_SERVER names a warren from before
-// the float verbs): that server answers a newer client's new-float with
+// the float verbs): that server, asked by this client, answers new-float with
 // `unknown command: new-float`, status 2, and refuses a version-2 layout
 // file at its version line, making nothing.
 fn row_float_verb_old_server(mut r: Rig) -> str {
     let old = env.get("WARREN_OLD_SERVER") else ""
     if old.len == 0 { return "WARREN_OLD_SERVER names no older warren" }
-    r.warren = old
+    let newer = r.warren
     let layouts = layout_home(r)
     fs.create_dir_all(layouts) else |e| { return "mkdir: {e}" }
     let text = "# warren layout\nversion = 2\nactive = 1\n\n[[tab]]\nname = \"f\"\nfocus = 1\nzoomed = false\nfloats = \"shown\"\n\n[tab.root]\n\n[[tab.float]]\nx = 5\ny = 3\nwidth = 30\nheight = 8\nmax = false\n"
     fs.write_text(layouts + "/v2.toml", text) else |e| { return "v2.toml: {e}" }
+    // The older warren runs the server; this one asks it.
+    r.warren = old
     let why = start_server(mut r, "/bin/sh")
+    r.warren = newer
     if why.len > 0 { return why }
     var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
     if !client.until_text(mut a, "$", 5000) { return "no prompt: " + client.screen_text(a) }
