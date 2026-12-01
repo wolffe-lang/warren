@@ -65,10 +65,11 @@ which takes none.
 
 ## Making panes: `-c DIR` and `-- CMD`
 
-`split-right`, `split-down` and `new-tab` take `-c DIR`, the directory the new
-pane's program starts in. Without it, a split starts in the working directory
-of the pane it splits (its `cwd` in `list --json`), and a new tab in the
-session's start directory. The verbs also take
+`split-right`, `split-down`, `new-tab` and `new-float` take `-c DIR`, the
+directory the new pane's program starts in. Without it, a split starts in the
+working directory of the pane it splits (its `cwd` in `list --json`), a new tab
+in the session's start directory, and a float in its target pane's working
+directory. The verbs also take
 `-- CMD [ARG...]`, the program it runs (else the configured shell); every word
 after `--` is the program's, `-t` and `-c` among them. `new-session` takes
 `-c DIR` alone. A relative DIR is read from the directory `warren` was run in.
@@ -85,7 +86,9 @@ neither at its path nor on the session's `PATH` (`the program did not start:
 ...`) are refused, status 1, before anything is made: the panes, the focus and
 the tabs stay as they were. A program that starts and exits at once ends its
 pane as a shell that exits does. `-c` and `--` belong to a shell's words: the
-`:` line, which has no shell quoting, does not take them.
+`:` line, which has no shell quoting, does not take them (`new-float -c DIR`
+there is refused with `usage: new-float -c: from a shell only`, and the same
+for `--`).
 
 A command line verb acts on its target's pane as a key would on the focused
 pane, and then leaves the session's focus and its active tab where they were,
@@ -112,7 +115,7 @@ A float is a pane drawn over its tab's tiled panes, in a frame of its own
 
 | verb | what it does |
 |---|---|
-| `new-float [-d]` | a float in the target's tab (a session's target is its active tab, a tab's that tab, a pane's its tab): the configured shell, in the target pane's directory, at the default rect (half the tab area each way with its frame, centred, or 2 columns right and 1 row down from a float already there), on top; prints its id. It takes the focus, and its tab becomes the active tab, unless `-d` is given: then the focused pane keeps the focus, a focused float stays on top, and the active tab does not change. It counts in the session's 32 panes and is refused as a split is |
+| `new-float [-d] [-x COL] [-y ROW] [-w WIDTH] [-h HEIGHT]` | a float in the target's tab (a session's target is its active tab, a tab's that tab, a pane's its tab): the configured shell, in the target pane's directory, at the rect its options give, or the default rect (half the tab area each way with its frame, centred, or 2 columns right and 1 row down from a float already there), on top; prints its id. It takes the focus, and its tab becomes the active tab, unless `-d` is given: then the focused pane keeps the focus, a focused float stays on top, and the active tab does not change. It counts in the session's 32 panes and is refused as a split is |
 | `toggle-floats` | shows the tab's floats, or hides them; in a tab with none it makes one, as the prefix's `f` does |
 | `show-floats`, `hide-floats` | the toggle's two one-way forms, for a script that must know which way it went. Showing focuses the most recently focused float, hiding the most recently focused tiled pane; in a tab with no floats, nothing changes |
 | `move-float DIRECTION [N]` | moves the float N cells (2 columns or 1 row when N is not given), held inside the tab area |
@@ -144,11 +147,17 @@ the focus back, but focusing a float raises it, and a raise would outlast the
 verb. So `warren move-float -t p5 right` moves `p5` and leaves it under any
 float that was over it.
 
-`new-float` takes `-t` and `-d` only in this version. Its other options are
-named and refused, each with status 2, and nothing is made:
-`usage: new-float -x: not in this version`, and the same for `-y`, `-w`, `-h`,
-`-c` and `--`. They will place and size the float, start it in a directory,
-and run a command in it.
+`new-float`'s `-x COL` and `-y ROW` put its top-left corner, and `-w WIDTH`
+and `-h HEIGHT` size it, its frame included in both; an option not given keeps
+the default rect's. Each is cells or `N%`, read as `place-float` reads one, so
+`warren new-float -x 10% -y 25% -w 50% -h 50%` on an 80x22 tab area makes a
+40x11 float at column 8, row 5. A rect past the tab area is held inside it as
+`place-float` holds one. Refused, status 2, nothing made, each with its
+option's usage (`usage: new-float -x COL: a column from 1, or 1% to 100%`): a
+COL or ROW of 0, a WIDTH under 4 columns or a HEIGHT under 3 rows, a share
+outside 1% to 100%, a word, a missing value, an option given twice. The four
+options also work at the `:` line; `-c DIR` and `-- CMD` work from a shell
+only, as for the other verbs that make a pane.
 
 ## `send-keys [-t TARGET] [-l] [--] KEY...`
 
@@ -226,7 +235,11 @@ Layout files). Screen contents and scrollback are never written.
   its socket is bound, in file-name order, each under its own name at its
   saved size. Every pane starts the configured shell in its saved directory;
   a pane's saved command is not run again, and the next save writes none for
-  it. Ids are new. After a crash every saved session comes back.
+  it. A tab's floats come back too: at their saved cells (held inside the tab
+  area when the session is smaller now), in their order, maximised and
+  hidden as they were, the focus where it was. Ids are new, and a float's
+  index is its place in the saved order. After a crash every saved session
+  comes back.
 - **What warren prints.** The client that started the server prints what was
   restored, once, on standard error, before it attaches or runs its verb:
 
@@ -279,10 +292,9 @@ and `p6`, made next and so drawn on top. `work:1.1` is `p1`, `work:1.2` is
 `p2`, `work:1.3` is `p5` and `work:1.4` is `p6`. Focusing `p5` raises it over
 `p6`, and `work:1.3` is still `p5`.
 
-The floats in `list --json` will come in the order they are drawn, bottom
-first, once its schema carries them (it does not yet; schema 2 lists tiled
-panes only). That order is the screen's, so after the raise above it lists
-`p6` and then `p5`. The two orders differ on purpose. A target is something a
+The floats in `list --json` come in the order they are drawn, bottom first,
+after the tab's tiled panes. That order is the screen's, so after the raise
+above it lists `p6` and then `p5`, and each keeps its `index`. The two orders differ on purpose. A target is something a
 script holds and uses later, and an index that moved with every raise would
 name a different pane after any click. A listing reports what is on the
 screen now. A script that needs to follow one float through raises should
@@ -300,31 +312,41 @@ never goes back: a closed pane's, an ended session's or a closed tab's id is
 never handed out again while the server runs. Ids are spelled `s1`, `t1`,
 `p1`, in one place in the source (`src/cmd/ids.lu`).
 
-## `list --json`, schema 2
+## `list --json`, schema 3
 
 One line, the object below, then a newline. Field order is fixed, so two
 listings of one state are equal byte for byte.
 
 ```json
-{"schema":2,"sessions":[
+{"schema":3,"sessions":[
   {"id":"s1","name":"work","cols":80,"rows":24,"clients":1,"active_tab":"t1","tabs":[
-    {"id":"t1","name":"","index":1,"focus":"p2","zoomed":false,"panes":[
+    {"id":"t1","name":"","index":1,"focus":"p3","zoomed":false,"panes":[
       {"id":"p1","index":1,"col":1,"row":1,"cols":40,"rows":22,"pid":4201,"title":"sh",
-       "cwd":"/home/me/src","cwd_source":"osc7"},
+       "cwd":"/home/me/src","cwd_source":"osc7","float":false,"z":0},
       {"id":"p2","index":2,"col":42,"row":1,"cols":39,"rows":22,"pid":4202,"title":"",
-       "cwd":"/home/me","cwd_source":"proc"}]}]}]}
+       "cwd":"/home/me","cwd_source":"proc","float":false,"z":0},
+      {"id":"p3","index":3,"col":22,"row":7,"cols":38,"rows":9,"pid":4210,"title":"",
+       "cwd":"/home/me","cwd_source":"start","float":true,"z":1}],"floats_shown":true}]}]}
 ```
 
-Schema 2 adds two fields to each pane, after `title`: `cwd` and
-`cwd_source`. Every field of schema 1 is unchanged, in name, meaning and
-order.
+Schema 3 adds two fields to each pane, after `cwd_source`: `float` and `z`;
+and one to each tab, after `panes`: `floats_shown`. Schema 2 added `cwd` and
+`cwd_source` after `title`. Every field of the schemas before is unchanged, in
+name, meaning and order, so a listing with the three new fields taken out is
+the schema 2 listing of the same state.
 
-- `sessions` in id order; `tabs` in their order (`index` from 1); `panes` in
-  the tab's tree order (`index` from 1, the index a target names).
+- `sessions` in id order; `tabs` in their order (`index` from 1); `panes`:
+  the tab's tiled panes in tree order, then its floats in the order they are
+  drawn, bottom first. `index` is the index a target names (from 1): tiled
+  panes in tree order, then floats in the order the tab made them.
+- `float` says whether the pane is a float. `z` is 0 for a tiled pane and a
+  float's place in its tab's stack, from 1 at the bottom. `floats_shown` says
+  whether the tab's floats are shown; a tab with none says `true`.
 - `cols` and `rows` of a session are its size; `clients` the clients attached.
 - A pane's `col` and `row` (from 1) and `cols` and `rows` place it inside the
   tab area, which is the session's size less the bar's two lines. A pane a
-  zoomed tab hides has the zero rect: `0, 0, 0, 0`.
+  zoomed tab hides has the zero rect: `0, 0, 0, 0`. A float's rect is the
+  inside of its frame, and the zero rect while its tab's floats are hidden.
 - `pid` is the pid of the pane's program, or `null` when it has ended.
 - `cwd` is the pane's working directory, and `cwd_source` where it was learnt.
   `osc7` means the directory the pane's program last reported with OSC 7
