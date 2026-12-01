@@ -17,7 +17,7 @@ pub fn enter_bytes(features: int, console: bool) -> List[byte] {
     if features & 1 != 0 { t = t + "\u{1b}[?2004h" }
     if features & 2 != 0 { t = t + "\u{1b}[?1004h" }
     if features & 4 != 0 {
-        let on = if console then "\u{1b}[?1002h\u{1b}[?1006h" else "\u{1b}[?1000h\u{1b}[?1002h\u{1b}[?1003h\u{1b}[?1006h"
+        let on = if console then "\u{1b}[?1002h\u{1b}[?1003h\u{1b}[?1006h" else "\u{1b}[?1000h\u{1b}[?1002h\u{1b}[?1003h\u{1b}[?1006h"
         t = t + on
     }
     t.bytes()
