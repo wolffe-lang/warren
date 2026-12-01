@@ -209,14 +209,16 @@ tiled pane. The tree always holds at least one pane.
 | `resize_float(pane, direction, cells, cols, rows)` | the edge on that side moves `cells` outward (negative: inward), from where it shows, never past the area nor below `4x3` | `no_pane`, `not_float` |
 | `place_float(pane, col, row, width, height, cols, rows)` | the size held to `4x3` and to the area, then the corner held so that it fits | `no_pane`, `not_float` |
 | `centre_float(pane, cols, rows)` | centred at the size it shows at | `no_pane`, `not_float` |
+| `drag_float(pane, part, start, dcol, drow, cols, rows)` | a drag by a part from `start`, the rect the float showed at when the drag began: by the top edge (`PART_TOP`, both top corners) the rect moves by `dcol`, `drow`, held in the area; by the left, right or bottom edge or a bottom corner that edge, or both, moves, the opposite edges held, never past the area nor below `4x3`; by the inside, or no part, nothing. Not maximised after. Each step of a drag is measured from `start`, so a lost step changes only the path | `no_pane`, `not_float` |
 | `maximise_float(pane)` | toggles maximised; its rect is kept | `no_pane`, `not_float` |
 | `show_floats(tab, shown)` | the tab's floats show or hide, and focus moves as above | `no_tab`, `no_floats` |
 | `float_pane(pane, cols, rows)` | the tiled pane leaves its tree as a close leaves it (its sibling takes its parent's place) and becomes the top float at the default rect, focused, the tab's floats shown | `no_pane`, `not_tiled`, `last_tiled` (its tab's only tiled pane), `too_small` |
 | `embed_pane(pane, cols, rows)` | the float is split in after the most recently focused tiled pane, side by side when that pane's rect is more than twice as wide as it is tall (in cells), stacked otherwise, at share 5000, and keeps focus | `no_pane`, `not_float`, `too_small` (as `split`'s) |
 
 `move_float`, `resize_float` and `centre_float` start from the float as it
-shows unmaximised, and leave it unmaximised; in an area below `4x3` they and
-`place_float` change nothing.
+shows unmaximised, and leave it unmaximised; in an area below `4x3` they,
+`place_float` and `drag_float` change nothing. `drag_float` starts from the
+rect it is given: for a maximised float, the whole area it shows at.
 
 - **The last tiled pane.** Closing a tab's only tiled pane while the tab has
   floats does not close the tab: the top float takes the pane's place in the
