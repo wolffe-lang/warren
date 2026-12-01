@@ -11,8 +11,9 @@
 // its own check), and only in the first such process: a child between fork and exec counts nothing.
 //
 // What it writes: when WARREN_LIVE_FILE names a file, one fixed-width line at offset 0,
-//   live=N mapped=N malloc=N calloc=N realloc=N aligned=N free=N mmap=N check=N
-// each N 20 digits, `check` repeating `live`, so that a read caught between two writes is seen as one. It writes when
+//   live=N mapped=N malloc=N calloc=N realloc=N aligned=N aligned-bytes=N free=N mmap=N check=N
+// each N 20 digits (the counts are calls; aligned-bytes is every block the aligned entries gave, at its usable size,
+// never less what is freed, so it bounds what of the live figure they hold), `check` repeating `live`, so that a read caught between two writes is seen as one. It writes when
 // the live figure has moved by WARREN_LIVE_STEP bytes (default 4096) since its last write, or the mapped figure has
 // moved at all. The totals are atomic; every thread that changes them then takes one spin lock and writes the totals
 // it reads inside the lock, so the last change is always on file within the step, never a slower thread's older one.
@@ -35,7 +36,7 @@ extern void __libc_free(void *);
 extern void *__libc_memalign(size_t, size_t);
 
 static long long live, mapped, last_live = -1, last_mapped = -1;
-static long long n_malloc, n_calloc, n_realloc, n_aligned, n_free, n_mmap;
+static long long n_malloc, n_calloc, n_realloc, n_aligned, n_free, n_mmap, aligned_bytes;
 static int state;      // 0 undecided, 1 counting, 2 not counting
 static pid_t counting; // the process that counts
 static int fd = -1;
@@ -105,7 +106,7 @@ static void maybe_write(void) {
     long long l = __atomic_load_n(&live, __ATOMIC_RELAXED), m = __atomic_load_n(&mapped, __ATOMIC_RELAXED);
     long long moved = l - last_live;
     if (last_live < 0 || moved >= step || moved <= -step || m != last_mapped) {
-        char b[256];
+        char b[384];
         int o = 0;
         digits(b, &o, "live", l); b[o++] = ' ';
         digits(b, &o, "mapped", m); b[o++] = ' ';
@@ -113,6 +114,7 @@ static void maybe_write(void) {
         digits(b, &o, "calloc", __atomic_load_n(&n_calloc, __ATOMIC_RELAXED)); b[o++] = ' ';
         digits(b, &o, "realloc", __atomic_load_n(&n_realloc, __ATOMIC_RELAXED)); b[o++] = ' ';
         digits(b, &o, "aligned", __atomic_load_n(&n_aligned, __ATOMIC_RELAXED)); b[o++] = ' ';
+        digits(b, &o, "aligned-bytes", __atomic_load_n(&aligned_bytes, __ATOMIC_RELAXED)); b[o++] = ' ';
         digits(b, &o, "free", __atomic_load_n(&n_free, __ATOMIC_RELAXED)); b[o++] = ' ';
         digits(b, &o, "mmap", __atomic_load_n(&n_mmap, __ATOMIC_RELAXED)); b[o++] = ' ';
         digits(b, &o, "check", l);
@@ -128,7 +130,9 @@ static void maybe_write(void) {
 
 static void added(void *p, long long *count) {
     if (!p || !active()) return;
-    __atomic_add_fetch(&live, (long long)malloc_usable_size(p), __ATOMIC_RELAXED);
+    long long n = (long long)malloc_usable_size(p);
+    __atomic_add_fetch(&live, n, __ATOMIC_RELAXED);
+    if (count == &n_aligned) __atomic_add_fetch(&aligned_bytes, n, __ATOMIC_RELAXED);
     __atomic_add_fetch(count, 1, __ATOMIC_RELAXED);
     maybe_write();
 }
