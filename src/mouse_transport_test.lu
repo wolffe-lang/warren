@@ -7,11 +7,22 @@ use vt
 fn text(bytes: List[byte]) -> str { str_from_utf8(bytes) else "" }
 
 fn test_outer_requests_and_restores_hover() {
-    let enter = text(client.enter_bytes(7))
-    let leave = text(client.leave_bytes(7))
+    let enter = text(client.enter_bytes(7, false))
+    let leave = text(client.leave_bytes(7, false))
     assert(enter.contains("\u{1b}[?1003h"), "outer requests all-motion for 1003 children")
     assert(leave.contains("\u{1b}[?1003l"), "outer restores all-motion")
-    assert(!text(client.enter_bytes(0)).contains("1003"), "no mouse when disabled")
+    assert(!text(client.enter_bytes(0, false)).contains("1003"), "no mouse when disabled")
+}
+
+// At the console: button-event tracking in SGR alone, left the same way.
+fn test_console_requests_button_events_alone() {
+    let enter = text(client.enter_bytes(4, true))
+    let leave = text(client.leave_bytes(4, true))
+    assert(enter.ends_with("\u{1b}[?1002h\u{1b}[?1006h"), "console asks 1002 then 1006")
+    assert(!enter.contains("1000h") && !enter.contains("1003h"), "console asks no other tracking mode")
+    assert(leave.starts_with("\u{1b}[0m\u{1b}[?1006l\u{1b}[?1002l"), "console leaves 1006 then 1002")
+    assert(!leave.contains("1000l") && !leave.contains("1003l"), "console leaves nothing it did not ask")
+    assert(!text(client.enter_bytes(0, true)).contains("1002"), "no mouse at the console when disabled")
 }
 
 fn test_inner_tracking_and_encoding() {
@@ -37,6 +48,7 @@ fn test_inner_tracking_and_encoding() {
 
 fn main() -> int {
     test_outer_requests_and_restores_hover()
+    test_console_requests_button_events_alone()
     test_inner_tracking_and_encoding()
     print("PASS mouse-transport")
     0

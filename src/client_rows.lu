@@ -1228,7 +1228,8 @@ fn clipboard_under(warren: str, name: str, words_in: List[str], console: bool) -
     }
     type_text(mut r, "exit\r")
     if console {
-        // The console takes no mouse or paste modes, so it has none to leave.
+        // The console takes the mouse alone, no paste or focus modes; its
+        // leave bytes are console-mouse's to read.
         if !until_end(mut r, 10000) { close_run(r); return "the console client did not end" }
         pump(mut r, 100)
         let status = r.status

@@ -245,8 +245,10 @@ pub fn attach(target: str, create: bool) -> int {
     let termname = env.get("TERM") else ""
     let console = console_chosen(termname, env.get("WARREN_RENDER") else "")
     let pol = policy_for(termname, env.get("COLORTERM") else "", console)
-    // Bit 3: the outer terminal takes OSC 52 clipboard writes; never the console.
-    let features = if console then 0 else 15
+    // Bit 3: the outer terminal takes OSC 52 clipboard writes; never the
+    // console. The console takes the mouse alone (bit 2), in the one mode
+    // it serves (`enter_bytes`); no paste or focus reports.
+    let features = if console then 4 else 15
     let long = server.socket_path_problem(server.socket_path(server.runtime_dir()))
     if long.len > 0 {
         eprint("warren: the {long}")
@@ -265,7 +267,7 @@ pub fn attach(target: str, create: bool) -> int {
     var values = List[str]()
     env_lists(mut names, mut values)
     let cwd = env.cwd() else "/"
-    var t = take_terminal(file, features) else |e| {
+    var t = take_terminal(file, features, console) else |e| {
         hang_up(mut p)
         eprint("warren: cannot set up the terminal: {e}")
         return 1
