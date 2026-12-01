@@ -1400,8 +1400,12 @@ fn float_verb(mut s: Server, index: int, si: int, id: int, action: int, arg: int
     } else if action == config.A_PLACE_FLOAT {
         let w = s.sessions[si].layout.tabs[ti].floats[fi].cols
         let h = s.sessions[si].layout.tabs[ti].floats[fi].rows
-        layout.place_float(mut s.sessions[si].layout, id, cells_or_share(arg, cols), cells_or_share(count, area), w, h, cols,
-            area) else |e| { refusal = "{e}" }
+        if cells_or_share(arg, cols) + w - 1 > cols || cells_or_share(count, area) + h - 1 > area {
+            refusal = "past the area"
+        } else {
+            layout.place_float(mut s.sessions[si].layout, id, cells_or_share(arg, cols), cells_or_share(count, area), w, h,
+                cols, area) else |e| { refusal = "{e}" }
+        }
     } else if action == config.A_CENTER_FLOAT {
         layout.centre_float(mut s.sessions[si].layout, id, cols, area) else |e| { refusal = "{e}" }
     }
