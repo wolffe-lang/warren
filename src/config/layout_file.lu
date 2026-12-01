@@ -28,9 +28,30 @@ pub struct LeafFile {
     line: int,
 }
 
+/// One float of a tab, as a layout file gives it: its corner and its size
+/// (outside, the frame included), each in cells or, where its `_pct` flag
+/// is set, a percent of the tab area; whether it is maximised; the
+/// directory its pane starts in and its program's words, as a leaf's; and
+/// the line of its table (0 for a float not read from a file).
+pub struct FloatFile {
+    x: int,
+    x_pct: bool,
+    y: int,
+    y_pct: bool,
+    width: int,
+    width_pct: bool,
+    height: int,
+    height_pct: bool,
+    max: bool,
+    cwd: str,
+    command: List[str],
+    line: int,
+}
+
 /// One tab: its name (`named` false when the file gives none), its focused
-/// leaf from 1, its zoom flag, its tree's shape, and its leaves in tree
-/// order.
+/// pane from 1 (its leaves in tree order, then its floats), its zoom flag,
+/// its tree's shape, its leaves in tree order, whether its floats show, and
+/// its floats bottom first.
 pub struct TabFile {
     name: str,
     named: bool,
@@ -38,6 +59,8 @@ pub struct TabFile {
     zoomed: bool,
     shape: List[layout.ShapeNode],
     leaves: List[LeafFile],
+    floats_shown: bool,
+    floats: List[FloatFile],
 }
 
 /// A saved session's own table (`[session]`): its name, its start
@@ -211,7 +234,7 @@ fn lay_node(d: Toml, n: int, mut r: LayReading) -> bool {
 /// refusal set in `r`.
 fn lay_tab(d: Toml, e: int, mut r: LayReading, mut tabs: List[TabFile]) -> bool {
     var tab = TabFile { name: "", named: false, focus: 1, zoomed: false, shape: List[layout.ShapeNode](),
-        leaves: List[LeafFile]() }
+        leaves: List[LeafFile](), floats_shown: true, floats: List[FloatFile]() }
     var focus_line = 0
     for c in d.nodes[e].children {
         let key = d.nodes[c].key
