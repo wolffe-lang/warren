@@ -858,9 +858,64 @@ fn cells_of(word: str) -> int {
     n
 }
 
-// new-float's options that are surface but not built in this version.
-fn not_yet_float_flag(word: str) -> bool {
-    word == "-x" || word == "-y" || word == "-w" || word == "-h" || word == "-c" || word == "--"
+// new-float's usage.
+fn new_float_usage() -> str { "usage: new-float [-d] [-x COL] [-y ROW] [-w WIDTH] [-h HEIGHT]" }
+
+// One of new-float's corner or size options: its usage when its value is refused.
+fn float_option_usage(flag: str) -> str {
+    if flag == "-x" { return "usage: new-float -x COL: a column from 1, or 1% to 100%" }
+    if flag == "-y" { return "usage: new-float -y ROW: a row from 1, or 1% to 100%" }
+    if flag == "-w" { return "usage: new-float -w WIDTH: 4 columns or more, or 1% to 100%" }
+    "usage: new-float -h HEIGHT: 3 rows or more, or 1% to 100%"
+}
+
+// The least number of cells an option's value may give.
+fn float_option_least(flag: str) -> int {
+    if flag == "-w" { return 4 }
+    if flag == "-h" { return 3 }
+    1
+}
+
+// An option's value: N cells (at least `least`, at most 65535) as N, N% (1 to
+// 100) as -N, or 0 when it is neither.
+fn float_extent(word: str, least: int) -> int {
+    if word.ends_with("%") {
+        let digits = word.replace("%", "")
+        if digits.len + 1 != word.len { return 0 }
+        let n = number_of(digits)
+        if n < 1 || n > 100 { return 0 }
+        return 0 - n
+    }
+    let n = number_of(word)
+    if n < least || n > 65535 { return 0 }
+    n
+}
+
+/// new-float's corner and size from the option words its command keeps in
+/// `text` (`-x`, `-y`, `-w`, `-h`, each N cells or N%): eight ints, each
+/// value then 1 when it is a percent of the tab area, 0 when it is cells; a
+/// value not given is -1.
+pub fn float_rect(text: str) -> List[int] {
+    var out = List[int]()
+    while out.len < 8 {
+        (mut out).push(0 - 1)
+        (mut out).push(0)
+    }
+    let w = text.split(" ")
+    var i = 0
+    while i + 1 < w.len {
+        var at = 0 - 1
+        if w[i] == "-x" { at = 0 } else if w[i] == "-y" { at = 2 } else if w[i] == "-w" { at = 4 } else if w[i] == "-h" { at = 6 }
+        if at >= 0 {
+            let n = float_extent(w[i + 1], float_option_least(w[i]))
+            if n > 0 { out[at] = n } else if n < 0 {
+                out[at] = 0 - n
+                out[at + 1] = 1
+            }
+        }
+        i += 2
+    }
+    out
 }
 
 /// Every verb of the command line, the ones without arguments first.
@@ -912,14 +967,31 @@ pub fn command(line: str) -> Command {
     }
     if v == "new-float" {
         var detached = false
+        var words = ""
+        var seen = ""
         var i = 1
         while i < w.len {
-            if not_yet_float_flag(w[i]) { return refused("usage: new-float {w[i]}: not in this version") }
-            if w[i] != "-d" || detached { return refused("usage: new-float [-d]") }
-            detached = true
-            i += 1
+            let f = w[i]
+            if f == "-c" || f == "--" { return refused("usage: new-float {f}: from a shell only") }
+            if f == "-d" {
+                if detached { return refused(new_float_usage()) }
+                detached = true
+                i += 1
+            } else if f == "-x" || f == "-y" || f == "-w" || f == "-h" {
+                let why = float_option_usage(f)
+                if seen.contains(f + ",") || i + 1 >= w.len { return refused(why) }
+                if float_extent(w[i + 1], float_option_least(f)) == 0 { return refused(why) }
+                if words.len > 0 { words = words + " " }
+                words = words + f + " " + w[i + 1]
+                seen = seen + f + ","
+                i += 2
+            } else {
+                return refused(new_float_usage())
+            }
         }
-        return command_of(A_NEW_FLOAT, if detached then 1 else 0)
+        var c = command_of(A_NEW_FLOAT, if detached then 1 else 0)
+        c.text = words
+        return c
     }
     if v == "move-float" || v == "resize-float" {
         let usage = "usage: " + v + " left|right|up|down [N]"
