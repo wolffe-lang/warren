@@ -33,9 +33,12 @@ the same parser, so a verb and its `:` line always mean the same action:
 `split-right`, `split-down`, `focus-next`, `zoom`, `equalize`, `close-pane`,
 `new-tab`, `close-tab`, `next-tab`, `previous-tab`, `focus DIRECTION`,
 `resize DIRECTION [N]`, `select-tab N`, `rename-tab NAME`, `kill-session`,
-`rename-session NAME`, `detach`, `lock`, `source [FILE]`, `layout save NAME`
-and `layout load NAME`. A command line verb takes `-t TARGET` anywhere after
-the verb, at most once, except `source`, which takes none.
+`rename-session NAME`, `detach`, `lock`, `source [FILE]`, `layout save NAME`,
+`layout load NAME`, and the ten float verbs (Floats, below): `new-float`,
+`toggle-floats`, `show-floats`, `hide-floats`, `move-float`, `resize-float`,
+`place-float`, `center-float`, `float-pane` and `embed-pane`. A command line
+verb takes `-t TARGET` anywhere after the verb, at most once, except `source`,
+which takes none.
 
 - `kill-session` ends the target's session: every pane's program hangs up and
   every client attached to it is told the session ended. Ending the last
@@ -69,8 +72,8 @@ session's start directory. The verbs also take
 `-- CMD [ARG...]`, the program it runs (else the configured shell); every word
 after `--` is the program's, `-t` and `-c` among them. `new-session` takes
 `-c DIR` alone. A relative DIR is read from the directory `warren` was run in.
-Each of these verbs prints the id of the pane it made (`p7`) and a newline;
-`new-session` prints its name.
+Each of these verbs, and `new-float`, prints the id of the pane it made
+(`p7`) and a newline; `new-session` prints its name.
 
 CMD runs as the words given, with no shell in between: `warren split-right --
 vim 'my notes.txt'` gives vim one argument, and `$HOME` in a word stays
@@ -87,9 +90,10 @@ pane as a shell that exits does. `-c` and `--` belong to a shell's words: the
 A command line verb acts on its target's pane as a key would on the focused
 pane, and then leaves the session's focus and its active tab where they were,
 except for the verbs whose purpose is to move them: `focus`, `focus-next`,
-`zoom`, `select-tab`, `next-tab` and `previous-tab`. So `warren split-right
--t work` splits `work`'s focused pane and keeps that pane focused, where tmux
-would focus the new one.
+`zoom`, `select-tab`, `next-tab` and `previous-tab`; and `new-float`, whose
+float takes the focus unless `-d` is given. So `warren split-right -t work`
+splits `work`'s focused pane and keeps that pane focused, where tmux would
+focus the new one.
 
 Other differences from tmux, on purpose: a creating verb always prints the id
 it made (tmux prints it only with `-P`), and `-- CMD` runs the words given as
@@ -99,6 +103,52 @@ the program's arguments where tmux runs a command through `sh -c`.
 version on one line and exits 0, before any verb is looked up and without a
 server. The version is the one `src/wolf.pkg` names; with any other argument
 `--version` is a usage error, status 2.
+
+## Floats
+
+A float is a pane drawn over its tab's tiled panes, in a frame of its own
+(SERVER.md, Floats). Ten verbs make, move and put away floats. Each takes
+`-t TARGET`, and at the `:` line acts on the focused pane.
+
+| verb | what it does |
+|---|---|
+| `new-float [-d]` | a float in the target's tab (a session's target is its active tab, a tab's that tab, a pane's its tab): the configured shell, in the target pane's directory, at the default rect (half the tab area each way with its frame, centred, or 2 columns right and 1 row down from a float already there), on top; prints its id. It takes the focus, and its tab becomes the active tab, unless `-d` is given: then the focused pane keeps the focus, a focused float stays on top, and the active tab does not change. It counts in the session's 32 panes and is refused as a split is |
+| `toggle-floats` | shows the tab's floats, or hides them; in a tab with none it makes one, as the prefix's `f` does |
+| `show-floats`, `hide-floats` | the toggle's two one-way forms, for a script that must know which way it went. Showing focuses the most recently focused float, hiding the most recently focused tiled pane; in a tab with no floats, nothing changes |
+| `move-float DIRECTION [N]` | moves the float N cells (2 columns or 1 row when N is not given), held inside the tab area |
+| `resize-float DIRECTION [N]` | moves the float's edge on DIRECTION's side N cells (2 columns or 1 row when N is not given): outward for a positive N, inward for a negative one (`-N`), never below a float's minimum or past the area |
+| `place-float COL ROW` | puts the float's top-left corner at column COL and row ROW of the tab area (from 1), at its size; a corner that would put the float past the area is held so that the float lies inside it. A COL or ROW that is not a position (0, a negative number, a share past 100%, a word) is refused, status 2: `usage: place-float COL ROW` |
+| `center-float` | centres the float in the tab area, at its size |
+| `float-pane` | makes a tiled pane a float at the default rect; a float is left as it is. The tab's last tiled pane is refused |
+| `embed-pane` | tiles the float beside the tab's most recently focused tiled pane |
+
+DIRECTION is `left`, `right`, `up` or `down`, as for `focus` and `resize`. N,
+COL and ROW are cells, or `N%`, a share of the tab area (from 1% to 100%): its
+width for a column or a left or right count, its height for a row or an up or
+down count. A share is never less than one cell. Only `resize-float`'s N may be
+negative (`-N` or `-N%`); N is never 0.
+
+`zoom` on a float maximises it to the whole tab area, and `zoom` again puts it
+back, as the prefix's `z` does; the tab is not zoomed. On a tiled pane `zoom`
+zooms the tab as it always has. There is no `maximise-float`.
+
+`move-float`, `resize-float`, `place-float`, `center-float` and `embed-pane`
+need a float: aimed at a tiled pane, each is refused with status 1 and
+`warren: move-float: not-a-float` (the verb's own name), and nothing changes.
+At the `:` line the hint line says `not-a-float`. Float mode's keys (prefix
+`m`; SERVER.md) say `no float focused` instead, since a key has no target.
+
+The float verbs act on their target where it is in the tab's stack. Other
+command line verbs focus their target for the length of the verb and then put
+the focus back, but focusing a float raises it, and a raise would outlast the
+verb. So `warren move-float -t p5 right` moves `p5` and leaves it under any
+float that was over it.
+
+`new-float` takes `-t` and `-d` only in this version. Its other options are
+named and refused, each with status 2, and nothing is made:
+`usage: new-float -x: not in this version`, and the same for `-y`, `-w`, `-h`,
+`-c` and `--`. They will place and size the float, start it in a directory,
+and run a command in it.
 
 ## `send-keys [-t TARGET] [-l] [--] KEY...`
 
@@ -215,11 +265,28 @@ ID      = "s" N | "t" N | "p" N | "%" N
 - Otherwise the text is parted at its last `:` into a session's name and a
   tab. The tab is a 1-based index when it is digits alone, else a tab's name.
   A last `.` in the tab parts off a pane only when digits follow it: the
-  pane's 1-based index in the tab's tree order (a split's first side before
-  its second).
+  pane's 1-based index in the tab. The tab's tiled panes come first, in tree
+  order (a split's first side before its second); its floats follow, in the
+  order the tab made them.
 - With no `-t`, a verb run inside a pane acts on that pane (the client sends
   its `WARREN_PANE`). Outside any pane, with exactly one session, it acts on
   that session's focused pane.
+
+A float's index is the order it was made in, not where it is in the stack.
+Raising a float (focusing it, or float mode's `o`) moves no index. Take a tab
+`work:1` with two tiled panes `p1` and `p2`, and two floats: `p5`, made first,
+and `p6`, made next and so drawn on top. `work:1.1` is `p1`, `work:1.2` is
+`p2`, `work:1.3` is `p5` and `work:1.4` is `p6`. Focusing `p5` raises it over
+`p6`, and `work:1.3` is still `p5`.
+
+The floats in `list --json` will come in the order they are drawn, bottom
+first, once its schema carries them (it does not yet; schema 2 lists tiled
+panes only). That order is the screen's, so after the raise above it lists
+`p6` and then `p5`. The two orders differ on purpose. A target is something a
+script holds and uses later, and an index that moved with every raise would
+name a different pane after any click. A listing reports what is on the
+screen now. A script that needs to follow one float through raises should
+use its id.
 
 A target that leads nowhere is refused, status 1, by one of these names:
 `no-such-session`, `no-such-tab`, `no-such-pane`, `malformed` (an empty
