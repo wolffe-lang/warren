@@ -140,6 +140,27 @@ higher state, so it catches a float that holds much more. It cannot catch a
 quarter more from the lower state; that is a bound on live bytes, not on
 resident size.
 
+`float-live-bound` is that bound. With the live-bytes counter
+(`tools/vt/live_bytes.c`) preloaded into the server, each of 31 floats beside
+one tiled pane holds 412,621 bytes of live heap, the same in every take, and
+within 0.5% of that in either state (`MEASURE float-live-bound`). The row
+holds a float under 433,253 bytes, that figure plus 5%. In the lower state a
+float holds more live than it costs resident: part of what it holds is never
+touched, so never resident.
+
+What the counter sees: every block asked for through malloc, calloc,
+realloc, posix_memalign, aligned_alloc, memalign and valloc, at its usable
+size, less each block freed. These are all the allocation entries warren
+imports on Linux. Apart, it counts the anonymous memory the server maps
+itself with mmap or mmap64: its runtime's signal stacks, 64 KiB, the same at
+1 float and at 32. What it does not see: thread stacks, which glibc maps
+inside pthread_create; glibc's own bookkeeping; and what the kernel holds for
+the server, such as page tables and the ptys' buffers. The gate's
+`live-bytes-counter` step checks the counter on its own. Two threads allocate
+known blocks through each entry, and the counter must read them back, then
+the start again once they are freed, and must count a mapping and its unmap.
+The counter is for Linux with glibc only.
+
 A reused slot keeps nothing of the pane before it. The next pane takes the
 first free slot. Its emulator is reset as a new one (`vt.reuse`): a full
 reset, the window title and the reported directory forgotten (a reset inside
