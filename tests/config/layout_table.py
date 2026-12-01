@@ -13,7 +13,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-CASES = 62
+CASES = 83
 REFUSAL = re.compile(r'^(\d+) \S')
 
 
