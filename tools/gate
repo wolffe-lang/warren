@@ -268,8 +268,8 @@ pane_rows() (
   rc=0
   "$root/target/native/pane-rows" "$root/target/native/warren" || rc=1
   rows=(pane-limit float-pane-limit)
-  if [ "$mode" = linux ]; then rows+=(split-close-cycles pane-cost pane-cost-tabs float-rss-flat pane-cost-floats float-cost-bound); fi
-  "$root/target/native/pane-rows" "$root/target/native/warren" "${rows[@]}" || rc=1
+  if [ "$mode" = linux ]; then rows+=(split-close-cycles pane-cost pane-cost-tabs float-rss-flat pane-cost-floats float-cost-bound float-live-bound); fi
+  WARREN_LIVE_SO="$root/target/native/live-bytes.so" "$root/target/native/pane-rows" "$root/target/native/warren" "${rows[@]}" || rc=1
   exit "$rc"
 )
 step pane-build "$WOLF" build --deny-warnings src/pane_rows.lu -o "$root/target/native/pane-rows"
