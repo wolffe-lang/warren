@@ -515,6 +515,88 @@ fn listing(mut t: Tally) {
     row(mut t, "json-escapes-and-null-pid", json_is(odd, esc))
 }
 
+// ---- floats: targets, the verbs, the options not in this version ----
+
+// `world` with two floats in t1, p7 made before p8, at their insides.
+fn floating() -> cmd.Snapshot {
+    var w = world()
+    var fs = List[cmd.PaneView]()
+    (mut fs).push(pane(7, 22, 38, 9, 4207, "float"))
+    (mut fs).push(pane(8, 30, 20, 5, 4208, "float"))
+    w.sessions[0].tabs[0].floats = fs
+    w
+}
+
+fn parsed(line: str, action: int, arg: int, count: int) -> str {
+    let c = config.command(line)
+    if !c.ok { return "'{line}' refused: {c.why}" }
+    if c.action != action || c.arg != arg || c.count != count {
+        return "'{line}' read as {c.action}/{c.arg}/{c.count}, not {action}/{arg}/{count}"
+    }
+    ""
+}
+
+fn refused_as(line: str, why: str) -> str {
+    let c = config.command(line)
+    if c.ok { return "'{line}' accepted" }
+    if c.why != why { return "'{line}' refused '{c.why}', not '{why}'" }
+    ""
+}
+
+fn floats(mut t: Tally) {
+    let f = floating()
+    // Floats come after the tab's tiled panes, in the order they were made.
+    row(mut t, "target-index-floats", either(leads(f, "work:1.3", 0, 1, 1, 7), leads(f, "work:1.4", 0, 1, 1, 8)))
+    row(mut t, "target-index-past-floats", refuses(f, "work:1.5", 0, "no-such-pane"))
+    row(mut t, "target-float-by-id", leads(f, "p8", 0, 1, 1, 8))
+    // A verb run in a float, with no target, acts on that float.
+    row(mut t, "target-float-caller", leads(f, "", 7, 1, 1, 7))
+    // list --json (schema 2) does not show floats: its text is the same.
+    row(mut t, "json-floats-unchanged", json_is(f, cmd.list_json(world())))
+    var why = ""
+    why = either(why, parsed("toggle-floats", config.A_FLOATS, 0, 1))
+    why = either(why, parsed("show-floats", config.A_SHOW_FLOATS, 0, 1))
+    why = either(why, parsed("hide-floats", config.A_HIDE_FLOATS, 0, 1))
+    why = either(why, parsed("new-float", config.A_NEW_FLOAT, 0, 1))
+    why = either(why, parsed("new-float -d", config.A_NEW_FLOAT, 1, 1))
+    why = either(why, parsed("move-float right", config.A_MOVE_FLOAT, 1, 2))
+    why = either(why, parsed("move-float up", config.A_MOVE_FLOAT, 2, 1))
+    why = either(why, parsed("move-float down 3", config.A_MOVE_FLOAT, 3, 3))
+    why = either(why, parsed("resize-float right 4", config.A_RESIZE_FLOAT, 1, 4))
+    why = either(why, parsed("resize-float down", config.A_RESIZE_FLOAT, 3, 1))
+    why = either(why, parsed("place-float 10 3", config.A_PLACE_FLOAT, 10, 3))
+    why = either(why, parsed("place-float 50% 25%", config.A_PLACE_FLOAT, 0 - 50, 0 - 25))
+    why = either(why, parsed("center-float", config.A_CENTER_FLOAT, 0, 1))
+    why = either(why, parsed("float-pane", config.A_FLOAT_PANE, 0, 1))
+    why = either(why, parsed("embed-pane", config.A_EMBED_PANE, 0, 1))
+    why = either(why, refused_as("centre-float", "unknown command: centre-float"))
+    why = either(why, refused_as("maximise-float", "unknown command: maximise-float"))
+    why = either(why, refused_as("move-float sideways", "usage: move-float left|right|up|down [N]"))
+    why = either(why, refused_as("move-float right 0", "usage: move-float left|right|up|down [N]"))
+    why = either(why, refused_as("place-float 10", "usage: place-float COL ROW"))
+    why = either(why, refused_as("new-float now", "usage: new-float [-d]"))
+    why = either(why, refused_as("show-floats now", "show-floats takes no arguments"))
+    // The shell reads each the same way, with its target.
+    let lines = "toggle-floats|show-floats|hide-floats|new-float|new-float -d|move-float right|move-float down 3|resize-float right 4|place-float 10 3|place-float 50% 25%|center-float|float-pane|embed-pane|centre-float|maximise-float|move-float sideways|place-float 10|new-float now"
+    for line in lines.split("|") {
+        why = either(why, same(line))
+    }
+    let v = verb("move-float -t p7 right 4")
+    if !v.ok || v.target != "p7" || v.command.action != config.A_MOVE_FLOAT || v.command.count != 4 {
+        why = either(why, "'move-float -t p7 right 4' read as {v.ok} '{v.target}' {v.command.action}/{v.command.count}: {v.why}")
+    }
+    row(mut t, "float-verbs-parse", why)
+    // new-float's options that are surface but not built yet: refused by name,
+    // never ignored, from the shell and from the command line alike.
+    for flag in ["x", "y", "w", "h"] {
+        row(mut t, "float-new-not-yet-{flag}",
+            either(usage("new-float -{flag} 3", "usage: new-float -{flag}: not in this version"),
+                refused_as("new-float -{flag} 3", "usage: new-float -{flag}: not in this version")))
+    }
+    row(mut t, "float-new-not-yet-c", usage("new-float -c /tmp", "usage: new-float -c: not in this version"))
+    row(mut t, "float-new-not-yet-cmd", usage("new-float -- htop", "usage: new-float --: not in this version"))
+}
+
 fn main() -> int {
     var t = Tally { rows: 0, failed: 0 }
     ids(mut t)
@@ -525,6 +607,7 @@ fn main() -> int {
     send_keys_parse(mut t)
     capture_parse(mut t)
     listing(mut t)
+    floats(mut t)
     print("CMD-ROWS rows={t.rows} failed={t.failed}")
     if t.failed > 0 { return 1 }
     0
