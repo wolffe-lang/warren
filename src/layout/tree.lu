@@ -232,6 +232,7 @@ fn one_pane_tab(id: int, pane: int, name: str) -> Tab {
         focus_order: order,
         floats: List[Float](),
         floats_shown: true,
+        made: 0,
     }
 }
 
