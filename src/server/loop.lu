@@ -4741,12 +4741,18 @@ pub fn serve() -> int {
     // A row may shorten the reply buffer's wait, never lengthen it.
     var reply_wait = (env.get("WARREN_REPLY_WAIT_MS") else "0").to_int() else 0
     if reply_wait <= 0 || reply_wait > REPLY_WAIT_MS { reply_wait = REPLY_WAIT_MS }
+    // wr17 dev (measurement only): WR17_NUDGE bytes taken from the runtime's region before the connections, to move
+    // the heap's layout without changing what the server holds.
+    var nudge = List[byte]()
+    let nudge_n = (env.get("WR17_NUDGE") else "0").to_int() else 0
+    if nudge_n > 0 { (mut nudge).reserve(nudge_n) }
     var conns = List[Conn]()
     var i = 0
     while i < MAX_CONNECTIONS {
         (mut conns).push(new_conn())
         i += 1
     }
+    if nudge.len > MAX_CONNECTIONS { eprint("") }
     // The key table. The prefix it is read with is the settings' (warren.toml's
     // [keys] prefix), so `source` changes it without a new table.
     let keys = config.defaults()
