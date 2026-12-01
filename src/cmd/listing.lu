@@ -1,7 +1,9 @@
 //! member: true
 //! `warren list --json`: the server's sessions, tabs and panes as one JSON
-//! object, schema 2 (docs/CLI.md): schema 1 and each pane's working
-//! directory with its source. Pure: built from a target.Snapshot.
+//! object, schema 3 (docs/CLI.md): schema 2 and each tab's floats, after its
+//! tiled panes in the order they are drawn (bottom first), each pane saying
+//! whether it is a float and its place in the stack. Pure: built from a
+//! target.Snapshot.
 //! Strings are written with a quote and a backslash escaped and every byte
 //! below 0x20, and 0x7f, as `\u00XX`; other UTF-8 as it is. A pane with no
 //! program has a null pid. Field order is fixed, so two listings of one
@@ -36,7 +38,7 @@ fn put_text_field(mut out: List[byte], name: str, value: str) {
     put_quoted(mut out, value)
 }
 
-fn put_pane(mut out: List[byte], p: PaneView, index: int) {
+fn put_pane(mut out: List[byte], p: PaneView, index: int, z: int) {
     put(mut out, "{{\"id\":\"{format_id(ID_PANE, p.id)}\",\"index\":{index},\"col\":{p.col},\"row\":{p.row},")
     put(mut out, "\"cols\":{p.cols},\"rows\":{p.rows},\"pid\":")
     if p.pid < 0 { put(mut out, "null") } else { put(mut out, "{p.pid}") }
@@ -46,7 +48,8 @@ fn put_pane(mut out: List[byte], p: PaneView, index: int) {
     put_text_field(mut out, "cwd", p.cwd)
     put(mut out, ",")
     put_text_field(mut out, "cwd_source", p.cwd_source)
-    put(mut out, "}}")
+    let is_float = if z > 0 then "true" else "false"
+    put(mut out, ",\"float\":{is_float},\"z\":{z}}}")
 }
 
 fn put_tab(mut out: List[byte], t: TabView, index: int) {
@@ -57,10 +60,26 @@ fn put_tab(mut out: List[byte], t: TabView, index: int) {
     var i = 0
     while i < t.panes.len {
         if i > 0 { put(mut out, ",") }
-        put_pane(mut out, t.panes[i], i + 1)
+        put_pane(mut out, t.panes[i], i + 1, 0)
         i += 1
     }
-    put(mut out, "]}}")
+    // A tab's floats in the order they are drawn, bottom first: each its z
+    // from 1, and the index a target names (after the tiled panes, in the
+    // order the tab made them).
+    var z = 0
+    while z < t.stack.len {
+        var k = 0
+        while k < t.floats.len {
+            if t.floats[k].id == t.stack[z] {
+                if t.panes.len + z > 0 { put(mut out, ",") }
+                put_pane(mut out, t.floats[k], t.panes.len + k + 1, z + 1)
+            }
+            k += 1
+        }
+        z += 1
+    }
+    let shown = if t.floats_shown then "true" else "false"
+    put(mut out, "],\"floats_shown\":{shown}}}")
 }
 
 fn put_session(mut out: List[byte], s: SessionView) {
@@ -77,10 +96,10 @@ fn put_session(mut out: List[byte], s: SessionView) {
     put(mut out, "]}}")
 }
 
-/// The schema-2 listing of `snap`, one line without its newline.
+/// The schema-3 listing of `snap`, one line without its newline.
 pub fn list_json(snap: Snapshot) -> str {
     var out = List[byte]()
-    put(mut out, "{{\"schema\":2,\"sessions\":[")
+    put(mut out, "{{\"schema\":3,\"sessions\":[")
     var i = 0
     while i < snap.sessions.len {
         if i > 0 { put(mut out, ",") }
