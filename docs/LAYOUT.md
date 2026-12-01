@@ -232,6 +232,13 @@ shows unmaximised, and leave it unmaximised; in an area below `4x3` they and
   and gives it focus; `focus_previous` lowers the focused float to the
   bottom and gives focus to the top one. Each walks every float, and one
   undoes the other's z-order.
+- **The order floats were made.** Each float keeps its place in the order
+  its tab made floats (`new_float`, `new_float_at`, and `float_pane`, which
+  makes a float of a tiled pane, each count one). `floats_made(layout, tab)`
+  answers the floats' panes in that order, which no raise, lower, move or
+  show changes; `floats(layout, tab)` answers them bottom first. The command
+  line's index target counts a tab's floats in the first order (CLI.md,
+  Targets). The dump does not carry it.
 - **What a cell holds.** `float_rects(layout, tab, cols, rows)` answers each
   float's shown rect, bottom first, the zero rect where it does not show;
   `float_inside(rect)` its rect less the frame. `float_at(layout, tab, cols,
