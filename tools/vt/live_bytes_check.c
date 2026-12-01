@@ -1,8 +1,9 @@
 // tools/vt/live_bytes_check.c: the live-bytes counter's own check (the gate's live-bytes-counter step, Linux).
 // Run under the counter (LD_PRELOAD=live_bytes.so WARREN_LIVE_FILE=FILE WARREN_LIVE_ANY=1). Two threads allocate
 // blocks of known sizes through every entry the counter hooks; the file must read the start plus their usable sizes
-// within 4 KiB, and its aligned-bytes the start plus those of the aligned blocks; freed, the start again; a 1 MiB anonymous mapping moves the mapped figure by 1 MiB, and its munmap
-// moves it back. Prints `PASS live-bytes-counter ...` or `FAIL live-bytes-counter ...` and exits 0 or 1.
+// within 4 KiB, and its aligned-bytes the start plus those of the aligned blocks; freed, the start again; a 1 MiB
+// anonymous mapping (through mmap, then through mmap64) moves the mapped figure by 1 MiB, and its munmap moves it
+// back. Prints `PASS live-bytes-counter ...` or `FAIL live-bytes-counter ...` and exits 0 or 1.
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <malloc.h>
@@ -49,6 +50,18 @@ static struct reading read_file(const char *path) {
     return r;
 }
 
+// A block the compiler must keep. Its address goes to a volatile, so the call stays even though nothing reads the
+// block: at -O2 a malloc whose block is only cleared and freed is dropped whole, and the counter then sees no call
+// (the check's first reading found no file on its first Linux run for that reason).
+static void *volatile kept;
+
+static void *block(size_t n) {
+    void *p = malloc(n);
+    if (p) memset(p, 0, n);
+    kept = p;
+    return p;
+}
+
 struct work {
     void *blocks[BLOCKS];
     unsigned long long usable, aligned;
@@ -92,8 +105,7 @@ int main(void) {
         return 1;
     }
     // A first block, so that the counter has written once before the start is read.
-    void *first = malloc(8192);
-    memset(first, 0, 8192);
+    void *first = block(8192);
     struct reading r0 = read_file(path);
     if (!r0.ok) {
         printf("FAIL live-bytes-counter no reading in %s (is the counter preloaded?)\n", path);
@@ -130,17 +142,27 @@ int main(void) {
     size_t mib = 1 << 20;
     void *m = mmap(NULL, mib, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     // A block after the mapping, so that the counter writes the mapped figure.
-    void *after = malloc(8192);
-    memset(after, 0, 8192);
+    void *after = block(8192);
     struct reading r3 = read_file(path);
     if (!why[0] && (m == MAP_FAILED || !r3.ok || diff(r3.mapped, r0.mapped) != (long long)mib))
         snprintf(why, sizeof why, "after a 1 MiB mapping: mapped %llu, was %llu", r3.mapped, r0.mapped);
     if (m != MAP_FAILED) munmap(m, mib);
     free(after);
-    void *last = malloc(8192);
+    void *last = block(8192);
     struct reading r4 = read_file(path);
     if (!why[0] && (!r4.ok || r4.mapped != r0.mapped))
         snprintf(why, sizeof why, "after its munmap: mapped %llu, was %llu", r4.mapped, r0.mapped);
+#ifdef __GLIBC__
+    // The same through mmap64, a name of its own in glibc's symbol table that warren imports beside mmap.
+    void *m64 = mmap64(NULL, mib, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    struct reading r5 = read_file(path);
+    if (!why[0] && (m64 == MAP_FAILED || !r5.ok || diff(r5.mapped, r0.mapped) != (long long)mib))
+        snprintf(why, sizeof why, "after a 1 MiB mmap64 mapping: mapped %llu, was %llu", r5.mapped, r0.mapped);
+    if (m64 != MAP_FAILED) munmap(m64, mib);
+    struct reading r6 = read_file(path);
+    if (!why[0] && (!r6.ok || r6.mapped != r0.mapped))
+        snprintf(why, sizeof why, "after the mmap64 mapping's munmap: mapped %llu, was %llu", r6.mapped, r0.mapped);
+#endif
     free(last);
     free(first);
     if (why[0]) {
