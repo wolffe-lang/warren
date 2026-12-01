@@ -327,7 +327,9 @@ are written and read through this form.
 
 A layout file is one session's tabs as TOML, written by `layout save` and
 read by `layout load` and `new-session -l` (CLI.md). It holds at most
-1,048,576 bytes and 32 leaves, across all its tabs.
+1,048,576 bytes and 32 leaves and floats, across all its tabs. A session with
+no floats is written as version 1, as before floats; one with a float is
+written as version 2, which adds each tab's floats (below).
 
 ```toml
 # warren layout
@@ -357,8 +359,8 @@ share = 5000
 cwd = "~/mail"
 ```
 
-- **The file.** `version = 1` is required. `active` is the active tab's index
-  from 1 (default 1). At least one `[[tab]]`.
+- **The file.** `version` is required, 1 or 2. `active` is the active tab's
+  index from 1 (default 1). At least one `[[tab]]`.
 - **A saved session's table.** A file warren saves for a session (CLI.md,
   Saved sessions) has one more table, `[session]`, after `active`: `name`, a
   name a session may hold (not empty, no `/`, no control byte); `cwd`, the
@@ -368,8 +370,42 @@ cwd = "~/mail"
   size, and a pane that names no directory starts in the table's `cwd`
   (`new-session -l` also starts the session there unless `-c` is given).
 - **A tab** takes `name` (default empty, as a new tab's), `focus`, its
-  focused leaf's index from 1 in tree order (default 1), `zoomed` (default
-  false), and its tree under `root`.
+  focused pane's index from 1 (default 1), `zoomed` (default false), and its
+  tree under `root`. `focus` counts the tree's leaves in tree order, then the
+  tab's floats in file order.
+- **A tab's floats** (version 2 only; `floats need version 2` in a version 1
+  file). `floats = "shown"` or `"hidden"` (default shown), then one
+  `[[tab.float]]` a float, bottom first:
+
+  ```toml
+  floats = "shown"
+
+  [[tab.float]]
+  x = 21
+  y = 6
+  width = 40
+  height = 11
+  max = false
+
+  [[tab.float]]
+  x = "10%"
+  y = "25%"
+  width = "50%"
+  height = "50%"
+  max = true
+  cwd = "~/notes"
+  command = ["less", "TODO"]
+  ```
+
+  `x`, `y`, `width` and `height` are required: the top-left corner and the
+  size, frame included, each cells (an integer) or a percent of the tab area
+  (`"25%"`, 1% to 100%) read when the file is loaded, as `place-float` reads
+  one. A float is at least 4 columns by 3 rows, and no corner or side is past
+  65535. `max` (default false) maximises it. `cwd` and `command` are a leaf's.
+  A float that is larger than the tab area it loads into, or that would lie
+  past it, keeps the rect the file gives and is shown held inside the area,
+  never refused; on a larger client it shows whole. `load_float` in
+  `src/server/loop.lu` is the one place this is decided.
 - **A node** is a split or a leaf. A split has `split = "cols"` or `"rows"`
   (the dump's words), may set `share` (1 to 9999, the dump's unit; default
   5000), and needs both tables `first` and `second`. A leaf is any node table
@@ -392,9 +428,10 @@ cwd = "~/mail"
   what is refused. `tests/config/layout.table` holds each one.
 - **Writing.** The text is canonical: the header comment, `version` and
   `active`, the `[session]` table when there is one, then each tab with
-  `name`, `focus` and `zoomed` always written,
-  then its nodes in preorder, each header followed by its keys in a fixed
-  order. A string escapes `"`, `\`, U+0000 to U+001F and U+007F, and nothing
+  `name`, `focus` and `zoomed` always written (and `floats` when it has a
+  float), then its nodes in preorder, each header followed by its keys in a
+  fixed order, then its floats bottom first, each at the rect it keeps, in
+  cells (its maximised state is `max`, apart from the rect). A string escapes `"`, `\`, U+0000 to U+001F and U+007F, and nothing
   else. A leaf gets `cwd` unless its pane is at its session's start directory
   with nothing reported for it (no OSC 7, no /proc): such a pane is written
   without one and starts where the loading session starts. A pane started in a
@@ -426,13 +463,17 @@ file save writes, load reads.
 prints each new tab's id, one a line. From a shell the active tab and the
 focus stay; at the `:` line the first new tab becomes active, as `:new-tab`'s
 does. The file's `active` is not used. `new-session -l NAME` makes a session
-whose tabs, focus, zoom and active tab are the file's.
+whose tabs, focus, zoom and active tab are the file's. Each tab's floats are
+made after its tiled panes, bottom first, so their creation order (the order
+a target's index counts) is the file's; then each is maximised and the tab's
+floats hidden as the file says, and the tab's focus put on the pane the file
+names.
 
 A refused load changes nothing. Before anything is made it checks the file
-(by line); every leaf's directory and program (by line, as `-c` and `--` are);
-the session's 32-pane cap; every leaf getting at least one cell at the
-session's size (`too small for this layout at 80x24`); and the memory budget
-for all the leaves together. All slots are held before the first spawn, and
+(by line); every leaf's and float's directory and program (by line, as `-c`
+and `--` are); the session's 32-pane cap, floats counted; every leaf and float
+getting at least one cell at the session's size (`too small for this layout at
+80x24`); and the memory budget for all of them together. All slots are held before the first spawn, and
 the verb waits while slots are made, as `split` does. A refusal spends no pane
 or tab id. A spawn that fails after the checks ends the panes this load made
 and closes its tabs; their ids stay spent.
