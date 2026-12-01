@@ -381,7 +381,8 @@ file may contain screen/scrollback secrets; v1 saves
 only layout and working-directory metadata, not running programs.
 
 Saved sessions (CLI.md, Saved sessions). A server takes the start lock, makes
-every saved session again, writes `last-restore` (after the starting client's
+every saved session again (as `new-session -l` makes one, floats included:
+LAYOUT.md, Loading), writes `last-restore` (after the starting client's
 token, `WARREN_START_TOKEN`, which it then drops from its environment) and
 appends to `restore.log`, and only then binds its socket: a client that dials
 finds the sessions made, and the client that started it prints what was
@@ -647,7 +648,8 @@ the hint line says `no float focused` for 2 s. The hints come from the key table
 at 80 columns. Locked mode passes `m`, as it passes every key.
 
 The float verbs (CLI.md, Floats) do the same from the command line and from a
-shell, on a target: `new-float [-d]`, `toggle-floats`, `show-floats`,
+shell, on a target: `new-float [-d] [-x COL] [-y ROW] [-w WIDTH] [-h HEIGHT]`
+(and, from a shell, `-c DIR` and `-- CMD`), `toggle-floats`, `show-floats`,
 `hide-floats`, `move-float`, `resize-float`, `place-float`, `center-float`,
 `float-pane` and `embed-pane`. Sent from a shell they act on the target float
 without focusing it, so the stack is not changed by a verb that does not
