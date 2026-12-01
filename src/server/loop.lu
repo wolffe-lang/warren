@@ -2835,7 +2835,7 @@ fn command_message(mut s: Server, index: int, kind: int, body: List[byte]) {
                     } else {
                         status = 0
                         err = ""
-                        if (a == config.A_SPLIT || a == config.A_NEW_TAB) && slot_of(s, made) >= 0 {
+                        if (a == config.A_SPLIT || a == config.A_NEW_TAB || a == config.A_NEW_FLOAT) && slot_of(s, made) >= 0 {
                             out = cmd.format_id(cmd.ID_PANE, made) + "\n"
                         }
                     }
