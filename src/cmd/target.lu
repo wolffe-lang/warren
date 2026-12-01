@@ -1,7 +1,8 @@
 //! member: true
 //! What a target names. A verb's target is an id, or a session's name with
-//! an optional tab (a 1-based index, or a name) and pane (a 1-based index in
-//! the tab's tree order): `SESSION[:TAB[.PANE]]`. It is resolved over a
+//! an optional tab (a 1-based index, or a name) and pane (a 1-based index:
+//! the tab's tiled panes in tree order, then its floats in the order they
+//! were made): `SESSION[:TAB[.PANE]]`. It is resolved over a
 //! snapshot of the server's sessions, so the rule is pure and is held by
 //! rows on every machine.
 
@@ -92,6 +93,9 @@ fn pane_with_id(snap: Snapshot, id: int) -> Resolved {
             for p in t.panes {
                 if p.id == id { return led(s.id, t.id, p.id) }
             }
+            for f in t.floats {
+                if f.id == id { return led(s.id, t.id, f.id) }
+            }
         }
     }
     refusal("no-such-pane")
@@ -132,7 +136,9 @@ fn in_session(s: SessionView, rest: str) -> Resolved {
     if found < 0 { return refusal("no-such-tab") }
     if pane_part.len == 0 { return led(s.id, s.tabs[found].id, s.tabs[found].focus) }
     let n = digits_of(pane_part)
-    if n < 1 || n > s.tabs[found].panes.len { return refusal("no-such-pane") }
+    let tiled = s.tabs[found].panes.len
+    if n < 1 || n > tiled + s.tabs[found].floats.len { return refusal("no-such-pane") }
+    if n > tiled { return led(s.id, s.tabs[found].id, s.tabs[found].floats[n - tiled - 1].id) }
     led(s.id, s.tabs[found].id, s.tabs[found].panes[n - 1].id)
 }
 
