@@ -304,7 +304,7 @@ fn verbs(mut t: Tally) {
     why = either(why, either(same("layout save my layout"), same("layout load dev")))
     why = either(why, either(usage("layout", "usage: layout save|load NAME"), usage("layout save", "usage: layout save|load NAME")))
     why = either(why, usage("layout keep dev", "usage: layout save|load NAME"))
-    why = either(why, usage("layout save -c /tmp dev", "usage: layout makes no pane: -c and -- go with split-right, split-down, new-tab and new-session"))
+    why = either(why, usage("layout save -c /tmp dev", "usage: layout makes no pane: -c and -- go with split-right, split-down, new-tab, new-session and new-float"))
     var laid = false
     for n in cmd.verb_names() {
         if n == "layout" { laid = true }
@@ -383,7 +383,7 @@ fn creating(mut t: Tally) {
         why = either(why, "new-session -c /tmp: {m.ok} named={m.named} '{m.dir}' has_dir={m.has_dir} {m.why}")
     }
     row(mut t, "verbs-create-options", why)
-    let other = "makes no pane: -c and -- go with split-right, split-down, new-tab and new-session"
+    let other = "makes no pane: -c and -- go with split-right, split-down, new-tab, new-session and new-float"
     why = either(usage("split-right -c", "usage: -c needs a directory"), usage("split-right -c a -c b", "usage: -c given twice"))
     why = either(why, usage("split-right --", "usage: -- needs a command"))
     why = either(why, either(usage("focus-next -c /tmp", "usage: focus-next " + other), usage("zoom -- top", "usage: zoom " + other)))
@@ -653,7 +653,7 @@ fn floats(mut t: Tally) {
     why = either(why, refused_as("move-float sideways", "usage: move-float left|right|up|down [N]"))
     why = either(why, refused_as("move-float right 0", "usage: move-float left|right|up|down [N]"))
     why = either(why, refused_as("place-float 10", "usage: place-float COL ROW"))
-    why = either(why, refused_as("new-float now", "usage: new-float [-d]"))
+    why = either(why, refused_as("new-float now", "usage: new-float [-d] [-x COL] [-y ROW] [-w WIDTH] [-h HEIGHT]"))
     why = either(why, refused_as("show-floats now", "show-floats takes no arguments"))
     // The shell reads each the same way, with its target.
     let lines = "toggle-floats|show-floats|hide-floats|new-float|new-float -d|move-float right|move-float down 3|resize-float right 4|place-float 10 3|place-float 50% 25%|center-float|float-pane|embed-pane|centre-float|maximise-float|move-float sideways|place-float 10|new-float now"
@@ -676,7 +676,7 @@ fn floats(mut t: Tally) {
         let c = config.command(line)
         if !c.ok { why = either(why, "'{line}' refused on the command line: {c.why}") }
     }
-    for line in ["new-float -c /tmp", "new-float -- htop -d", "new-float -c /tmp -w 40 -- less TODO", "new-float --"] {
+    for line in ["new-float -c /tmp", "new-float -- htop -d", "new-float -c /tmp -w 40 -- less TODO"] {
         let v = verb(line)
         if !v.ok { why = either(why, "'{line}' refused from a shell: {v.why}") }
     }
@@ -690,7 +690,8 @@ fn floats(mut t: Tally) {
     for line in ["new-float -y 0%", "new-float -y top"] { why = either(why, both_refuse(line, y)) }
     for line in ["new-float -w 3", "new-float -w 101%"] { why = either(why, both_refuse(line, w)) }
     for line in ["new-float -h 2", "new-float -h 50%x"] { why = either(why, both_refuse(line, h)) }
-    why = either(why, usage("new-float -c", "usage: new-float -c DIR"))
+    why = either(why, usage("new-float -c", "usage: -c needs a directory"))
+    why = either(why, usage("new-float --", "usage: -- needs a command"))
     why = either(why, refused_as("new-float -c /tmp", "usage: new-float -c: from a shell only"))
     why = either(why, refused_as("new-float -- htop", "usage: new-float --: from a shell only"))
     row(mut t, "float-new-option-refusals", why)
