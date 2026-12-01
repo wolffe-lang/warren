@@ -125,6 +125,20 @@ dropped). Each tab of one idle pane (`/bin/cat` at 80x22) adds about 0.5 MiB:
 with 32 (`MEASURE pane-cost-tabs`). The row holds the per-pane cost under the
 projection's screens and fixed buffers, 1.21 MiB a pane.
 
+A float costs one of two amounts on Linux, and nothing in between. Each of 31
+floats beside one tiled pane adds about 350 KiB or about 440 KiB (435 to 443
+KiB in every take of the higher one) (`MEASURE float-cost-bound`). What the
+floats hold is the same either way: live heap bytes at 32 floats differ by
+under 0.1%. The difference is residency: where the heap's layout puts the
+runtime's partly used 64 KiB blocks, either on fresh pages that are never
+touched or on pages already dirtied, together with free pages that stay
+resident. A few hundred bytes allocated anywhere before the floats can move a
+server from one state to the other, and the higher state is the one most
+startups land in. `float-cost-bound` holds a float under 470 KiB, over the
+higher state, so it catches a float that holds much more. It cannot catch a
+quarter more from the lower state; that is a bound on live bytes, not on
+resident size.
+
 A reused slot keeps nothing of the pane before it. The next pane takes the
 first free slot. Its emulator is reset as a new one (`vt.reuse`): a full
 reset, the window title and the reported directory forgotten (a reset inside
