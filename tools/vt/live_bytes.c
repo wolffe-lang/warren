@@ -3,21 +3,22 @@
 //
 // What it counts: every block the program asks for through malloc, calloc, realloc, posix_memalign, aligned_alloc,
 // memalign and valloc, at its usable size (malloc_usable_size), less each block freed or reallocated away. Apart, as
-// `mapped`, the anonymous memory the program maps itself with mmap, less each such mapping it unmaps whole (warren's
-// runtime maps its alternate signal stacks and their guards so). It does not see thread stacks, which glibc maps
-// inside pthread_create, nor glibc's own bookkeeping.
+// `mapped`, the anonymous memory the program maps itself with mmap or mmap64, less each such mapping it unmaps
+// whole (warren's runtime maps its alternate signal stacks and their guards so). It does not see thread stacks,
+// which glibc maps inside pthread_create, nor glibc's own bookkeeping.
 //
 // Where it counts: only in a process whose executable is named `warren` (or any process when WARREN_LIVE_ANY=1, for
 // its own check), and only in the first such process: a child between fork and exec counts nothing.
 //
 // What it writes: when WARREN_LIVE_FILE names a file, one fixed-width line at offset 0,
 //   live=N mapped=N malloc=N calloc=N realloc=N aligned=N aligned-bytes=N free=N mmap=N check=N
-// each N 20 digits (the counts are calls; aligned-bytes is every block the aligned entries gave, at its usable size,
-// never less what is freed, so it bounds what of the live figure they hold), `check` repeating `live`, so that a read caught between two writes is seen as one. It writes when
-// the live figure has moved by WARREN_LIVE_STEP bytes (default 4096) since its last write, or the mapped figure has
-// moved at all. The totals are atomic; every thread that changes them then takes one spin lock and writes the totals
-// it reads inside the lock, so the last change is always on file within the step, never a slower thread's older one.
-// It never allocates: its buffers are on the stack.
+// each N 20 digits. The counts are calls. aligned-bytes is every block the aligned entries gave, at its usable size,
+// never less what is freed, so it bounds what of the live figure they hold. `check` repeats `live`, so that a read
+// caught between two writes is seen as one. It writes when the live figure has moved by WARREN_LIVE_STEP bytes
+// (default 4096) since its last write, or the mapped figure has moved at all. The totals are atomic; every thread
+// that changes them then takes one spin lock and writes the totals it reads inside the lock, so the last change is
+// always on file within the step, never a slower thread's older one. It never allocates: its buffers are on the
+// stack.
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -198,25 +199,42 @@ void *valloc(size_t n) {
     return p;
 }
 
+// A mapping counted (when the call made one, anonymous, in the counting process), in the table and in `mapped`.
+static void mapped_one(void *p, size_t len, int flags) {
+    if (p == MAP_FAILED || !(flags & MAP_ANONYMOUS) || !active()) return;
+    while (__atomic_exchange_n(&lock, 1, __ATOMIC_ACQUIRE)) sched_yield();
+    for (int i = 0; i < MAPS; i++) {
+        if (map_len[i] == 0) {
+            map_at[i] = (uintptr_t)p;
+            map_len[i] = len;
+            break;
+        }
+    }
+    __atomic_store_n(&lock, 0, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&mapped, (long long)len, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&n_mmap, 1, __ATOMIC_RELAXED);
+    maybe_write();
+}
+
 void *mmap(void *at, size_t len, int prot, int flags, int f, off_t off) {
     if (!real_mmap) real_mmap = (void *(*)(void *, size_t, int, int, int, off_t))dlsym(RTLD_NEXT, "mmap");
     void *p = real_mmap(at, len, prot, flags, f, off);
-    if (p != MAP_FAILED && (flags & MAP_ANONYMOUS) && active()) {
-        while (__atomic_exchange_n(&lock, 1, __ATOMIC_ACQUIRE)) sched_yield();
-        for (int i = 0; i < MAPS; i++) {
-            if (map_len[i] == 0) {
-                map_at[i] = (uintptr_t)p;
-                map_len[i] = len;
-                break;
-            }
-        }
-        __atomic_store_n(&lock, 0, __ATOMIC_RELEASE);
-        __atomic_add_fetch(&mapped, (long long)len, __ATOMIC_RELAXED);
-        __atomic_add_fetch(&n_mmap, 1, __ATOMIC_RELAXED);
-        maybe_write();
-    }
+    mapped_one(p, len, flags);
     return p;
 }
+
+#ifdef __GLIBC__
+// glibc exports mmap64 as a name of its own (on 64-bit systems the same call as mmap), and warren imports it beside
+// mmap, so it is counted the same way.
+static void *(*real_mmap64)(void *, size_t, int, int, int, off64_t);
+
+void *mmap64(void *at, size_t len, int prot, int flags, int f, off64_t off) {
+    if (!real_mmap64) real_mmap64 = (void *(*)(void *, size_t, int, int, int, off64_t))dlsym(RTLD_NEXT, "mmap64");
+    void *p = real_mmap64(at, len, prot, flags, f, off);
+    mapped_one(p, len, flags);
+    return p;
+}
+#endif
 
 int munmap(void *at, size_t len) {
     if (!real_munmap) real_munmap = (int (*)(void *, size_t))dlsym(RTLD_NEXT, "munmap");
