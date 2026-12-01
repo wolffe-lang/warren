@@ -59,6 +59,11 @@ def stage_std(pin, out, work):
     archive.unlink()
 
 
+def curl_argv(url, out):
+    """The download's command, one place, so a row can run exactly what the fetcher runs."""
+    return ['curl', '-fLsS', '--retry', '3', '--connect-timeout', '30', '--max-time', '600', url, '-o', str(out)]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive-dir', type=Path, help='take archives from here, not the network')
@@ -86,8 +91,7 @@ def main():
             shutil.copy(args.archive_dir / filename, archive)
         else:
             url = f'https://github.com/{pin["repo"]}/releases/download/v{pin["version"]}/{filename}'
-            subprocess.run(['curl', '-fLsS', '--retry', '3', '--connect-timeout', '30',
-                            '--max-time', '600', url, '-o', str(archive)], check=True)
+            subprocess.run(curl_argv(url, archive), check=True)
         first, second = digest(archive), digest(archive)
         if first != pin[target] or second != first:
             raise ValueError('archive digest mismatch: ' + filename)
