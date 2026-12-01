@@ -2426,7 +2426,7 @@ fn session_view(s: Server, si: int) -> cmd.SessionView {
         for r in layout.rects(s.sessions[si].layout, t.id, cols, area) { (mut panes).push(pane_view(s, si, r)) }
         var floats = List[cmd.PaneView]()
         let shown = layout.float_rects(s.sessions[si].layout, t.id, cols, area)
-        for id in layout.floats_made(s.sessions[si].layout, t.id) {
+        for id in layout.floats(s.sessions[si].layout, t.id) {
             var inside = layout.Rect { pane: id, col: 0, row: 0, cols: 0, rows: 0 }
             for r in shown {
                 if r.pane == id { inside = layout.float_inside(r) }
