@@ -126,8 +126,9 @@ with 32 (`MEASURE pane-cost-tabs`). The row holds the per-pane cost under the
 projection's screens and fixed buffers, 1.21 MiB a pane.
 
 A float costs one of two amounts on Linux, and nothing in between. Each of 31
-floats beside one tiled pane adds about 350 KiB or about 440 KiB (435 to 443
-KiB in every take of the higher one) (`MEASURE float-cost-bound`). What the
+floats beside one tiled pane adds about 350 KiB or about 440 KiB (435 to 444
+KiB in every take of the higher one, on two pool blocks and hosted) (`MEASURE
+float-cost-bound`). What the
 floats hold is the same either way: live heap bytes at 32 floats differ by
 under 0.1%. The difference is residency: where the heap's layout puts the
 runtime's partly used 64 KiB blocks, either on fresh pages that are never
