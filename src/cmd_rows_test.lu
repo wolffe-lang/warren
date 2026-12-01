@@ -666,17 +666,18 @@ fn floats(mut t: Tally) {
     }
     row(mut t, "float-verbs-parse", why)
     // new-float's options: a corner and a size in cells or a percent of the
-    // tab area, from a shell and from the command line alike; a directory
-    // and a command from a shell only.
+    // tab area, from a shell and from the command line alike; a target, a
+    // directory and a command from a shell only (-t is a shell's word for
+    // every verb).
     why = ""
     for line in ["new-float -x 5 -y 3 -w 30 -h 8", "new-float -x 10% -y 25% -w 50% -h 50%", "new-float -d -x 1 -y 1",
-        "new-float -w 100% -h 3", "new-float -t p1 -h 4"] {
+        "new-float -w 100% -h 3"] {
         let v = verb(line)
         if !v.ok { why = either(why, "'{line}' refused from a shell: {v.why}") }
         let c = config.command(line)
         if !c.ok { why = either(why, "'{line}' refused on the command line: {c.why}") }
     }
-    for line in ["new-float -c /tmp", "new-float -- htop -d", "new-float -c /tmp -w 40 -- less TODO"] {
+    for line in ["new-float -t p1 -h 4", "new-float -c /tmp", "new-float -- htop -d", "new-float -c /tmp -w 40 -- less TODO"] {
         let v = verb(line)
         if !v.ok { why = either(why, "'{line}' refused from a shell: {v.why}") }
     }
