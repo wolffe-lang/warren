@@ -4571,6 +4571,118 @@ fn row_float_move_latency(mut r: Rig) -> str {
 }
 
 
+// ---------------- the owner's rulings of 2026-12-01 on new-float -t, place-float and resize-float ----------------
+
+// The float's frame at col,row and cols x rows, focused, id `id`.
+fn until_float_rect(mut p: client.Peer, col: int, row: int, cols: int, rows: int, id: int) -> str {
+    until_frame(mut p, col, row, cols, rows, id, GREEN, 5000)
+}
+
+// new-float -t names the tab the float is made in: a session means its active
+// tab, a tab that tab. The tab is made active only when the float takes the
+// focus (no -d).
+fn row_float_new_target_tab(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "nt") else |e| { return "dial-{e}" }
+    let t = run_warren(r, ["new-tab", "-t", "nt"])
+    if t.status != 0 || t.out != "p2\n" { return "new-tab -t nt: status {t.status} '{t.out.trim()}' '{t.err.trim()}'" }
+    if !until_active(mut p, "nt", "1", 3000) { return "new-tab from a shell moved the active tab: '" + active_label(p.image, "nt") + "'" }
+    // -d in tab 2 while tab 1 is active: made there, tab 1 stays active.
+    let a = run_warren(r, ["new-float", "-d", "-t", "nt:2"])
+    if a.status != 0 || a.out != "p3\n" { return "new-float -d -t nt:2: status {a.status} '{a.out.trim()}' '{a.err.trim()}'" }
+    drain(mut p, 300)
+    if active_label(p.image, "nt") != "1" { return "new-float -d -t nt:2 made tab 2 active" }
+    if border_cells(p.image) != 0 { return "new-float -d -t nt:2 drew a frame in tab 1" }
+    let c = run_warren(r, ["capture-pane", "-p", "-t", "nt:2.2"])
+    if c.status != 0 { return "nt:2.2 (the float made in tab 2): status {c.status} '{c.err.trim()}'" }
+    // A session: its active tab, tab 1; the float takes the focus there.
+    let b = run_warren(r, ["new-float", "-t", "nt"])
+    if b.status != 0 || b.out != "p4\n" { return "new-float -t nt: status {b.status} '{b.out.trim()}' '{b.err.trim()}'" }
+    let fb = until_default_frame(mut p, 4, GREEN)
+    if fb.len > 0 { return "new-float -t nt, in tab 1: " + fb }
+    // A tab, without -d: the float takes the focus, so its tab is made active.
+    let d = run_warren(r, ["new-float", "-t", "nt:2"])
+    if d.status != 0 || d.out != "p5\n" { return "new-float -t nt:2: status {d.status} '{d.out.trim()}' '{d.err.trim()}'" }
+    if !until_active(mut p, "nt", "2", 3000) { return "new-float -t nt:2 did not make tab 2 active: '" + active_label(p.image, "nt") + "'" }
+    let fd = until_frame(mut p, FLOAT_COL + 2, FLOAT_ROW + 1, FLOAT_COLS, FLOAT_ROWS, 5, GREEN, 5000)
+    if fd.len > 0 { return "new-float -t nt:2, focused in tab 2: " + fd }
+    // The -d float sits under it at the default rect: its top-left corner shows.
+    if cells(p.image, FLOAT_ROW, FLOAT_COL, 1) != "┌" {
+        return "the -d float p3 is not at the default rect in tab 2:\n" + client.screen_text(p)
+    }
+    finish(mut r, mut p)
+}
+
+// place-float puts the corner where it is told, held so the float lies in
+// the area; a share counts the area's width or height; a word that is not a
+// position is refused and nothing moves.
+fn row_float_place_held(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "ph") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _a = colon(p, "place-float 1 1")
+    let a = until_float_at(mut p, 1, 1, 2)
+    if a.len > 0 { return "place-float 1 1: " + a }
+    // 80 columns and 22 rows hold a 40x11 float's corner at 41,12 at most.
+    let _b = colon(p, "place-float 70 20")
+    let b = until_float_at(mut p, 41, 12, 2)
+    if b.len > 0 { return "place-float 70 20, held: " + b }
+    let _c = colon(p, "place-float 50% 50%")
+    let c = until_float_at(mut p, 40, 11, 2)
+    if c.len > 0 { return "place-float 50% 50%: " + c }
+    let _d = colon(p, "place-float 100% 100%")
+    let d = until_float_at(mut p, 41, 12, 2)
+    if d.len > 0 { return "place-float 100% 100%, held: " + d }
+    let e = run_warren(r, ["place-float", "-t", "p2", "0", "3"])
+    if e.status != 2 || !e.err.contains("usage: place-float COL ROW") { return "place-float -t p2 0 3: status {e.status} '{e.err.trim()}'" }
+    let _f = colon(p, "place-float 0 3")
+    if !until_rect(mut p, "usage: place-float COL ROW", 1, 24, 80, 1, 3000) { return ":place-float 0 3: '" + hint_of(p.image) + "'" }
+    if frame_is(p.image, 41, 12, FLOAT_COLS, FLOAT_ROWS, 2, GREEN).len > 0 { return "a refused place-float moved the float" }
+    finish(mut r, mut p)
+}
+
+// resize-float moves the edge on its direction's side: outward for a
+// positive N, inward for a negative one; its program hears each size.
+fn row_float_resize_verb(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "rv") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _a = colon(p, "resize-float right 4")
+    let a = until_float_rect(mut p, FLOAT_COL, FLOAT_ROW, FLOAT_COLS + 4, FLOAT_ROWS, 2)
+    if a.len > 0 { return "resize-float right 4: " + a }
+    let _s = client.input(p, "clear; {self_path()} --print-size R\r")
+    if !until_rect(mut p, "R 9 42", FLOAT_COL + 1, FLOAT_ROW + 1, FLOAT_COLS + 2, FLOAT_ROWS - 2, 5000) { return "the wider float's size:\n" + client.screen_text(p) }
+    let _b = colon(p, "resize-float right -4")
+    let b = until_float_rect(mut p, FLOAT_COL, FLOAT_ROW, FLOAT_COLS, FLOAT_ROWS, 2)
+    if b.len > 0 { return "resize-float right -4: " + b }
+    let _c = colon(p, "resize-float left 2")
+    let c = until_float_rect(mut p, FLOAT_COL - 2, FLOAT_ROW, FLOAT_COLS + 2, FLOAT_ROWS, 2)
+    if c.len > 0 { return "resize-float left 2: " + c }
+    let _d = colon(p, "resize-float left -2")
+    let d = until_float_rect(mut p, FLOAT_COL, FLOAT_ROW, FLOAT_COLS, FLOAT_ROWS, 2)
+    if d.len > 0 { return "resize-float left -2: " + d }
+    let _e = colon(p, "resize-float up -1")
+    let e = until_float_rect(mut p, FLOAT_COL, FLOAT_ROW + 1, FLOAT_COLS, FLOAT_ROWS - 1, 2)
+    if e.len > 0 { return "resize-float up -1: " + e }
+    let f = run_warren(r, ["resize-float", "-t", "p2", "down", "2"])
+    if f.status != 0 { return "resize-float -t p2 down 2: status {f.status} '{f.err.trim()}'" }
+    let ff = until_float_rect(mut p, FLOAT_COL, FLOAT_ROW + 1, FLOAT_COLS, FLOAT_ROWS + 1, 2)
+    if ff.len > 0 { return "resize-float -t p2 down 2: " + ff }
+    let _t = client.input(p, "clear; {self_path()} --print-size D\r")
+    if !until_rect(mut p, "D 10 38", FLOAT_COL + 1, FLOAT_ROW + 2, FLOAT_COLS - 2, FLOAT_ROWS - 1, 5000) { return "the taller float's size:\n" + client.screen_text(p) }
+    // 10% of 80 columns is 8.
+    let _g = colon(p, "resize-float right 10%")
+    let g = until_float_rect(mut p, FLOAT_COL, FLOAT_ROW + 1, FLOAT_COLS + 8, FLOAT_ROWS + 1, 2)
+    if g.len > 0 { return "resize-float right 10%: " + g }
+    finish(mut r, mut p)
+}
+
+
 fn run_row(warren: str, name: str) -> str {
     // This row's own state directory (XDG_STATE_HOME), made empty: what one
     // row's server saves is never restored by another's.
@@ -4697,6 +4809,9 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "zoom-tiled-unchanged" { why = row_zoom_tiled_unchanged(mut r) }
     else if name == "float-move-bytes" { why = row_float_move_bytes(mut r) }
     else if name == "float-move-latency" { why = row_float_move_latency(mut r) }
+    else if name == "float-new-target-tab" { why = row_float_new_target_tab(mut r) }
+    else if name == "float-place-held" { why = row_float_place_held(mut r) }
+    else if name == "float-resize-verb" { why = row_float_resize_verb(mut r) }
     else if name == "float-wide-edges" { why = row_float_wide_edges(mut r) }
     else if name == "float-hidden-mark" { why = row_float_hidden_mark(mut r) }
     else if name == "float-rss-flat" { why = row_float_rss_flat(mut r) }
@@ -4712,7 +4827,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "mouse-tab-snapshot-sgr mouse-tab-snapshot-x10 mouse-tab-removed-sgr mouse-tab-removed-x10 mouse-tab-identity-frame mouse-border-sgr mouse-border-legacy scroll-wheel-sgr scroll-wheel-legacy scroll-keys scroll-live-edit scroll-reporting-child scroll-two-clients scroll-alternate select-drag-sgr select-drag-legacy select-reporting-child select-origin-clamp select-two-clients select-in-scroll paste-bracketed clip-copy clip-program-default clip-program-config config-refused source-applies-live source-refused-keeps source-named-file source-missing-file source-no-file-defaults source-clears-start-refusal source-at-command-line prefix-configured-splits prefix-configured-space-passes prefix-configured-twice-sends-it prefix-source-changes-it prefix-refused-keeps-it prefix-wins-in-scroll layout-at-command-line select-ends-when-its-pane-goes search-older search-repeat search-newer search-live search-wrapped search-not-found search-cancel mouse-sgr-off mouse-sgr-sgr mouse-sgr-legacy mouse-tabs-sgr mouse-legacy-off mouse-legacy-sgr mouse-legacy-legacy mouse-tabs-legacy split-sizes keys-reach-focused sigwinch-on-change close-hangs-up exit-closes-pane tabs resize-all-tabs zoom too-small pane-memory frame-golden damage-in-rect focus-bytes focus-prefix-bytes keys-in-split split-latency mode-field hint-line prefix-twice locked pane-mode tab-mode resize-mode session-mode confirm-close rename-tab command-mode modes-per-client input-in-modes help-overlay help-overlay-minute bar-line-one zoom-mark activity-marks clock clock-tick float-new float-keys-reach float-hide-show float-clamp-resize float-cursor-occluded float-embed float-tiled-to-float float-close-last-tiled float-tab-switch float-zoom float-max float-two-clients float-bytes float-latency float-wide-edges float-hidden-mark float-mode-field float-move-keys float-resize-keys float-mode-no-float float-verbs-line float-verbs-shell float-not-a-float float-index-target float-target-by-id zoom-float zoom-tiled-unchanged float-move-bytes float-move-latency".split(" ") {
+    for n in "mouse-tab-snapshot-sgr mouse-tab-snapshot-x10 mouse-tab-removed-sgr mouse-tab-removed-x10 mouse-tab-identity-frame mouse-border-sgr mouse-border-legacy scroll-wheel-sgr scroll-wheel-legacy scroll-keys scroll-live-edit scroll-reporting-child scroll-two-clients scroll-alternate select-drag-sgr select-drag-legacy select-reporting-child select-origin-clamp select-two-clients select-in-scroll paste-bracketed clip-copy clip-program-default clip-program-config config-refused source-applies-live source-refused-keeps source-named-file source-missing-file source-no-file-defaults source-clears-start-refusal source-at-command-line prefix-configured-splits prefix-configured-space-passes prefix-configured-twice-sends-it prefix-source-changes-it prefix-refused-keeps-it prefix-wins-in-scroll layout-at-command-line select-ends-when-its-pane-goes search-older search-repeat search-newer search-live search-wrapped search-not-found search-cancel mouse-sgr-off mouse-sgr-sgr mouse-sgr-legacy mouse-tabs-sgr mouse-legacy-off mouse-legacy-sgr mouse-legacy-legacy mouse-tabs-legacy split-sizes keys-reach-focused sigwinch-on-change close-hangs-up exit-closes-pane tabs resize-all-tabs zoom too-small pane-memory frame-golden damage-in-rect focus-bytes focus-prefix-bytes keys-in-split split-latency mode-field hint-line prefix-twice locked pane-mode tab-mode resize-mode session-mode confirm-close rename-tab command-mode modes-per-client input-in-modes help-overlay help-overlay-minute bar-line-one zoom-mark activity-marks clock clock-tick float-new float-keys-reach float-hide-show float-clamp-resize float-cursor-occluded float-embed float-tiled-to-float float-close-last-tiled float-tab-switch float-zoom float-max float-two-clients float-bytes float-latency float-wide-edges float-hidden-mark float-mode-field float-move-keys float-resize-keys float-mode-no-float float-verbs-line float-verbs-shell float-not-a-float float-index-target float-target-by-id zoom-float zoom-tiled-unchanged float-move-bytes float-move-latency float-new-target-tab float-place-held float-resize-verb".split(" ") {
         (mut x).push(n)
     }
     x
