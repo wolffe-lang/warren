@@ -9,7 +9,7 @@ process or server thread is part of v1.
 
 ## 1. The wait surface, the pins, and the limits
 
-The server is built at wolf 0.2.40 with wolf-std `c339a471`
+The server is built at wolf 0.2.42 with wolf-std `d58f9e1c`
 (`wolf-toolchain.toml`). That standard library serves the one wait this
 loop needs: `poll.open`, `poll.add_file(mut w, master, poll.READ)`,
 `poll.add_listener(mut w, listener)`, `poll.add_socket(mut w, client, interest)`,
