@@ -45,7 +45,10 @@ the screen: they are taken out before the replay.
   C13a (after C12, usb only) Ctrl held through QMP reaches a program as Ctrl: the focused shell asks for SGR reports
      and reads one line; with Ctrl held (QMP input-send-event, the key down) the tablet clicks a cell of that pane,
      and the line holds a press with Ctrl (`<16;`); the same click without Ctrl, its control, holds `<0;`. No frame
-     is drawn either time: a program that asked for reports keeps Ctrl's gestures
+     is drawn either time: a program that asked for reports keeps Ctrl's gestures. The probe is a shell function
+     typed a short line at a time, so no line wraps in the narrow pane; run as `p13 N`, it prints `C13a-on-N` once
+     the modes are on, the click lands on that line, and the answer is `C13a-16-N-END`, `C13a-0-N-END` or
+     `C13a-none-N-END`
   C13 (after C13a, usb only) Ctrl and a left drag draw a float: the shell asks for nothing now; with Ctrl held the
      tablet presses on a cell of its pane, moves 20 columns right and 6 lines down a cell at a time and releases; a
      frame's `┌` is then at the press cell and its `┘` at the release cell. The new float's shell exits, and
@@ -489,22 +492,25 @@ try:
         pump(2)
     if 'C13a' in ROWS or 'C13' in ROWS:
         have = mon.tablet()
-        probe = (b"printf '\\033[?1000h\\033[?1006h'; read -r x; printf '\\033[?1000l\\033[?1006l'; "
-                 b"case \"$x\" in *'<16;'*) echo C13a-\"16\"-END ;; *'<0;'*) echo C13a-\"0\"-END ;; *) echo C13a-\"none\"-END ;; "
-                 b"esac\r")
+        # Each line fits the focused pane (40 columns after C8's split), so nothing wraps; the typed `$1` keeps the
+        # echoed definition from matching the answers.
+        for part in (b'p13() {', b"printf '\\033[?1000h\\033[?1006h'", b'echo C13a-on-$1', b'read -r x',
+                     b"printf '\\033[?1000l\\033[?1006l'", b'case "$x" in', b"*'<16;'*) echo C13a-16-$1-END ;;",
+                     b"*'<0;'*) echo C13a-0-$1-END ;;", b'*) echo C13a-none-$1-END ;;', b'esac', b'}'):
+            typed(part + b'\r')
+        pump(1)
         heard = []
-        for held in (True, False):
+        for n, held in ((1, True), (2, False)):
             s13 = len(buf)
-            typed(b'clear\r')
-            pump(1)
-            typed(probe)
-            pump(1.5)
+            typed(b'p13 %d\r' % n)
+            ready = until_screen(r'C13a-on-%d' % n, 10)
+            pump(0.5)
             at = None
             for i, line in enumerate(screen()):
-                j = line.find('read -r x')
+                j = line.find('C13a-on-%d' % n)
                 if j >= 0:
                     at = (j, i)
-            if at is not None and have:
+            if ready is not None and at is not None and have:
                 if held:
                     mon.ctrl(True)
                 mon.at(at[0], at[1])
@@ -514,8 +520,8 @@ try:
                     mon.ctrl(False)
             pump(1)
             mon.sendkey('ret')
-            got = until_stream(r'C13a-(16|0|none)-END', 10, s13)
-            heard.append(got[1] if got else '?')
+            got = until_stream(r'C13a-(16|0|none)-%d-END' % n, 10, s13)
+            heard.append(got[1] if got else ('?' if ready is not None else 'not ready'))
         lines = screen()
         no_frame = shown('┌', lines) is None
         if 'C13a' in ROWS:
