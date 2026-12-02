@@ -711,6 +711,22 @@ the same way. The cursor is drawn only on a cell the owner map gives
 the focused pane, so the cursor of a focused tiled pane beneath a float is not
 drawn.
 
+**A float's shadow** (`[float] shadow = true` in warren.toml, off by default;
+CONFIG.md). Each shown float casts one: the column right of its frame, from its
+second row to one below its last, and the row below it, from its second column
+to one right of its last. A shadow cell is the cell beneath it, a pane's, a
+border's or a lower float's frame's, drawn in palette 8 on palette 0 with
+inverse cleared. The owner map is not changed: a shadow is the session's shade
+flag a cell (cols x area bytes, kept only while shadows are on and counted in
+the memory projection), set by the painter after each float, bottom first, and
+cleared under every float painted above it, so a float is never shaded by one
+beneath it. A click on a shadow cell reaches what is beneath, and a cursor under
+it is drawn as before. A float that casts a shadow damages its rect and its
+shadow when it moves, so one column's drag step reads 504 cells at 80x24 and
+2,050 at 160x50 (`float-shadow-cells` and `float-shadow-reads` in
+`src/compose_damage_test.lu`; `float-shadow` and `float-shadow-off` in the pane
+rows). `source` turning shadows on or off draws every session's frames again.
+
 **The mouse on floats.** A cell is hit-tested from the top: the bar's rows,
 then the shown floats, the topmost first, then the tiled borders, then the
 tiled panes (`layout.hit_at`). A cell a float covers is the float's, whatever
@@ -734,6 +750,25 @@ A key, a client resize, another client's change to the layout, and a new
 press each end the capture; a new press is then handled as any press. A
 capture is nine ints a connection. A press on a tiled cell beside a shown
 float focuses that tiled pane, and the floats stay shown above it.
+
+**Drawing a float.** Ctrl and a left press inside a pane, tiled or a float's
+inside, whose program asked for no mouse reports, from a client in normal
+mode, draw a float from the press cell. A new float is made at once at the
+minimum, 4x3, with its top-left at the press cell, on top and focused, running
+a shell, as `new-float` makes one (and refused as it is, past the session's
+panes or the memory budget); the tab's floats are shown. The drag is then
+captured as that float's bottom-right corner, grabbed at the corner's cell, so
+the corner follows the pointer and the release cell becomes the float's
+bottom-right; every client sees it grow, its program hears each size, and each
+step is a float move's damage-limited image. A Ctrl+click leaves the 4x3 float;
+a drag up or left of the press holds it at 4x3. Where 4x3 does not fit from the
+press cell, the hint line says `too small for a float here` and nothing is
+made. Over a program that asked for reports, Ctrl's presses stay that
+program's, as before (`mouse-float-draw-reporting-child`). A float that waits
+for a pane slot made between turns is drawn on the next turn, and the drag's
+motions in between change nothing but the path (`mouse-float-draw-sgr`,
+`-legacy` and `-click` in the pane rows; `C13a` and `C13` at PAX's console).
+The press is two ints a connection while it waits.
 
 Alt+w closes other panes immediately but asks before the final close:
 Escape or any non-yes key keeps the session, and `y` confirms. The warning
