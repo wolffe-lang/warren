@@ -93,3 +93,26 @@ back to normal mode, and every hint line names the new key.
 [keys]
 prefix = "C-b"
 ```
+
+## `[float]`
+
+| key | values | default | what it does |
+|---|---|---|---|
+| `shadow` | `true`, `false` | `false` | Whether every shown float casts a one-cell shadow (SERVER.md, floats). |
+
+With `shadow = true` the column right of a float's frame (from its second row to
+one below its last) and the row below it (from its second column to one right
+of its last) show what lies beneath them, a pane's text, a border or a lower
+float's frame, in palette 8 on palette 0 (dark grey on black) with inverse
+cleared. Sixteen colours allow nothing finer, and a shade glyph would hide the
+text beneath. A shadow is drawn only: a click on it reaches what is beneath, and
+a pane's cursor under it is drawn as before. It is off by default because, at
+the console's sixteen colours, recoloured text beneath can read as a fault.
+
+`source` applies it at once: every session's frames are drawn again.
+
+```toml
+# Floats cast a shadow.
+[float]
+shadow = true
+```
