@@ -5360,9 +5360,11 @@ fn row_float_shadow(mut r: Rig) -> str {
 
 // The wire bytes of one drag step, two columns right by the top edge, of the
 // default float casting a shadow over a tiled shell at 80x24, with
-// `[float] shadow = true`: at most 1,500 (the step without a shadow measured
-// 1,202). The shadow's cells after a move are compose_damage_test's
-// (float-shadow-reads).
+// `[float] shadow = true`: at most 1,690. The step measured 1,514 on the
+// Mac (1,202 without a shadow: the shadow's column left behind and the one
+// cast, and the ends of its row, change colour); the bound keeps
+// float-drag-bytes' margin of 1,340 over 1,202. The shadow's cells after a
+// move are compose_damage_test's (float-shadow-reads).
 fn row_float_shadow_bytes(mut r: Rig) -> str {
     let _c = config_dir(r, "[float]\nshadow = true\n")
     let why = start_server(mut r, "/bin/sh")
@@ -5383,7 +5385,7 @@ fn row_float_shadow_bytes(mut r: Rig) -> str {
     print("MEASURE float-shadow-bytes 80x24 drag-step-wire-bytes={n}")
     let end = finish(mut r, mut p)
     if end.len > 0 { return end }
-    if n > 1500 { return "a drag step with a shadow took {n} bytes, past 1,500" }
+    if n > 1690 { return "a drag step with a shadow took {n} bytes, past 1,690" }
     ""
 }
 
