@@ -45,10 +45,10 @@ the screen: they are taken out before the replay.
   C13a (after C12, usb only) Ctrl held through QMP reaches a program as Ctrl: the focused shell asks for SGR reports
      and reads one line; with Ctrl held (QMP input-send-event, the key down) the tablet clicks a cell of that pane,
      and the line holds a press with Ctrl (`<16;`); the same click without Ctrl, its control, holds `<0;`. No frame
-     is drawn either time: a program that asked for reports keeps Ctrl's gestures. The probe is a shell function
-     typed a short line at a time, so no line wraps in the narrow pane; run as `p13 N`, it prints `C13a-on-N` once
-     the modes are on, the click lands on that line, and the answer is `C13a-16-N-END`, `C13a-0-N-END` or
-     `C13a-none-N-END`
+     is drawn either time: a program that asked for reports keeps Ctrl's gestures. The probe is a script,
+     /tmp/wh/p13.sh, written at the bare console after C0 (nine lines, counted back), so the pane is typed only
+     `sh /tmp/wh/p13.sh N`; it prints `C13a-on-N` once the modes are on, the click lands on that line, and the
+     answer is `C13a-16-N-END`, `C13a-0-N-END` or `C13a-none-N-END`
   C13 (after C13a, usb only) Ctrl and a left drag draw a float: the shell asks for nothing now; with Ctrl held the
      tablet presses on a cell of its pane, moves 20 columns right and 6 lines down a cell at a time and releases; a
      frame's `┌` is then at the press cell and its `┘` at the release cell. The new float's shell exits, and
@@ -388,6 +388,23 @@ try:
               flush=True)
     if 'C0' in ROWS:
         row('C0', c0 is not None and c0[1] == '0', f'the console: {c0[0] if c0 else repr(stream_text(s)[-200:])}')
+    p13_lines = None
+    if 'C13a' in ROWS:
+        # C13a's probe, written here at the bare console, whose lines are not a pane's to repaint: then the pane is
+        # typed only its short command line. No single quote inside, so each line is one quoted printf argument.
+        until_stream(r'[$#] $', 10, s)
+        for part in (b"""printf '%s\\n' 'printf "\\033[?1000h\\033[?1006h"' 'echo C13a-on-$1' 'read -r x' > /tmp/wh/p13.sh""",
+                     b"""printf '%s\\n' 'printf "\\033[?1000l\\033[?1006l"' 'case "$x" in' >> /tmp/wh/p13.sh""",
+                     b"""printf '%s\\n' '*"<16;"*) echo C13a-16-$1-END ;;' '*"<0;"*) echo C13a-0-$1-END ;;' >> /tmp/wh/p13.sh""",
+                     b"""printf '%s\\n' '*) echo C13a-none-$1-END ;;' 'esac' >> /tmp/wh/p13.sh"""):
+            s13w = len(buf)
+            typed(part + b'\r')
+            until_stream(r'[$#] $', 10, s13w)
+        s13w = len(buf)
+        typed(b'n=0; while read -r l; do n=$((n+1)); done < /tmp/wh/p13.sh; echo C13a-lines=$n\r')
+        got = until_stream(r'^C13a-lines=(\d+)$', 10, s13w)
+        p13_lines = got[1] if got else '?'
+        until_stream(r'[$#] $', 10, s13w)
     size = '80x24'
     if c0 and re.fullmatch(r'\d+ \d+', c0[6]) and c0[6] != '0 0':
         rr, cc = c0[6].split()
@@ -526,17 +543,10 @@ try:
         pump(2)
     if 'C13a' in ROWS or 'C13' in ROWS:
         have = mon.tablet()
-        # Each line fits the focused pane (40 columns after C8's split), so nothing wraps; the typed `$1` keeps the
-        # echoed definition from matching the answers.
-        for part in (b'p13() {', b"printf '\\033[?1000h\\033[?1006h'", b'echo C13a-on-$1', b'read -r x',
-                     b"printf '\\033[?1000l\\033[?1006l'", b'case "$x" in', b"*'<16;'*) echo C13a-16-$1-END ;;",
-                     b"*'<0;'*) echo C13a-0-$1-END ;;", b'*) echo C13a-none-$1-END ;;', b'esac', b'}'):
-            typed(part + b'\r')
-        pump(1)
         heard = []
         for n, held in ((1, True), (2, False)):
             s13 = len(buf)
-            typed(b'p13 %d\r' % n)
+            typed(b'sh /tmp/wh/p13.sh %d\r' % n)
             ready = until_screen(r'C13a-on-%d' % n, 10)
             pump(0.5)
             at = None
@@ -562,7 +572,8 @@ try:
             ok = heard == ['16', '0'] and no_frame
             row('C13a', ok, f'a click on a pane whose program asked for reports, with Ctrl held through QMP: '
                 f'{heard[0]} (want 16); without Ctrl, the control: {heard[1]} (want 0); a frame drawn: {not no_frame}; '
-                f'tablet {have}' + ('' if ok else '; screen: ' + ' | '.join(line for line in lines if line)[-400:]))
+                f'tablet {have}; the probe script {p13_lines} lines (want 9)'
+                + ('' if ok else '; screen: ' + ' | '.join(line for line in lines if line)[-400:]))
         typed(b'clear; echo C13-"here"\r')
         here = until_screen(r'C13-here', 10)
         pump(1)
