@@ -60,7 +60,9 @@ line says how the run ended:
   CONSOLE-ROWS FIRMWARE KEYBOARD: FAIL Cn,… (…)      the rows named failed: exit 1
   ROWS-END stopped: WHY   the work directory could not be made; the boot, the console's prompt or the monitor could
                           not be reached; the console closed or took no input for 60 s (saying how many bytes it
-                          drew meanwhile: none is a hung console); or the monitor failed: exit 2. It follows
+                          drew meanwhile: none is a hung console; NOTE lines before it give each processor's
+                          state from the monitor, three samples a second apart); or the monitor failed: exit 2.
+                          It follows
                           `ROWS-STOPPED why`, which carries what the console last showed; WHY is why up to its first
                           `: `. No CONSOLE-ROWS line is printed, so a reader of that line sees a leg that did not
                           finish.
@@ -219,10 +221,28 @@ def typed(b):
             if q.poll() is not None:
                 raise SystemExit('the console closed: QEMU exited')
             if time.monotonic() - waited > 60:
+                cpu_state()
                 raise SystemExit(f'the console took no input for 60 s; it drew {len(buf) - drawn} bytes meanwhile')
             pump(0.05)
         time.sleep(0.02)
         pump(0)
+
+
+def cpu_state():
+    """Each processor's state from the monitor, three samples a second apart, as NOTE lines: `info registers`'s RIP,
+    RFL (IF is its bit 9), CPL and HLT, and query-cpus-fast. A processor spinning in the kernel with interrupts off
+    reads CPL=0, IF clear and the same RIP each time; an idle one reads HLT=1; a program's loop reads CPL=3."""
+    if mon is None:
+        return
+    try:
+        print(f"NOTE cpus {json.dumps(mon.cmd('query-cpus-fast').get('return'))}", flush=True)
+        for k in range(3):
+            for line in mon.hmp('info registers -a').splitlines():
+                if 'RIP=' in line or line.startswith('CPU#'):
+                    print(f'NOTE cpu sample {k}: {line.strip()}', flush=True)
+            time.sleep(1)
+    except SystemExit as e:
+        print(f'NOTE the monitor gave no processor state: {e}', flush=True)
 
 
 class Mon:
