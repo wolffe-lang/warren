@@ -59,7 +59,8 @@ line says how the run ended:
   CONSOLE-ROWS FIRMWARE KEYBOARD: PASS (N rows: …)   every asked row passed: exit 0 (exit 1 when no row ran)
   CONSOLE-ROWS FIRMWARE KEYBOARD: FAIL Cn,… (…)      the rows named failed: exit 1
   ROWS-END stopped: WHY   the work directory could not be made; the boot, the console's prompt or the monitor could
-                          not be reached; the console closed; or the monitor failed: exit 2. It follows
+                          not be reached; the console closed or took no input for 60 s (saying how many bytes it
+                          drew meanwhile: none is a hung console); or the monitor failed: exit 2. It follows
                           `ROWS-STOPPED why`, which carries what the console last showed; WHY is why up to its first
                           `: `. No CONSOLE-ROWS line is printed, so a reader of that line sees a leg that did not
                           finish.
@@ -198,15 +199,28 @@ def until_screen(pattern, timeout):
 
 
 def typed(b):
-    """A command line through COM1's input, 20 ms a byte. A byte waits up to 60 s while the guest has not taken the
-    ones before it (QEMU reads COM1's socket only as the guest drains its UART); pump() leaves the socket's timeout
-    at 50 ms, too short to wait through a redraw."""
+    """A command line through COM1's input, 20 ms a byte. QEMU takes COM1's input only as the guest drains its UART,
+    and the guest's console may be writing a frame to COM1 meanwhile: so while a byte waits, COM1's output is read on
+    (a blocking send that read nothing could hold the guest's frame, and with it the guest's reading of its input).
+    A byte the guest has not taken in 60 s ends the leg, saying how many bytes the console drew meanwhile."""
     for ch in b:
-        try:
-            c.settimeout(60)
-            c.sendall(bytes([ch]))
-        except OSError as e:
-            raise SystemExit(f'the console closed: {e}') from None
+        waited = time.monotonic()
+        drawn = len(buf)
+        while True:
+            try:
+                c.settimeout(0)
+                sent = c.send(bytes([ch]))
+            except (BlockingIOError, socket.timeout):
+                sent = 0
+            except OSError as e:
+                raise SystemExit(f'the console closed: {e}') from None
+            if sent == 1:
+                break
+            if q.poll() is not None:
+                raise SystemExit('the console closed: QEMU exited')
+            if time.monotonic() - waited > 60:
+                raise SystemExit(f'the console took no input for 60 s; it drew {len(buf) - drawn} bytes meanwhile')
+            pump(0.05)
         time.sleep(0.02)
         pump(0)
 
