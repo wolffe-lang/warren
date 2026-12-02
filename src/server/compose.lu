@@ -403,9 +403,23 @@ pub struct Tiles { rects: List[layout.Rect], slots: List[int], borders: List[lay
 /// place in a list is its place in the tab's stack, bottom first.
 pub struct FloatPaint { slot: int, id: int, col: int, row: int, cols: int, rows: int, focused: bool, title_gen: int }
 
-fn same_paint(a: FloatPaint, b: FloatPaint) -> bool {
+// The same float drawn at the same rect, its title aside.
+fn same_place(a: FloatPaint, b: FloatPaint) -> bool {
     a.slot == b.slot && a.id == b.id && a.col == b.col && a.row == b.row && a.cols == b.cols && a.rows == b.rows &&
-        a.focused == b.focused && a.title_gen == b.title_gen
+        a.focused == b.focused
+}
+
+// Push the part of a rect inside a tab area of cols x area, if any.
+fn push_rect(mut out: List[int], col: int, row: int, w: int, h: int, cols: int, area: int) {
+    let c0 = if col < 1 then 1 else col
+    let r0 = if row < 1 then 1 else row
+    let c1 = if col + w - 1 > cols then cols else col + w - 1
+    let r1 = if row + h - 1 > area then area else row + h - 1
+    if c0 > c1 || r0 > r1 { return }
+    (mut out).push(c0)
+    (mut out).push(r0)
+    (mut out).push(c1 - c0 + 1)
+    (mut out).push(r1 - r0 + 1)
 }
 
 /// Keep `floats` as the session's floats as painted, in the storage the
@@ -417,21 +431,31 @@ pub fn keep_painted(mut ses: Session, floats: List[FloatPaint]) {
 
 /// The tab-area rects (col, row, cols, rows, four ints each) whose chrome
 /// may differ between the floats as painted (`before`) and as they are now
-/// (`after`), both bottom first, in a tab area of cols x area: the whole
-/// area when any float differs, else none.
+/// (`after`), both bottom first, in a tab area of cols x area. Place by
+/// place in the stack: a float whose program's title alone changed gives
+/// its top row; one that differs otherwise (its pane, rect or focus, or
+/// another float now at its place) gives its old rect and its new; one on
+/// one side only gives its rect. A cell's chrome is made from the stack's
+/// floats whose rects hold it, so outside these rects it is the same.
 pub fn float_damage(before: List[FloatPaint], after: List[FloatPaint], cols: int, area: int) -> List[int] {
     var out = List[int]()
-    var differ = before.len != after.len
     var k = 0
-    while k < before.len && k < after.len {
-        if !same_paint(before[k], after[k]) { differ = true }
+    while k < before.len || k < after.len {
+        if k < before.len && k < after.len {
+            let b = copy before[k]
+            let a = copy after[k]
+            if same_place(b, a) {
+                if b.title_gen != a.title_gen { push_rect(mut out, a.col, a.row, a.cols, 1, cols, area) }
+            } else {
+                push_rect(mut out, b.col, b.row, b.cols, b.rows, cols, area)
+                push_rect(mut out, a.col, a.row, a.cols, a.rows, cols, area)
+            }
+        } else if k < before.len {
+            push_rect(mut out, before[k].col, before[k].row, before[k].cols, before[k].rows, cols, area)
+        } else {
+            push_rect(mut out, after[k].col, after[k].row, after[k].cols, after[k].rows, cols, area)
+        }
         k += 1
-    }
-    if differ && cols > 0 && area > 0 {
-        (mut out).push(1)
-        (mut out).push(1)
-        (mut out).push(cols)
-        (mut out).push(area)
     }
     out
 }
