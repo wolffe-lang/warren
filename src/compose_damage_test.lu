@@ -687,6 +687,11 @@ fn floats_agree(rounds: int, count: int, shadow: bool) -> bool {
 // The checked machine's step budget holds the smallest size.
 fn test_floats_damage_equals_a_full_rescan() {
     assert(floats_agree(1, 1, false), "compose-floats-property")
+}
+
+// The same with shadows, in a test of its own: the two in one ran past the
+// checked machine's step budget.
+fn test_floats_with_shadows_damage_equals_a_full_rescan() {
     assert(floats_agree(1, 1, true), "compose-floats-property with shadows")
 }
 
