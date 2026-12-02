@@ -10,8 +10,9 @@ use std.term
 /// paste, focus reports and SGR mouse when `features` has them (bits 0, 1
 /// and 2, as HELLO names them). The mouse at a terminal is every tracking
 /// mode, all-motion last, in SGR; at the console it is button-event
-/// tracking (1002) in SGR alone, the one mode PAX's console serves, since
-/// each tracking mode asked selects itself in place of the one before.
+/// tracking (1002) in SGR alone: presses, releases and held-button motion,
+/// all the server's gestures take, without the report for every pointer
+/// move that all-motion types into the console's input.
 pub fn enter_bytes(features: int, console: bool) -> List[byte] {
     var t = "\u{1b}[?1049h\u{1b}[H\u{1b}[2J"
     if features & 1 != 0 { t = t + "\u{1b}[?2004h" }
