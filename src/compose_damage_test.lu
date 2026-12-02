@@ -8,12 +8,13 @@
 //! the cells whose chrome changed. Native and the checked machine. The
 //! program's argument is the streams per size (one by default); the gate
 //! runs twelve. compose-floats-property: the same, with two floats over
-//! the split painted by the server's own painter, moved and resized between
-//! chunks as the server does it (the chrome repainted where the floats
-//! differ, those rects forced on each client), and raised, hidden and shown
+//! the split painted by the server's own painter, moved, resized and given
+//! titles (wide, long, empty) between chunks as the server does it (the
+//! chrome repainted where the floats differ, those rects forced on each
+//! client), and raised, hidden and shown
 //! (a layout change, which reads every cell, as the server's scan
-//! generation makes it); after each move the repainted owner map and
-//! border cells equal a whole paint.
+//! generation makes it); after each move and title the repainted owner map
+//! and border cells equal a whole paint.
 use std.env
 use std.time
 use layout
@@ -446,7 +447,7 @@ fn tiles(f: FloatRig) -> server.Tiles {
 fn lay_out(mut f: FloatRig) {
     place(mut f)
     let whole: List[int] = [1, 1, f.r.ses.cols, f.r.ses.rows - 2]
-    server.paint_chrome(mut f.r.ses, tiles(f), float_paints(f), whole)
+    server.paint_chrome(mut f.r.ses, f.r.panes, tiles(f), float_paints(f), whole)
     f.gen += 1
 }
 
@@ -457,7 +458,7 @@ fn repaint(mut f: FloatRig, before: List[server.FloatPaint]) {
     place(mut f)
     let after = float_paints(f)
     let rects = server.float_damage(before, after, f.r.ses.cols, f.r.ses.rows - 2)
-    server.paint_chrome(mut f.r.ses, tiles(f), after, rects)
+    server.paint_chrome(mut f.r.ses, f.r.panes, tiles(f), after, rects)
     for x in rects { (mut f.forced).push(x) }
 }
 
@@ -471,7 +472,7 @@ fn same_chrome_cell(a: vt.Cell, b: vt.Cell) -> bool {
 fn chrome_differs(f: FloatRig) -> int {
     var whole = copy f.r.ses
     let all: List[int] = [1, 1, f.r.ses.cols, f.r.ses.rows - 2]
-    server.paint_chrome(mut whole, tiles(f), float_paints(f), all)
+    server.paint_chrome(mut whole, f.r.panes, tiles(f), float_paints(f), all)
     var i = 0
     while i < f.r.ses.cols * (f.r.ses.rows - 2) {
         if whole.owner[i] != f.r.ses.owner[i] || !same_chrome_cell(whole.border[i], f.r.ses.border[i]) { return i }
@@ -528,18 +529,30 @@ fn compose_floats(mut sh: server.Shadow, seq: int, f: FloatRig, seen: int) -> in
     seq
 }
 
-// One float operation at random: a float moved and resized (the chrome
-// repainted where it changed, when the floats are shown); the two swapped
-// in the stacking order (the new top focused); the floats hidden or shown
-// again.
+// One float operation at random: a float moved and resized, or its
+// program's title set (the chrome repainted where it changed, when the
+// floats are shown); the two swapped in the stacking order (the new top
+// focused); the floats hidden or shown again.
 fn float_op(mut g: Rng, mut f: FloatRig) -> str {
-    let kind = next(mut g, 3)
+    let kind = next(mut g, 4)
     if kind == 0 {
         let which = next(mut g, 2)
         let before = float_paints(f)
         f.boxes[which] = random_box(mut g, f.r.ses.cols, f.r.ses.rows - 2)
         repaint(mut f, before)
         return "move {which + 3}"
+    }
+    if kind == 3 {
+        let slot = 3 + next(mut g, 2)
+        let titles = ["", "build", "\u{4e2d}\u{6587} make", "x\u{4e2d}", "a title longer than any frame here \u{4e2d}\u{4e2d}",
+            "\u{1}tab\u{7f}", "e\u{301}\u{4e2d}"]
+        let t = next(mut g, titles.len)
+        let before = float_paints(f)
+        vt.feed(mut f.r.panes[slot].screen, ("\u{1b}]2;" + titles[t] + "\u{1b}\\").bytes())
+        f.r.panes[slot].damage += 1
+        f.r.panes[slot].title_gen += 1
+        repaint(mut f, before)
+        return "title {slot} {t}"
     }
     if kind == 1 {
         let bottom = f.order[0]
@@ -703,7 +716,7 @@ fn one_float(cols: int, rows: int) -> OneFloat {
     (mut r.panes).push(p)
     var o = OneFloat { r: r, b: b }
     let all: List[int] = [1, 1, cols, rows]
-    server.paint_chrome(mut o.r.ses, whole_tiles(cols, rows), one_paint(o), all)
+    server.paint_chrome(mut o.r.ses, o.r.panes, whole_tiles(cols, rows), one_paint(o), all)
     let _whole = compose_with(mut o.r, List[int](), false, true)
     o
 }
@@ -724,7 +737,7 @@ fn compose_with(mut r: Rig, scans: List[int], all: bool, full: bool) -> int {
 fn changed(mut o: OneFloat, before: List[server.FloatPaint]) {
     let rows = o.r.ses.rows - 2
     let rects = server.float_damage(before, one_paint(o), o.r.ses.cols, rows)
-    server.paint_chrome(mut o.r.ses, whole_tiles(o.r.ses.cols, rows), one_paint(o), rects)
+    server.paint_chrome(mut o.r.ses, o.r.panes, whole_tiles(o.r.ses.cols, rows), one_paint(o), rects)
     server.add_forced(mut o.r.sh, rects)
 }
 

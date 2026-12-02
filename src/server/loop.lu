@@ -708,6 +708,14 @@ fn float_moved(mut s: Server, si: int) {
     repaint_floats(mut s, si)
 }
 
+/// A pane's program changed its title: when the owner map is current, the
+/// top edge of its frame, if it is a shown float's, is repainted
+/// (repaint_floats); else the rebuild due paints it.
+fn title_moved(mut s: Server, si: int) {
+    if s.sessions[si].chrome_gen != s.sessions[si].layout_gen || focus_id(s, si) != s.sessions[si].painted_focus { return }
+    repaint_floats(mut s, si)
+}
+
 /// The owner map and border cells repainted over the rects whose chrome
 /// differs between the floats as painted and as they are now
 /// (float_damage); each member's shadow forces those rects.
@@ -716,7 +724,7 @@ fn repaint_floats(mut s: Server, si: int) {
     let rects = float_damage(s.sessions[si].painted, now, s.sessions[si].cols, s.sessions[si].rows - BAR_LINES)
     if rects.len == 0 { return }
     let tiles = tiles_of(s, si)
-    paint_chrome(mut s.sessions[si], tiles, now, rects)
+    paint_chrome(mut s.sessions[si], s.panes, tiles, now, rects)
     keep_painted(mut s.sessions[si], now)
     var i = 0
     while i < s.conns.len {
@@ -811,7 +819,7 @@ fn ensure_chrome(mut s: Server, si: int) {
     let tiles = tiles_of(s, si)
     let floats = float_paints(s, si)
     let whole: List[int] = [1, 1, cols, area]
-    paint_chrome(mut s.sessions[si], tiles, floats, whole)
+    paint_chrome(mut s.sessions[si], s.panes, tiles, floats, whole)
     keep_painted(mut s.sessions[si], floats)
     s.sessions[si].painted_focus = tiles.focus
 }
@@ -4349,7 +4357,9 @@ fn read_master(mut s: Server, k: int, now: int) {
     let events = vt.take_events(mut s.panes[k].screen)
     let focused = is_focused(s, k)
     let active = in_active_tab(s, k)
+    var titled = false
     for ev in events {
+        if ev.kind == 1 { titled = true }
         var i = 0
         while i < s.conns.len {
             if s.conns[i].live && s.conns[i].member && s.conns[i].session == si {
@@ -4367,6 +4377,13 @@ fn read_master(mut s: Server, k: int, now: int) {
                 if !ok { terminal(mut s, i, 135, 5, "too slow") }
             }
             i += 1
+        }
+    }
+    // A float's title is in its frame's top edge: that row is repainted.
+    if titled {
+        s.panes[k].title_gen = s.panes[k].title_gen + 1
+        if active && si >= 0 && s.sessions[si].live && s.sessions[si].generation == s.panes[k].session_gen {
+            title_moved(mut s, si)
         }
     }
     // Output (and a bell) in a tab that is not shown marks the tab.

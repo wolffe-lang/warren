@@ -29,6 +29,8 @@ pub fn chrome_cell(base: int, flags: int, fg: int) -> vt.Cell {
 /// half) would cross into another's cell: it is sent one column wide. A
 /// wide glyph's right half whose left half is not its pane's (under a
 /// float's frame or inside) is sent as a blank in the glyph's rendition.
+/// A wide glyph of a float's title, in its frame, is sent the same way
+/// when another float lies over either half.
 fn frame_cell(panes: List[Pane], ses: Session, bar: List[vt.Cell], view: vt.View, view_slot: int, i: int) -> vt.Cell {
     let cols = ses.cols
     let area = ses.rows - BAR_LINES
@@ -42,11 +44,20 @@ fn frame_cell(panes: List[Pane], ses: Session, bar: List[vt.Cell], view: vt.View
     if r0 >= area { return blank_cell() }
     if i >= ses.owner.len { return blank_cell() }
     let o = ses.owner[i]
-    if o < 0 || o >= panes.len {
-        if i < ses.border.len { return ses.border[i] }
-        return blank_cell()
-    }
     let c0 = i % cols
+    if o < 0 || o >= panes.len {
+        if i >= ses.border.len { return blank_cell() }
+        let edge = copy ses.border[i]
+        if edge.width == 0 && (c0 == 0 || ses.owner[i - 1] != o) {
+            return vt.Cell { base: 32, mark1: 0, mark2: 0, width: 1, flags: edge.flags, foreground: edge.foreground,
+                background: edge.background, written: edge.written }
+        }
+        if edge.width == 2 && (c0 + 1 >= cols || (i + 1 < ses.owner.len && ses.owner[i + 1] != o)) {
+            return vt.Cell { base: edge.base, mark1: edge.mark1, mark2: edge.mark2, width: 1, flags: edge.flags,
+                foreground: edge.foreground, background: edge.background, written: edge.written }
+        }
+        return edge
+    }
     let pr = r0 - (panes[o].at_row - 1)
     let pc = c0 - (panes[o].at_col - 1)
     let pcols = panes[o].screen.cols
@@ -540,9 +551,10 @@ fn text_width(text: str) -> int {
 /// drawn in the focus colour; with exactly two panes shown they share one
 /// border, and the half beside the focused pane is marked. A border's
 /// junctions are the tiled layout's alone, whatever float lies over its
-/// neighbours, so a clip paints the cells a whole paint would. The owner
-/// map and border cells must hold the tab area already.
-pub fn paint_chrome(mut ses: Session, tiles: Tiles, floats: List[FloatPaint], clip: List[int]) {
+/// neighbours, so a clip paints the cells a whole paint would. A float's
+/// title is its pane's in `panes`. The owner map and border cells must hold
+/// the tab area already.
+pub fn paint_chrome(mut ses: Session, panes: List[Pane], tiles: Tiles, floats: List[FloatPaint], clip: List[int]) {
     let cols = ses.cols
     let area = ses.rows - BAR_LINES
     if cols < 1 || area < 1 || ses.owner.len < cols * area || ses.border.len < cols * area { return }
@@ -618,7 +630,7 @@ pub fn paint_chrome(mut ses: Session, tiles: Tiles, floats: List[FloatPaint], cl
             var k = 0
             while k < floats.len {
                 let f = copy floats[k]
-                if f.cols > 0 && f.rows > 0 && f.slot >= 0 { paint_float(mut ses, f, k, c0, r0, c1, r1) }
+                if f.cols > 0 && f.rows > 0 && f.slot >= 0 { paint_float(mut ses, panes, f, k, c0, r0, c1, r1) }
                 k += 1
             }
         }
@@ -626,16 +638,81 @@ pub fn paint_chrome(mut ses: Session, tiles: Tiles, floats: List[FloatPaint], cl
     }
 }
 
+/// The top edge's label of float `f`, at most `room` cells: ` pID `, then
+/// its pane's title when its program set one (OSC 0 or 2) and a space after
+/// it when anything of it is drawn. The
+/// title's bytes are read as UTF-8 (a byte that is not, U+FFFD); control
+/// characters and zero-width scalars are dropped; a glyph that would not fit
+/// ends the label, so a wide one never crosses the corner. A wide glyph is
+/// its cell and a continuation.
+fn edge_label(f: FloatPaint, panes: List[Pane], room: int, fg: int) -> List[vt.Cell] {
+    var out = List[vt.Cell]()
+    for b in " p{f.id} ".bytes() {
+        if out.len < room { (mut out).push(chrome_cell(b as int, 0, fg)) }
+    }
+    if f.slot < 0 || f.slot >= panes.len || panes[f.slot].screen.title_length == 0 { return out }
+    let n = panes[f.slot].screen.title_length
+    let title = panes[f.slot].screen.title_storage[0..n]
+    let id_cells = out.len
+    var i = 0
+    while i < n {
+        let b0 = title[i] as int
+        var cp = 65533
+        var len = 1
+        if b0 < 128 {
+            cp = b0
+        } else if b0 >= 194 && b0 < 224 && i + 1 < n && follows(title[i + 1]) {
+            cp = (b0 - 192) * 64 + (title[i + 1] as int - 128)
+            len = 2
+        } else if b0 >= 224 && b0 < 240 && i + 2 < n && follows(title[i + 1]) && follows(title[i + 2]) {
+            let v = (b0 - 224) * 4096 + (title[i + 1] as int - 128) * 64 + (title[i + 2] as int - 128)
+            if v >= 2048 && (v < 55296 || v > 57343) {
+                cp = v
+                len = 3
+            }
+        } else if b0 >= 240 && b0 < 245 && i + 3 < n && follows(title[i + 1]) && follows(title[i + 2]) &&
+                follows(title[i + 3]) {
+            let v = (b0 - 240) * 262144 + (title[i + 1] as int - 128) * 4096 + (title[i + 2] as int - 128) * 64 +
+                (title[i + 3] as int - 128)
+            if v >= 65536 && v <= 1114111 {
+                cp = v
+                len = 4
+            }
+        }
+        i += len
+        if cp < 32 || (cp >= 127 && cp < 160) { continue }
+        let w = vt.scalar_width(cp)
+        if w <= 0 { continue }
+        if out.len + w > room { return out }
+        if w == 2 {
+            (mut out).push(vt.Cell { base: cp, mark1: 0, mark2: 0, width: 2, flags: 0, foreground: fg, background: 0 - 1,
+                written: true })
+            (mut out).push(vt.Cell { base: 32, mark1: 0, mark2: 0, width: 0, flags: 0, foreground: fg, background: 0 - 1,
+                written: true })
+        } else {
+            (mut out).push(chrome_cell(cp, 0, fg))
+        }
+    }
+    if out.len > id_cells && out.len < room { (mut out).push(chrome_cell(32, 0, fg)) }
+    out
+}
+
+// A UTF-8 continuation byte.
+fn follows(b: byte) -> bool {
+    let v = b as int
+    v >= 128 && v < 192
+}
+
 /// Paint float `f`, place `k` in its tab's stack, over the session's owner
 /// map and border cells within columns c0..c1 and rows r0..r1 of the tab
 /// area: its inside to its pane's slot, each frame cell to the owner code
-/// -2 - `k` with its glyph in `border`: the corners and edges, and ` pID ` in
-/// the top edge from its third column, cut at the corner. The frame is in
-/// the focus colour when the float is focused.
-fn paint_float(mut ses: Session, f: FloatPaint, k: int, c0: int, r0: int, c1: int, r1: int) {
+/// -2 - `k` with its glyph in `border`: the corners and edges, and its label
+/// (edge_label) in the top edge from its third column. The frame is in the
+/// focus colour when the float is focused.
+fn paint_float(mut ses: Session, panes: List[Pane], f: FloatPaint, k: int, c0: int, r0: int, c1: int, r1: int) {
     let width = ses.cols
     let fg = if f.focused then FOCUS_COLOUR else 0 - 1
-    let label = " p{f.id} ".bytes()
+    let label = if f.row >= r0 && f.row <= r1 then edge_label(f, panes, f.cols - 3, fg) else List[vt.Cell]()
     var r = if f.row > r0 then f.row else r0
     while r < f.row + f.rows && r <= r1 {
         var c = if f.col > c0 then f.col else c0
@@ -650,12 +727,18 @@ fn paint_float(mut ses: Session, f: FloatPaint, k: int, c0: int, r0: int, c1: in
                 if top && left { glyph = FRAME_TL } else if top && right { glyph = FRAME_TR }
                 else if bottom && left { glyph = FRAME_BL } else if bottom && right { glyph = FRAME_BR }
                 else if left || right { glyph = V_LINE }
-                else if top {
+                var base = glyph
+                var wide = 1
+                if top && !left && !right {
                     let at = c - f.col - 2
-                    if at >= 0 && at < label.len { glyph = label[at] as int }
+                    if at >= 0 && at < label.len {
+                        base = label[at].base
+                        wide = label[at].width
+                    }
                 }
                 ses.owner[i] = 0 - 2 - k
-                ses.border[i] = chrome_cell(glyph, 0, fg)
+                ses.border[i] = vt.Cell { base: base, mark1: 0, mark2: 0, width: wide, flags: 0, foreground: fg,
+                    background: 0 - 1, written: true }
             } else {
                 ses.owner[i] = f.slot
                 ses.border[i] = blank_cell()
