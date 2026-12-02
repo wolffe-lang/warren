@@ -246,8 +246,8 @@ pub fn attach(target: str, create: bool) -> int {
     let console = console_chosen(termname, env.get("WARREN_RENDER") else "")
     let pol = policy_for(termname, env.get("COLORTERM") else "", console)
     // Bit 3: the outer terminal takes OSC 52 clipboard writes; never the
-    // console. The console takes the mouse alone (bit 2), in the one mode
-    // it serves (`enter_bytes`); no paste or focus reports.
+    // console. The console takes the mouse alone (bit 2), as button-event
+    // tracking (`enter_bytes`); no paste or focus reports.
     let features = if console then 4 else 15
     let long = server.socket_path_problem(server.socket_path(server.runtime_dir()))
     if long.len > 0 {
