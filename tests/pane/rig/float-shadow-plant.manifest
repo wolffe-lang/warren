@@ -1,0 +1,7 @@
+# Use the recorder's --base and --plant mode on a plant branch whose one hunk
+# leaves a float's shadow out of float_damage, so a moved float leaves its old
+# shadow behind and casts the new one unseen.
+floor 15
+rig float-shadow-step.sh sha256=35fa57f971498ac55f9c653c80339baa1199f794a92db480a97978e84b479285
+step float-shadow-build tools=python3,cc script=float-shadow-step.sh -- build
+step float-shadow-rows needs=float-shadow-build tools=python3 script=float-shadow-step.sh -- rows
