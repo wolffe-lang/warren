@@ -733,14 +733,32 @@ fn size_pane(mut s: Server, r: layout.Rect, shown: bool) {
     }
 }
 
-/// The owner map (which pane slot draws each tab-area cell, -1 for a
-/// border, -2 - k for the frame of the tab's float k, bottom first) and
-/// the border cells, rebuilt in place when the layout or the size moved.
-/// Border cells beside the focused tiled pane (within one cell of its
-/// rect) are drawn in the focus colour; with exactly two panes shown they
-/// share one border, and the half beside the focused pane is marked. The
-/// shown floats are painted over the tiled panes and borders, bottom
-/// first, the focused one's frame in the focus colour.
+/// The active tab's tiled layer as the chrome draws it.
+fn tiles_of(s: Server, si: int) -> Tiles {
+    let cols = s.sessions[si].cols
+    let area = s.sessions[si].rows - BAR_LINES
+    let tab = s.sessions[si].layout.active
+    let rs = layout.rects(s.sessions[si].layout, tab, cols, area)
+    var slots = List[int]()
+    for r in rs { (mut slots).push(slot_of(s, r.pane)) }
+    Tiles { rects: rs, slots: slots, borders: layout.borders(s.sessions[si].layout, tab, cols, area), focus: focus_id(s, si) }
+}
+
+/// The active tab's shown floats as the chrome draws them, bottom first.
+fn float_paints(s: Server, si: int) -> List[FloatPaint] {
+    let cols = s.sessions[si].cols
+    let area = s.sessions[si].rows - BAR_LINES
+    let focus = focus_id(s, si)
+    var out = List[FloatPaint]()
+    for f in layout.float_rects(s.sessions[si].layout, s.sessions[si].layout.active, cols, area) {
+        (mut out).push(FloatPaint { slot: slot_of(s, f.pane), id: f.pane, col: f.col, row: f.row, cols: f.cols,
+            rows: f.rows, focused: f.pane == focus })
+    }
+    out
+}
+
+/// The owner map and the border cells (paint_chrome), rebuilt in place over
+/// the whole tab area when the layout or the size moved.
 fn ensure_chrome(mut s: Server, si: int) {
     if s.sessions[si].chrome_gen == s.sessions[si].layout_gen { return }
     let cols = s.sessions[si].cols
@@ -748,72 +766,12 @@ fn ensure_chrome(mut s: Server, si: int) {
     let n = if cols > 0 && area > 0 then cols * area else 0
     while s.sessions[si].owner.len < n { (mut s.sessions[si].owner).push(0 - 1) }
     while s.sessions[si].border.len < n { (mut s.sessions[si].border).push(blank_cell()) }
-    var i = 0
-    while i < n {
-        s.sessions[si].owner[i] = 0 - 1
-        s.sessions[si].border[i] = blank_cell()
-        i += 1
-    }
     s.sessions[si].chrome_gen = s.sessions[si].layout_gen
     if n == 0 { return }
-    let tab = s.sessions[si].layout.active
-    let rs = layout.rects(s.sessions[si].layout, tab, cols, area)
-    let focus = focus_id(s, si)
-    var fc = 0
-    var fr = 0
-    var fw = 0
-    var fh = 0
-    var shown = 0
-    var first = 0 - 1
-    for r in rs {
-        if r.cols > 0 && r.rows > 0 {
-            shown += 1
-            if first < 0 { first = r.pane }
-            if r.pane == focus {
-                fc = r.col
-                fr = r.row
-                fw = r.cols
-                fh = r.rows
-            }
-            let k = slot_of(s, r.pane)
-            var row = r.row
-            while row < r.row + r.rows {
-                var c = r.col
-                while c < r.col + r.cols {
-                    s.sessions[si].owner[(row - 1) * cols + c - 1] = k
-                    c += 1
-                }
-                row += 1
-            }
-        }
-    }
-    let bs = layout.borders(s.sessions[si].layout, tab, cols, area)
-    let halves = shown == 2 && bs.len == 1 && fw > 0
-    for b in bs {
-        var j = 0
-        while j < b.length {
-            let c = if b.axis == layout.COLS then b.col else b.col + j
-            let row = if b.axis == layout.COLS then b.row + j else b.row
-            let glyph = glyph_at(s.sessions[si].owner, cols, area, c, row, b.axis)
-            var lit = fw > 0 && c >= fc - 1 && c <= fc + fw && row >= fr - 1 && row <= fr + fh
-            if halves {
-                let half = (b.length + 1) / 2
-                lit = if focus == first then j < half else j >= half
-            }
-            s.sessions[si].border[(row - 1) * cols + c - 1] = chrome_cell(glyph, 0, if lit then FOCUS_COLOUR else 0 - 1)
-            j += 1
-        }
-    }
-    let fs = layout.float_rects(s.sessions[si].layout, tab, cols, area)
-    var fk = 0
-    while fk < fs.len {
-        let f = copy fs[fk]
-        let slot = slot_of(s, f.pane)
-        if f.cols > 0 && f.rows > 0 && slot >= 0 {
-            paint_float(mut s.sessions[si], slot, f.pane, f.col, f.row, f.cols, f.rows, f.pane == focus, fk)
-        }
-        fk += 1
-    }
+    let tiles = tiles_of(s, si)
+    let floats = float_paints(s, si)
+    let whole: List[int] = [1, 1, cols, area]
+    paint_chrome(mut s.sessions[si], tiles, floats, whole)
 }
 
 // ---- line one: marks and the clock ----

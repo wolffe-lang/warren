@@ -10,6 +10,7 @@
 //! hidden and shown between chunks (a layout change, which reads every
 //! cell, as the server's layout generation makes it).
 use std.env
+use layout
 use server
 use vt
 
@@ -388,26 +389,37 @@ fn random_box(mut g: Rng, cols: int, rows: int) -> Box {
     Box { col: 1 + next(mut g, cols - w + 1), row: 1 + next(mut g, rows - h + 1), cols: w, rows: h }
 }
 
-// The session's owner map and border cells as the server makes them: the
-// split (its border column -1), then each shown float bottom first, over
-// it. Each float's pane is placed at its inside and sized to it (the
-// emulator resized, its damage moved, as sync_sizes does); a hidden
-// float's pane keeps its size and is not shown. The layout's generation
-// moves.
+// The split's tiled layer: its two panes (ids 1 and 2, slots 0 and 1) and
+// the border column between them; the focused pane's id `focus`.
+fn split_tiles(cols: int, rows: int, focus: int) -> server.Tiles {
+    let rects: List[layout.Rect] = [layout.Rect { pane: 1, col: 1, row: 1, cols: cols, rows: rows },
+        layout.Rect { pane: 2, col: cols + 2, row: 1, cols: cols, rows: rows }]
+    let slots: List[int] = [0, 1]
+    let borders: List[layout.Border] = [layout.Border { col: cols + 1, row: 1, length: rows, axis: layout.COLS }]
+    server.Tiles { rects: rects, slots: slots, borders: borders, focus: focus }
+}
+
+// The shown floats as the server paints them, bottom first.
+fn float_paints(f: FloatRig) -> List[server.FloatPaint] {
+    var out = List[server.FloatPaint]()
+    if !f.shown { return out }
+    for slot in f.order {
+        let b = copy f.boxes[slot - 3]
+        (mut out).push(server.FloatPaint { slot: slot, id: f.r.panes[slot].id, col: b.col, row: b.row, cols: b.cols,
+            rows: b.rows, focused: slot == f.focus })
+    }
+    out
+}
+
+// The session's owner map and border cells as the server makes them, by
+// its own painter: the split, then each shown float bottom first, over it.
+// Each float's pane is placed at its inside and sized to it (the emulator
+// resized, its damage moved, as sync_sizes does); a hidden float's pane
+// keeps its size and is not shown. The layout's generation moves.
 fn lay_out(mut f: FloatRig) {
     let width = f.r.ses.cols
     let area = f.r.ses.rows - 2
-    let left = f.r.panes[0].screen.cols
-    var i = 0
-    while i < width * area {
-        let c = i % width
-        f.r.ses.owner[i] = if c < left then 0 else if c == left then 0 - 1 else 1
-        f.r.ses.border[i] = server.blank_cell()
-        i += 1
-    }
-    var k = 0
-    while k < f.order.len {
-        let slot = f.order[k]
+    for slot in f.order {
         let b = copy f.boxes[slot - 3]
         f.r.panes[slot].shown = f.shown
         f.r.panes[slot].at_col = b.col + 1
@@ -416,11 +428,10 @@ fn lay_out(mut f: FloatRig) {
             let _r = vt.resize(mut f.r.panes[slot].screen, b.cols - 2, b.rows - 2)
             f.r.panes[slot].damage += 1
         }
-        if f.shown {
-            server.paint_float(mut f.r.ses, slot, f.r.panes[slot].id, b.col, b.row, b.cols, b.rows, slot == f.focus, k)
-        }
-        k += 1
     }
+    let whole: List[int] = [1, 1, width, area]
+    server.paint_chrome(mut f.r.ses, split_tiles(f.r.panes[0].screen.cols, area, f.r.panes[f.focus].id), float_paints(f),
+        whole)
     f.gen += 1
 }
 
