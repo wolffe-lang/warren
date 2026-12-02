@@ -403,9 +403,15 @@ fn pending_conns(s: Server) -> int {
 /// The projected memory of what is held now, plus an addition: every
 /// pane slot (a free one keeps its emulator), every connection slot (a live
 /// one at its share or what it retains, the larger; a closed one at what it
-/// retains) and the reply buffer's storage.
+/// retains), every session's shade flags (none while floats cast no shadow)
+/// and the reply buffer's storage.
 fn projected(s: Server, extra: int) -> int {
     var total = extra
+    var q = 0
+    while q < s.sessions.len {
+        total += s.sessions[q].shade.len
+        q += 1
+    }
     for p in s.panes {
         total += pane_bytes(p.screen.cols, p.screen.rows) + p.argv.len + p.start_dir.len
     }
@@ -799,14 +805,16 @@ fn float_paints(s: Server, si: int) -> List[FloatPaint] {
     for f in layout.float_rects(s.sessions[si].layout, s.sessions[si].layout.active, cols, area) {
         let slot = slot_of(s, f.pane)
         (mut out).push(FloatPaint { slot: slot, id: f.pane, col: f.col, row: f.row, cols: f.cols, rows: f.rows,
-            focused: f.pane == focus, title_gen: if slot >= 0 then s.panes[slot].title_gen else 0, shadow: false })
+            focused: f.pane == focus, title_gen: if slot >= 0 then s.panes[slot].title_gen else 0,
+            shadow: s.settings.float_shadow })
     }
     out
 }
 
-/// The owner map and the border cells (paint_chrome), rebuilt in place over
-/// the whole tab area when the layout or the size moved; the floats and the
-/// focus it painted are kept for repaint_floats.
+/// The owner map, the border cells and (while floats cast shadows) the
+/// shade flags (paint_chrome), rebuilt in place over the whole tab area
+/// when the layout or the size moved; the floats and the focus it painted
+/// are kept for repaint_floats.
 fn ensure_chrome(mut s: Server, si: int) {
     if s.sessions[si].chrome_gen == s.sessions[si].layout_gen { return }
     let cols = s.sessions[si].cols
@@ -814,6 +822,10 @@ fn ensure_chrome(mut s: Server, si: int) {
     let n = if cols > 0 && area > 0 then cols * area else 0
     while s.sessions[si].owner.len < n { (mut s.sessions[si].owner).push(0 - 1) }
     while s.sessions[si].border.len < n { (mut s.sessions[si].border).push(blank_cell()) }
+    // The shade flags exist only while floats cast shadows.
+    if s.settings.float_shadow {
+        while s.sessions[si].shade.len < n { (mut s.sessions[si].shade).push(false) }
+    }
     s.sessions[si].chrome_gen = s.sessions[si].layout_gen
     if n == 0 { return }
     let tiles = tiles_of(s, si)
@@ -3190,9 +3202,25 @@ fn source_settings(mut s: Server, path: str, label: str) -> str {
         return "{label}{at}: {next.why}"
     }
     let was = s.settings.prefix
+    let shadow = s.settings.float_shadow
     config.take_settings(mut s.settings, next)
     if s.settings.prefix != was { prefix_moved(mut s) }
+    if s.settings.float_shadow != shadow { shadow_moved(mut s) }
     ""
+}
+
+// Floats began or stopped casting shadows (`source`): every live session's
+// chrome is painted again, and its members read every cell.
+fn shadow_moved(mut s: Server) {
+    var si = 0
+    while si < s.sessions.len {
+        if s.sessions[si].live {
+            s.sessions[si].layout_gen = s.sessions[si].layout_gen + 1
+            s.sessions[si].scan_gen = s.sessions[si].scan_gen + 1
+            session_changed(mut s, si, now_ns())
+        }
+        si += 1
+    }
 }
 
 // The prefix changed (`source`): a client in the prefix table goes back to
