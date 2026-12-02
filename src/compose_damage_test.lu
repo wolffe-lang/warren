@@ -5,7 +5,8 @@
 //! chunks, two clients composing at different times each hold exactly the
 //! frame a full rescan computes. float-move-reads and float-title-reads:
 //! a float moved one column, or its program's title changed, reads only
-//! the cells whose chrome changed. Native and the checked machine. The
+//! the cells whose chrome changed. float-shadow-cells: a float's shadow is
+//! the cells beneath it in the shadow's colours. Native and the checked machine. The
 //! program's argument is the streams per size (one by default); the gate
 //! runs twelve. compose-floats-property: the same, with two floats over
 //! the split painted by the server's own painter, moved, resized and given
@@ -677,7 +678,8 @@ fn test_floats_damage_equals_a_full_rescan() {
 
 // ---- float-move-reads and float-title-reads: what a float's change reads ----
 
-struct OneFloat { r: Rig, b: Box }
+// `shadow`: the float casts a shadow (`[float] shadow`).
+struct OneFloat { r: Rig, b: Box, shadow: bool }
 
 // One pane (slot 0, id 1) over the whole tab area of cols x rows, the
 // float (slot 1, id 2) focused.
@@ -689,7 +691,7 @@ fn whole_tiles(cols: int, rows: int) -> server.Tiles {
 
 fn one_paint(o: OneFloat) -> List[server.FloatPaint] {
     let paints: List[server.FloatPaint] = [server.FloatPaint { slot: 1, id: 2, col: o.b.col, row: o.b.row, cols: o.b.cols,
-        rows: o.b.rows, focused: true, title_gen: o.r.panes[1].title_gen, shadow: false }]
+        rows: o.b.rows, focused: true, title_gen: o.r.panes[1].title_gen, shadow: o.shadow }]
     paints
 }
 
@@ -698,11 +700,18 @@ fn one_paint(o: OneFloat) -> List[server.FloatPaint] {
 // in it, painted by the server's painter; one client holds its whole
 // image.
 fn one_float(cols: int, rows: int) -> OneFloat {
+    one_float_with(cols, rows, false)
+}
+
+// As one_float, the float casting a shadow when `shadow` (the session then
+// holds its shade flags, as the server makes them while shadows are on).
+fn one_float_with(cols: int, rows: int, shadow: bool) -> OneFloat {
     var r = rig(cols, rows)
     fill(mut r)
     var i = 0
     while i < cols * rows {
         (mut r.ses.border).push(server.blank_cell())
+        if shadow { (mut r.ses.shade).push(false) }
         i += 1
     }
     let w = cols / 2
@@ -714,7 +723,7 @@ fn one_float(cols: int, rows: int) -> OneFloat {
     p.at_row = b.row + 1
     vt.feed(mut p.screen, "$ ls\r\nnotes.txt\r\n$ ".bytes())
     (mut r.panes).push(p)
-    var o = OneFloat { r: r, b: b }
+    var o = OneFloat { r: r, b: b, shadow: shadow }
     let all: List[int] = [1, 1, cols, rows]
     server.paint_chrome(mut o.r.ses, o.r.panes, whole_tiles(cols, rows), one_paint(o), all)
     let _whole = compose_with(mut o.r, List[int](), false, true)
@@ -810,6 +819,55 @@ fn float_title_reads() -> bool {
     true
 }
 
+// Whether tab-area cell (col, row) is in the shadow of a float at `b`: the
+// column right of its frame from its second row to one below its last, and
+// the row below it from its second column to one right of its last.
+fn in_shadow(b: Box, col: int, row: int) -> bool {
+    let right = col == b.col + b.cols && row > b.row && row <= b.row + b.rows
+    let below = row == b.row + b.rows && col > b.col && col <= b.col + b.cols
+    right || below
+}
+
+// float-shadow-cells: the default float casting a shadow over a tiled pane
+// (an inverse cell among its text under the shadow) at 80x24. In a full
+// image each shadow cell is the cell beneath in palette 8 on palette 0 with
+// inverse cleared, and every other cell is as with no shadow.
+fn float_shadow_cells() -> bool {
+    var lit = one_float_with(80, 22, true)
+    var plain = one_float_with(80, 22, false)
+    let at = "\u{1b}[{lit.b.row + 1};{lit.b.col + lit.b.cols}H\u{1b}[7mX\u{1b}[m".bytes()
+    feed(mut lit.r, at)
+    feed(mut plain.r, at)
+    let _a = compose_with(mut lit.r, List[int](), false, true)
+    let _b = compose_with(mut plain.r, List[int](), false, true)
+    var shaded = 0
+    var row = 1
+    while row <= 22 {
+        var col = 1
+        while col <= 80 {
+            let i = (row - 1) * 80 + col - 1
+            let a = copy lit.r.sh.cells[i]
+            let p = copy plain.r.sh.cells[i]
+            if in_shadow(lit.b, col, row) {
+                let flags = if p.flags & server.INVERSE != 0 then p.flags - server.INVERSE else p.flags
+                if a.base != p.base || a.width != p.width || a.foreground != server.SHADOW_FG ||
+                        a.background != server.SHADOW_BG || a.flags != flags {
+                    print("FAIL float-shadow-cells 80x24: the shadow cell {col},{row} is U+{a.base} fg {a.foreground} bg {a.background} flags {a.flags}, not U+{p.base} fg {server.SHADOW_FG} bg {server.SHADOW_BG} flags {flags}")
+                    return false
+                }
+                shaded += 1
+            } else if !same_cell(lit.r.sh, i, plain.r.sh) {
+                print("FAIL float-shadow-cells 80x24: the cell {col},{row}, outside the shadow, differs from the image with no shadow")
+                return false
+            }
+            col += 1
+        }
+        row += 1
+    }
+    print("MEASURE float-shadow-cells 80x24 shaded={shaded}")
+    true
+}
+
 // MEASURE only: one drag step's compose at 80x24, 100 steps back and forth
 // each way: every cell read (all, as before damage-limited moves) and the
 // forced rects alone; the median of each in microseconds.
@@ -860,6 +918,7 @@ fn main() -> int {
     var reads = true
     if float_move_reads() { print("PASS float-move-reads") } else { reads = false }
     if float_title_reads() { print("PASS float-title-reads") } else { reads = false }
+    if float_shadow_cells() { print("PASS float-shadow-cells") } else { reads = false }
     float_move_time()
     if !damage_agrees(rounds, 6) { return 1 }
     print("PASS compose-damage")
