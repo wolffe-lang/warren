@@ -5358,6 +5358,35 @@ fn row_float_shadow(mut r: Rig) -> str {
     finish(mut r, mut p)
 }
 
+// The wire bytes of one drag step, two columns right by the top edge, of the
+// default float casting a shadow over a tiled shell at 80x24, with
+// `[float] shadow = true`: at most 1,500 (the step without a shadow measured
+// 1,202). The shadow's cells after a move are compose_damage_test's
+// (float-shadow-reads).
+fn row_float_shadow_bytes(mut r: Rig) -> str {
+    let _c = config_dir(r, "[float]\nshadow = true\n")
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "sb") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let _down = outer_mouse(p, false, 0, 30, 6)
+    drain(mut p, 300)
+    p.auto_ack = false
+    var captured = List[str]()
+    let _step = outer_mouse(p, false, 2, 32, 6)
+    let n = bytes_until_float_at(mut p, FLOAT_COL + 2, FLOAT_ROW, 2, 3000, mut captured, "float-shadow-drag")
+    p.auto_ack = true
+    let _up = outer_mouse(p, false, 1, 32, 6)
+    if n < 0 { return "no image moved the float" }
+    for line in captured { print(line) }
+    print("MEASURE float-shadow-bytes 80x24 drag-step-wire-bytes={n}")
+    let end = finish(mut r, mut p)
+    if end.len > 0 { return end }
+    if n > 1500 { return "a drag step with a shadow took {n} bytes, past 1,500" }
+    ""
+}
+
 // By default a float casts no shadow: shown and moved, no cell is drawn in
 // palette 8 on palette 0.
 fn row_float_shadow_off(mut r: Rig) -> str {
@@ -5580,6 +5609,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "float-title-frame" { why = row_float_title_frame(mut r) }
     else if name == "float-shadow" { why = row_float_shadow(mut r) }
     else if name == "float-shadow-off" { why = row_float_shadow_off(mut r) }
+    else if name == "float-shadow-bytes" { why = row_float_shadow_bytes(mut r) }
     else if name == "mouse-float-draw-sgr" { why = row_mouse_float_draw(mut r, false) }
     else if name == "mouse-float-draw-legacy" { why = row_mouse_float_draw(mut r, true) }
     else if name == "mouse-float-draw-click" { why = row_mouse_float_draw_click(mut r) }
@@ -5604,7 +5634,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "mouse-tab-snapshot-sgr mouse-tab-snapshot-x10 mouse-tab-removed-sgr mouse-tab-removed-x10 mouse-tab-identity-frame mouse-border-sgr mouse-border-legacy scroll-wheel-sgr scroll-wheel-legacy scroll-keys scroll-live-edit scroll-reporting-child scroll-two-clients scroll-alternate select-drag-sgr select-drag-legacy select-reporting-child select-origin-clamp select-two-clients select-in-scroll paste-bracketed clip-copy clip-program-default clip-program-config config-refused source-applies-live source-refused-keeps source-named-file source-missing-file source-no-file-defaults source-clears-start-refusal source-at-command-line prefix-configured-splits prefix-configured-space-passes prefix-configured-twice-sends-it prefix-source-changes-it prefix-refused-keeps-it prefix-wins-in-scroll layout-at-command-line select-ends-when-its-pane-goes search-older search-repeat search-newer search-live search-wrapped search-not-found search-cancel mouse-sgr-off mouse-sgr-sgr mouse-sgr-legacy mouse-tabs-sgr mouse-legacy-off mouse-legacy-sgr mouse-legacy-legacy mouse-tabs-legacy split-sizes keys-reach-focused sigwinch-on-change close-hangs-up exit-closes-pane tabs resize-all-tabs zoom too-small pane-memory frame-golden damage-in-rect focus-bytes focus-prefix-bytes keys-in-split split-latency mode-field hint-line prefix-twice locked pane-mode tab-mode resize-mode session-mode confirm-close rename-tab command-mode modes-per-client input-in-modes help-overlay help-overlay-minute bar-line-one zoom-mark activity-marks clock clock-tick float-new float-keys-reach float-hide-show float-clamp-resize float-cursor-occluded float-embed float-tiled-to-float float-close-last-tiled float-tab-switch float-zoom float-max float-two-clients float-bytes float-latency float-wide-edges float-hidden-mark float-mode-field float-move-keys float-resize-keys float-mode-no-float float-verbs-line float-verbs-shell float-not-a-float float-index-target float-target-by-id zoom-float zoom-tiled-unchanged float-move-bytes float-move-latency float-new-target-tab float-place-held float-resize-verb mouse-float-occludes-sgr mouse-float-occludes-legacy mouse-float-focus-sgr mouse-float-focus-legacy mouse-float-report-sgr mouse-float-report-legacy mouse-float-move-sgr mouse-float-move-legacy mouse-float-resize-sgr mouse-float-resize-legacy mouse-float-wheel-sgr mouse-float-wheel-legacy mouse-float-select-sgr mouse-float-select-legacy mouse-tiled-beside-float-sgr mouse-tiled-beside-float-legacy mouse-float-capture-cancel-sgr mouse-float-capture-cancel-legacy mouse-float-motion-loss-sgr mouse-float-motion-loss-legacy float-drag-bytes float-drag-latency float-title-frame float-shadow float-shadow-off mouse-float-draw-sgr mouse-float-draw-legacy mouse-float-draw-click mouse-float-draw-reporting-child".split(" ") {
+    for n in "mouse-tab-snapshot-sgr mouse-tab-snapshot-x10 mouse-tab-removed-sgr mouse-tab-removed-x10 mouse-tab-identity-frame mouse-border-sgr mouse-border-legacy scroll-wheel-sgr scroll-wheel-legacy scroll-keys scroll-live-edit scroll-reporting-child scroll-two-clients scroll-alternate select-drag-sgr select-drag-legacy select-reporting-child select-origin-clamp select-two-clients select-in-scroll paste-bracketed clip-copy clip-program-default clip-program-config config-refused source-applies-live source-refused-keeps source-named-file source-missing-file source-no-file-defaults source-clears-start-refusal source-at-command-line prefix-configured-splits prefix-configured-space-passes prefix-configured-twice-sends-it prefix-source-changes-it prefix-refused-keeps-it prefix-wins-in-scroll layout-at-command-line select-ends-when-its-pane-goes search-older search-repeat search-newer search-live search-wrapped search-not-found search-cancel mouse-sgr-off mouse-sgr-sgr mouse-sgr-legacy mouse-tabs-sgr mouse-legacy-off mouse-legacy-sgr mouse-legacy-legacy mouse-tabs-legacy split-sizes keys-reach-focused sigwinch-on-change close-hangs-up exit-closes-pane tabs resize-all-tabs zoom too-small pane-memory frame-golden damage-in-rect focus-bytes focus-prefix-bytes keys-in-split split-latency mode-field hint-line prefix-twice locked pane-mode tab-mode resize-mode session-mode confirm-close rename-tab command-mode modes-per-client input-in-modes help-overlay help-overlay-minute bar-line-one zoom-mark activity-marks clock clock-tick float-new float-keys-reach float-hide-show float-clamp-resize float-cursor-occluded float-embed float-tiled-to-float float-close-last-tiled float-tab-switch float-zoom float-max float-two-clients float-bytes float-latency float-wide-edges float-hidden-mark float-mode-field float-move-keys float-resize-keys float-mode-no-float float-verbs-line float-verbs-shell float-not-a-float float-index-target float-target-by-id zoom-float zoom-tiled-unchanged float-move-bytes float-move-latency float-new-target-tab float-place-held float-resize-verb mouse-float-occludes-sgr mouse-float-occludes-legacy mouse-float-focus-sgr mouse-float-focus-legacy mouse-float-report-sgr mouse-float-report-legacy mouse-float-move-sgr mouse-float-move-legacy mouse-float-resize-sgr mouse-float-resize-legacy mouse-float-wheel-sgr mouse-float-wheel-legacy mouse-float-select-sgr mouse-float-select-legacy mouse-tiled-beside-float-sgr mouse-tiled-beside-float-legacy mouse-float-capture-cancel-sgr mouse-float-capture-cancel-legacy mouse-float-motion-loss-sgr mouse-float-motion-loss-legacy float-drag-bytes float-drag-latency float-title-frame float-shadow float-shadow-off float-shadow-bytes mouse-float-draw-sgr mouse-float-draw-legacy mouse-float-draw-click mouse-float-draw-reporting-child".split(" ") {
         (mut x).push(n)
     }
     x
