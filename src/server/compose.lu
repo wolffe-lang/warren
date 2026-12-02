@@ -462,13 +462,21 @@ pub fn keep_painted(mut ses: Session, floats: List[FloatPaint]) {
     for f in floats { (mut ses.painted).push(copy f) }
 }
 
+// Push a float's rect, widened by its shadow (one column right, one row
+// down) when it casts one.
+fn push_cast(mut out: List[int], f: FloatPaint, cols: int, area: int) {
+    let extra = if f.shadow then 1 else 0
+    push_rect(mut out, f.col, f.row, f.cols + extra, f.rows + extra, cols, area)
+}
+
 /// The tab-area rects (col, row, cols, rows, four ints each) whose chrome
 /// may differ between the floats as painted (`before`) and as they are now
 /// (`after`), both bottom first, in a tab area of cols x area. Place by
 /// place in the stack: a float whose program's title alone changed gives
-/// its top row; one that differs otherwise (its pane, rect or focus, or
-/// another float now at its place) gives its old rect and its new; one on
-/// one side only gives its rect. A cell's chrome is made from the stack's
+/// its top row; one that differs otherwise (its pane, rect, focus or
+/// shadow, or another float now at its place) gives its old rect and its
+/// new, each with its shadow; one on one side only gives its rect and
+/// shadow. A cell's chrome is made from the stack's
 /// floats whose rects hold it, so outside these rects it is the same.
 pub fn float_damage(before: List[FloatPaint], after: List[FloatPaint], cols: int, area: int) -> List[int] {
     var out = List[int]()
@@ -480,13 +488,13 @@ pub fn float_damage(before: List[FloatPaint], after: List[FloatPaint], cols: int
             if same_place(b, a) {
                 if b.title_gen != a.title_gen { push_rect(mut out, a.col, a.row, a.cols, 1, cols, area) }
             } else {
-                push_rect(mut out, b.col, b.row, b.cols, b.rows, cols, area)
-                push_rect(mut out, a.col, a.row, a.cols, a.rows, cols, area)
+                push_cast(mut out, b, cols, area)
+                push_cast(mut out, a, cols, area)
             }
         } else if k < before.len {
-            push_rect(mut out, before[k].col, before[k].row, before[k].cols, before[k].rows, cols, area)
+            push_cast(mut out, before[k], cols, area)
         } else {
-            push_rect(mut out, after[k].col, after[k].row, after[k].cols, after[k].rows, cols, area)
+            push_cast(mut out, after[k], cols, area)
         }
         k += 1
     }
