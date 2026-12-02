@@ -3,8 +3,9 @@
 //! pane's grid in its rect, the borders between them with the focused
 //! pane's marked, and the bar's two lines below the tab area. Composed as
 //! a delta against the client's shadow over the regions that may have
-//! changed (a pane's rect when its grid changed, the bar's rows, all of it
-//! after a layout change), so a keystroke's image holds that pane's cells.
+//! changed (a pane's rect when its grid changed, the bar's rows, the rects
+//! a float's move or title repainted, all of it after a layout change), so
+//! a keystroke's image holds that pane's cells.
 use layout
 use proto
 use vt
