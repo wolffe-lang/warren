@@ -5173,6 +5173,85 @@ fn row_float_drag_latency(mut r: Rig) -> str {
     finish(mut r, mut p)
 }
 
+// ---------------- a float's program's title in its frame ----------------
+
+// The default float's top edge as the image holds it, one scalar a cell
+// (a wide glyph's right half left out).
+fn top_edge(img: proto.Image) -> List[int] {
+    var out = List[int]()
+    if !img.valid || FLOAT_COL + FLOAT_COLS - 1 > img.cols || FLOAT_ROW > img.rows - 2 { return out }
+    var c = FLOAT_COL
+    while c < FLOAT_COL + FLOAT_COLS {
+        let at = (FLOAT_ROW - 1) * img.cols + c - 1
+        if img.width[at] != 0 { (mut out).push(img.base[at]) }
+        c += 1
+    }
+    out
+}
+
+// The edge `┌─`, then `label` (`cells` wide), the edge to the corner, `┐`.
+fn edge_of(label: str, cells: int) -> List[int] {
+    var out: List[int] = [FRAME_TL, FRAME_H]
+    for cp in label.code_points() { (mut out).push(cp) }
+    var n = 2 + cells
+    while n < FLOAT_COLS - 1 {
+        (mut out).push(FRAME_H)
+        n += 1
+    }
+    (mut out).push(FRAME_TR)
+    out
+}
+
+fn same_ints(a: List[int], b: List[int]) -> bool {
+    if a.len != b.len { return false }
+    var i = 0
+    while i < a.len {
+        if a[i] != b[i] { return false }
+        i += 1
+    }
+    true
+}
+
+// The float's shell sets its title with printf's `format` (octal escapes
+// for what is not ASCII); the frame's top edge must come to read `label`.
+fn titled(mut p: client.Peer, format: str, label: str, cells: int) -> str {
+    let _s = client.input(p, "printf '\\033]2;{format}\\007'\r")
+    let want = edge_of(label, cells)
+    let until = now_ms() + 5000
+    while now_ms() < until {
+        if same_ints(top_edge(p.image), want) { return "" }
+        let k = client.step(mut p, until - now_ms())
+        if k < 0 { break }
+    }
+    if same_ints(top_edge(p.image), want) { return "" }
+    "the title '{format}': the top edge does not read '{label}':\n" + client.screen_text(p)
+}
+
+// A float's program's title (OSC 2) in its frame's top edge after ` p2 `:
+// shown with a space after it; cut before the corner; a wide glyph shown,
+// and one that would cross the corner left out; gone again with an empty
+// title.
+fn row_float_title_frame(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "ft") else |e| { return "dial-{e}" }
+    let w = new_default_float(mut p, 2)
+    if w.len > 0 { return w }
+    let a = titled(mut p, "build", " p2 build ", 10)
+    if a.len > 0 { return a }
+    let sixty = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    let thirty_two = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    let b = titled(mut p, sixty, " p2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", 37)
+    if b.len > 0 { return b }
+    let c = titled(mut p, "\\344\\270\\255\\346\\226\\207", " p2 \u{4e2d}\u{6587} ", 9)
+    if c.len > 0 { return c }
+    let d = titled(mut p, thirty_two + "\\344\\270\\255", " p2 " + thirty_two, 36)
+    if d.len > 0 { return d }
+    let e = titled(mut p, "", " p2 ", 4)
+    if e.len > 0 { return e }
+    finish(mut r, mut p)
+}
+
 
 fn run_row(warren: str, name: str) -> str {
     // This row's own state directory (XDG_STATE_HOME), made empty: what one
@@ -5322,6 +5401,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "mouse-float-motion-loss-legacy" { why = row_mouse_float_motion_loss(mut r, true) }
     else if name == "float-drag-bytes" { why = row_float_drag_bytes(mut r) }
     else if name == "float-drag-latency" { why = row_float_drag_latency(mut r) }
+    else if name == "float-title-frame" { why = row_float_title_frame(mut r) }
     else if name == "float-new-target-tab" { why = row_float_new_target_tab(mut r) }
     else if name == "float-place-held" { why = row_float_place_held(mut r) }
     else if name == "float-resize-verb" { why = row_float_resize_verb(mut r) }
@@ -5342,7 +5422,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "mouse-tab-snapshot-sgr mouse-tab-snapshot-x10 mouse-tab-removed-sgr mouse-tab-removed-x10 mouse-tab-identity-frame mouse-border-sgr mouse-border-legacy scroll-wheel-sgr scroll-wheel-legacy scroll-keys scroll-live-edit scroll-reporting-child scroll-two-clients scroll-alternate select-drag-sgr select-drag-legacy select-reporting-child select-origin-clamp select-two-clients select-in-scroll paste-bracketed clip-copy clip-program-default clip-program-config config-refused source-applies-live source-refused-keeps source-named-file source-missing-file source-no-file-defaults source-clears-start-refusal source-at-command-line prefix-configured-splits prefix-configured-space-passes prefix-configured-twice-sends-it prefix-source-changes-it prefix-refused-keeps-it prefix-wins-in-scroll layout-at-command-line select-ends-when-its-pane-goes search-older search-repeat search-newer search-live search-wrapped search-not-found search-cancel mouse-sgr-off mouse-sgr-sgr mouse-sgr-legacy mouse-tabs-sgr mouse-legacy-off mouse-legacy-sgr mouse-legacy-legacy mouse-tabs-legacy split-sizes keys-reach-focused sigwinch-on-change close-hangs-up exit-closes-pane tabs resize-all-tabs zoom too-small pane-memory frame-golden damage-in-rect focus-bytes focus-prefix-bytes keys-in-split split-latency mode-field hint-line prefix-twice locked pane-mode tab-mode resize-mode session-mode confirm-close rename-tab command-mode modes-per-client input-in-modes help-overlay help-overlay-minute bar-line-one zoom-mark activity-marks clock clock-tick float-new float-keys-reach float-hide-show float-clamp-resize float-cursor-occluded float-embed float-tiled-to-float float-close-last-tiled float-tab-switch float-zoom float-max float-two-clients float-bytes float-latency float-wide-edges float-hidden-mark float-mode-field float-move-keys float-resize-keys float-mode-no-float float-verbs-line float-verbs-shell float-not-a-float float-index-target float-target-by-id zoom-float zoom-tiled-unchanged float-move-bytes float-move-latency float-new-target-tab float-place-held float-resize-verb mouse-float-occludes-sgr mouse-float-occludes-legacy mouse-float-focus-sgr mouse-float-focus-legacy mouse-float-report-sgr mouse-float-report-legacy mouse-float-move-sgr mouse-float-move-legacy mouse-float-resize-sgr mouse-float-resize-legacy mouse-float-wheel-sgr mouse-float-wheel-legacy mouse-float-select-sgr mouse-float-select-legacy mouse-tiled-beside-float-sgr mouse-tiled-beside-float-legacy mouse-float-capture-cancel-sgr mouse-float-capture-cancel-legacy mouse-float-motion-loss-sgr mouse-float-motion-loss-legacy float-drag-bytes float-drag-latency".split(" ") {
+    for n in "mouse-tab-snapshot-sgr mouse-tab-snapshot-x10 mouse-tab-removed-sgr mouse-tab-removed-x10 mouse-tab-identity-frame mouse-border-sgr mouse-border-legacy scroll-wheel-sgr scroll-wheel-legacy scroll-keys scroll-live-edit scroll-reporting-child scroll-two-clients scroll-alternate select-drag-sgr select-drag-legacy select-reporting-child select-origin-clamp select-two-clients select-in-scroll paste-bracketed clip-copy clip-program-default clip-program-config config-refused source-applies-live source-refused-keeps source-named-file source-missing-file source-no-file-defaults source-clears-start-refusal source-at-command-line prefix-configured-splits prefix-configured-space-passes prefix-configured-twice-sends-it prefix-source-changes-it prefix-refused-keeps-it prefix-wins-in-scroll layout-at-command-line select-ends-when-its-pane-goes search-older search-repeat search-newer search-live search-wrapped search-not-found search-cancel mouse-sgr-off mouse-sgr-sgr mouse-sgr-legacy mouse-tabs-sgr mouse-legacy-off mouse-legacy-sgr mouse-legacy-legacy mouse-tabs-legacy split-sizes keys-reach-focused sigwinch-on-change close-hangs-up exit-closes-pane tabs resize-all-tabs zoom too-small pane-memory frame-golden damage-in-rect focus-bytes focus-prefix-bytes keys-in-split split-latency mode-field hint-line prefix-twice locked pane-mode tab-mode resize-mode session-mode confirm-close rename-tab command-mode modes-per-client input-in-modes help-overlay help-overlay-minute bar-line-one zoom-mark activity-marks clock clock-tick float-new float-keys-reach float-hide-show float-clamp-resize float-cursor-occluded float-embed float-tiled-to-float float-close-last-tiled float-tab-switch float-zoom float-max float-two-clients float-bytes float-latency float-wide-edges float-hidden-mark float-mode-field float-move-keys float-resize-keys float-mode-no-float float-verbs-line float-verbs-shell float-not-a-float float-index-target float-target-by-id zoom-float zoom-tiled-unchanged float-move-bytes float-move-latency float-new-target-tab float-place-held float-resize-verb mouse-float-occludes-sgr mouse-float-occludes-legacy mouse-float-focus-sgr mouse-float-focus-legacy mouse-float-report-sgr mouse-float-report-legacy mouse-float-move-sgr mouse-float-move-legacy mouse-float-resize-sgr mouse-float-resize-legacy mouse-float-wheel-sgr mouse-float-wheel-legacy mouse-float-select-sgr mouse-float-select-legacy mouse-tiled-beside-float-sgr mouse-tiled-beside-float-legacy mouse-float-capture-cancel-sgr mouse-float-capture-cancel-legacy mouse-float-motion-loss-sgr mouse-float-motion-loss-legacy float-drag-bytes float-drag-latency float-title-frame".split(" ") {
         (mut x).push(n)
     }
     x
