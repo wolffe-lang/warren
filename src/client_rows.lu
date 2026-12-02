@@ -1132,12 +1132,13 @@ fn row_console_choice(warren: str, name: str) -> str {
     clipboard_under(warren, name, words_in, console)
 }
 
-// At the console the client asks for the one mouse mode PAX's console
-// serves, button-event tracking (1002) in the SGR encoding (1006), and no
-// other (a DECSET of 1000 or 1003 after it would select that instead, and
-// the console takes no paste or focus modes); a drag through it moves a
-// split's border; on its way out it leaves both, after its last entry and
-// before the alternate screen, and the terminal's mode is as before.
+// At the console the client asks for button-event tracking (1002) in the
+// SGR encoding (1006), the pair PAX's console documents for a terminal
+// program, and no other tracking mode (a DECSET of 1000 or 1003 after it
+// would select that instead), and no paste or focus modes; a drag through it
+// moves a split's border; on its way out it leaves both, after its last
+// entry and before the alternate screen, and the terminal's mode is as
+// before.
 fn row_console_mouse(warren: str) -> str {
     let name = "console-mouse"
     var extra = List[str]()
@@ -1151,6 +1152,10 @@ fn row_console_mouse(warren: str) -> str {
     let asked = t[enter..t.len]
     for m in ["1000h", "1003h", "2004h", "1004h"] {
         if asked.contains("\u{1b}[?" + m) { close_run(r); return "the console client asked for ?{m}" }
+    }
+    if asked.contains("\u{1b}[?1002h") && !asked.contains("\u{1b}[?1006h") {
+        close_run(r)
+        return "the console client asked for button-event tracking without the SGR encoding"
     }
     if !asked.contains("\u{1b}[?1002h\u{1b}[?1006h") { close_run(r); return "the console client asked for no mouse" }
     let bm = r.screen.mode_values[9]
