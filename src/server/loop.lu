@@ -2271,10 +2271,6 @@ fn draw_start(mut s: Server, index: int, si: int, h: layout.Hit, col: int, row: 
     if h.kind != layout.HIT_PANE && !(h.kind == layout.HIT_FLOAT && h.part == layout.PART_INSIDE) { return false }
     let k = slot_of(s, h.pane)
     if k < 0 { return false }
-    if s.panes[k].screen.mode_values[8] == 1 || s.panes[k].screen.mode_values[9] == 1 ||
-        s.panes[k].screen.mode_values[10] == 1 {
-        return false
-    }
     s.conns[index].mouse_consumed = s.conns[index].mouse_consumed | 1
     if col + layout.FLOAT_MIN_COLS - 1 > s.sessions[si].cols || row + layout.FLOAT_MIN_ROWS - 1 > s.sessions[si].rows - BAR_LINES {
         tell(mut s, index, "too small for a float here")
