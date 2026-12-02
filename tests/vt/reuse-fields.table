@@ -35,6 +35,7 @@ Pane at_col kept -- set when the pane is laid out shown (sync_sizes), and read o
 Pane at_row kept -- set when the pane is laid out shown (sync_sizes), and read only while shown, which spawn_pane_in clears
 Pane argv reset spawn_pane_in
 Pane start_dir reset spawn_pane_in
+Pane title_gen counter -- moves at each title its program sets; the frames compare it only between two paints of the same float, and a reused slot's float has a new id, so its frame is painted again whatever the count
 
 Vt cols reset reuse>resize
 Vt rows reset reuse>resize
