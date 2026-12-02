@@ -1,6 +1,6 @@
 # Use the recorder's --base and --plant mode on a plant branch whose one hunk
-# makes the console client also ask for any-motion tracking (1003), which
-# PAX's console does not serve.
+# makes the console client ask for button-event tracking without the SGR
+# encoding, whose reports PAX's console does not type.
 floor 15
 rig console-mouse-step.sh sha256=fc9666e37772258234be527c29af0422a3d197168a4d3e4ba88531ced117b58b
 step console-mouse-build tools=python3,cc script=console-mouse-step.sh -- build
