@@ -195,9 +195,12 @@ def until_screen(pattern, timeout):
 
 
 def typed(b):
-    """A command line through COM1's input, 20 ms a byte."""
+    """A command line through COM1's input, 20 ms a byte. A byte waits up to 60 s while the guest has not taken the
+    ones before it (QEMU reads COM1's socket only as the guest drains its UART); pump() leaves the socket's timeout
+    at 50 ms, too short to wait through a redraw."""
     for ch in b:
         try:
+            c.settimeout(60)
             c.sendall(bytes([ch]))
         except OSError as e:
             raise SystemExit(f'the console closed: {e}') from None
