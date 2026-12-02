@@ -465,7 +465,7 @@ pub fn keep_painted(mut ses: Session, floats: List[FloatPaint]) {
 // Push a float's rect, widened by its shadow (one column right, one row
 // down) when it casts one.
 fn push_cast(mut out: List[int], f: FloatPaint, cols: int, area: int) {
-    let extra = if f.shadow then 1 else 0
+    let extra = 0
     push_rect(mut out, f.col, f.row, f.cols + extra, f.rows + extra, cols, area)
 }
 
