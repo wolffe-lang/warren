@@ -292,7 +292,14 @@ pub fn compose_frame(mut sh: Shadow, panes: List[Pane], ses: Session, bar: List[
             // The rects the chrome repainted are read whatever the panes'
             // damage says: a cell a float uncovered is drawn again although
             // its pane's emulator never changed.
-            if !all && mark_rects(mut scan, sh.forced, row, cols) { any_scan = true }
+            if !all && mark_rects(mut scan, sh.forced, row, cols) {
+                any_scan = true
+                p = 0
+                while p < panes.len {
+                    if limit[p] { limit_row(mut scan, ses, p, panes[p], sh.seen_tick[p], row, cols) }
+                    p += 1
+                }
+            }
             if any_scan {
                 var any = false
                 c = 1
