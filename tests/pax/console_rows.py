@@ -42,8 +42,16 @@ the screen: they are taken out before the replay.
      with the same pN; Ctrl-Space and f hide it again. The client must have asked the console for SGR reports (1006)
      with a tracking mode that reports held-button motion (it asks 1002), or no report reaches warren and the float
      stays
-ROWS is a comma list (default all: C0 to C12 on usb, C0 to C11 on ps2, whose leg has no pointer; C12 asked on ps2 is
-refused). Each row prints PASS or FAIL by name with the firmware and keyboard. The last
+  C13a (after C12, usb only) Ctrl held through QMP reaches a program as Ctrl: the focused shell asks for SGR reports
+     and reads one line; with Ctrl held (QMP input-send-event, the key down) the tablet clicks a cell of that pane,
+     and the line holds a press with Ctrl (`<16;`); the same click without Ctrl, its control, holds `<0;`. No frame
+     is drawn either time: a program that asked for reports keeps Ctrl's gestures
+  C13 (after C13a, usb only) Ctrl and a left drag draw a float: the shell asks for nothing now; with Ctrl held the
+     tablet presses on a cell of its pane, moves 20 columns right and 6 lines down a cell at a time and releases; a
+     frame's `┌` is then at the press cell and its `┘` at the release cell. The new float's shell exits, and
+     Ctrl-Space and f hide the floats again
+ROWS is a comma list (default all: C0 to C13 on usb, C0 to C11 on ps2, whose leg has no pointer; C12, C13a or C13
+asked on ps2 is refused). Each row prints PASS or FAIL by name with the firmware and keyboard. The last
 line says how the run ended:
   CONSOLE-ROWS FIRMWARE KEYBOARD: PASS (N rows: …)   every asked row passed: exit 0 (exit 1 when no row ran)
   CONSOLE-ROWS FIRMWARE KEYBOARD: FAIL Cn,… (…)      the rows named failed: exit 1
@@ -72,9 +80,10 @@ ap.add_argument('keyboard', choices=['usb', 'ps2'])
 ap.add_argument('rows', nargs='?', default=None)
 args = ap.parse_args()
 FW, KBD = args.firmware, args.keyboard
-ROWS = (args.rows or 'C0,C1,C2,C3,C4,C5,C6,C7,C8,C9,C10,C11' + (',C12' if KBD == 'usb' else '')).split(',')
-if 'C12' in ROWS and KBD != 'usb':
-    ap.error('C12 needs the usb leg: the ps2 leg has no USB controller, so no pointer')
+ROWS = (args.rows or 'C0,C1,C2,C3,C4,C5,C6,C7,C8,C9,C10,C11' + (',C12,C13a,C13' if KBD == 'usb' else '')).split(',')
+for pointer_row in ('C12', 'C13a', 'C13'):
+    if pointer_row in ROWS and KBD != 'usb':
+        ap.error(f'{pointer_row} needs the usb leg: the ps2 leg has no USB controller, so no pointer')
 COLS, LINES = 160, 50
 WORK = args.work.resolve()
 try:
@@ -257,6 +266,12 @@ class Mon:
 
     def button(self, down, pause=0.06):
         self.send({'type': 'btn', 'data': {'down': down, 'button': 'left'}})
+        time.sleep(pause)
+        pump(0)
+
+    def ctrl(self, down, pause=0.06):
+        """Ctrl held (down) or let go on the emulated keyboard, by QMP's own key event."""
+        self.send({'type': 'key', 'data': {'down': down, 'key': {'type': 'qcode', 'data': 'ctrl'}}})
         time.sleep(pause)
         pump(0)
 
@@ -469,6 +484,82 @@ try:
             + ('' if ok else '; screen: ' + ' | '.join(line for line in screen() if line)[-400:]))
         prefix_then('f')
         pump(2)
+    if 'C13a' in ROWS or 'C13' in ROWS:
+        have = mon.tablet()
+        probe = (b"printf '\\033[?1000h\\033[?1006h'; read -r x; printf '\\033[?1000l\\033[?1006l'; "
+                 b"case \"$x\" in *'<16;'*) echo C13a-\"16\"-END ;; *'<0;'*) echo C13a-\"0\"-END ;; *) echo C13a-\"none\"-END ;; "
+                 b"esac\r")
+        heard = []
+        for held in (True, False):
+            s13 = len(buf)
+            typed(b'clear\r')
+            pump(1)
+            typed(probe)
+            pump(1.5)
+            at = None
+            for i, line in enumerate(screen()):
+                j = line.find('read -r x')
+                if j >= 0:
+                    at = (j, i)
+            if at is not None and have:
+                if held:
+                    mon.ctrl(True)
+                mon.at(at[0], at[1])
+                mon.button(True)
+                mon.button(False)
+                if held:
+                    mon.ctrl(False)
+            pump(1)
+            mon.sendkey('ret')
+            got = until_stream(r'C13a-(16|0|none)-END', 10, s13)
+            heard.append(got[1] if got else '?')
+        lines = screen()
+        no_frame = shown('┌', lines) is None
+        if 'C13a' in ROWS:
+            ok = heard == ['16', '0'] and no_frame
+            row('C13a', ok, f'a click on a pane whose program asked for reports, with Ctrl held through QMP: '
+                f'{heard[0]} (want 16); without Ctrl, the control: {heard[1]} (want 0); a frame drawn: {not no_frame}; '
+                f'tablet {have}' + ('' if ok else '; screen: ' + ' | '.join(line for line in lines if line)[-400:]))
+        typed(b'clear; echo C13-"here"\r')
+        here = until_screen(r'C13-here', 10)
+        pump(1)
+        start = None
+        for i, line in enumerate(screen()):
+            j = line.find('C13-here')
+            if j >= 0:
+                start = (j, i)
+        corner = None
+        end = None
+        if start is not None and have:
+            col0, line0 = start
+            mon.ctrl(True)
+            mon.at(col0, line0)
+            mon.button(True)
+            for k in range(1, 21):
+                mon.at(col0 + k, line0 + min(k, 6))
+            mon.button(False)
+            mon.ctrl(False)
+            end = (col0 + 20, line0 + 6)
+            stop = time.monotonic() + 10
+            while time.monotonic() < stop:
+                lines = screen()
+                if (len(lines) > end[1] and len(lines[line0]) > col0 and lines[line0][col0] == '┌'
+                        and len(lines[end[1]]) > end[0] and lines[end[1]][end[0]] == '┘'):
+                    corner = True
+                    break
+                pump(0.5)
+        lines = screen()
+        if 'C13' in ROWS:
+            ok = corner is True
+            row('C13', ok, f'Ctrl and a left drag from {start} to {end} (column, line, from 0) on a shell that asked for '
+                f'nothing: `┌` at the press and `┘` at the release: {ok}; tablet {have}'
+                + ('' if ok else '; screen: ' + ' | '.join(line for line in lines if line)[-400:]))
+        if corner:
+            typed(b'exit\r')
+            pump(2)
+        if shown('┌', screen()) is not None:
+            prefix_then('f')
+            pump(2)
     prefix_then('d')
     until_stream(r'\[detached from con\]', 20, s81)
     until_stream(r'[$#] $', 10, s81)
