@@ -732,9 +732,11 @@ fn follows(b: byte) -> bool {
 /// area: its inside to its pane's slot, each frame cell to the owner code
 /// -2 - `k` with its glyph in `border`: the corners and edges, and its label
 /// (edge_label) in the top edge from its third column. The frame is in the
-/// focus colour when the float is focused.
+/// focus colour when the float is focused. Its cells are not shaded; when it
+/// casts a shadow and the session holds shade flags, its shadow's cells are.
 fn paint_float(mut ses: Session, panes: List[Pane], f: FloatPaint, k: int, c0: int, r0: int, c1: int, r1: int) {
     let width = ses.cols
+    let shading = ses.shade.len >= width * (ses.rows - BAR_LINES)
     let fg = if f.focused then FOCUS_COLOUR else 0 - 1
     let label = if f.row >= r0 && f.row <= r1 then edge_label(f, panes, f.cols - 3, fg) else List[vt.Cell]()
     var r = if f.row > r0 then f.row else r0
@@ -767,8 +769,30 @@ fn paint_float(mut ses: Session, panes: List[Pane], f: FloatPaint, k: int, c0: i
                 ses.owner[i] = f.slot
                 ses.border[i] = blank_cell()
             }
+            if shading { ses.shade[i] = false }
             c += 1
         }
         r += 1
+    }
+    if !f.shadow || !shading { return }
+    // Its shadow: the column right of the frame from its second row to one
+    // below its last, and the row below it from its second column to one
+    // right of its last. The owner map is not changed: a shadow cell stays
+    // the cell beneath's for the mouse and the cursor.
+    let sc = f.col + f.cols
+    if sc >= c0 && sc <= c1 {
+        r = if f.row + 1 > r0 then f.row + 1 else r0
+        while r <= f.row + f.rows && r <= r1 {
+            ses.shade[(r - 1) * width + sc - 1] = true
+            r += 1
+        }
+    }
+    let sr = f.row + f.rows
+    if sr >= r0 && sr <= r1 {
+        var c = if f.col + 1 > c0 then f.col + 1 else c0
+        while c <= f.col + f.cols && c <= c1 {
+            ses.shade[(sr - 1) * width + c - 1] = true
+            c += 1
+        }
     }
 }
