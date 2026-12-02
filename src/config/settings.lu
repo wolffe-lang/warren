@@ -6,12 +6,15 @@
 /// What `warren.toml` sets. `ok` false names the refused `line` and `why`.
 /// `restore` says whether sessions are saved and restored. `prefix` is the
 /// prefix key: Ctrl with the scalar `prefix` (32 Space, 97 to 122 a to z).
-pub struct Settings { ok: bool, why: str, line: int, clipboard_programs: bool, restore: bool, prefix: int }
+/// `float_shadow` says whether shown floats cast a shadow.
+pub struct Settings { ok: bool, why: str, line: int, clipboard_programs: bool, restore: bool, prefix: int,
+    float_shadow: bool }
 
 /// Every setting at its default: programs in panes cannot write the
-/// clipboard, sessions are saved and restored, and the prefix is C-Space.
+/// clipboard, sessions are saved and restored, the prefix is C-Space, and
+/// floats cast no shadow.
 pub fn default_settings() -> Settings {
-    Settings { ok: true, why: "", line: 0, clipboard_programs: false, restore: true, prefix: 32 }
+    Settings { ok: true, why: "", line: 0, clipboard_programs: false, restore: true, prefix: 32, float_shadow: false }
 }
 
 /// Take an accepted file's settings into `to`, field by field: by scalar
@@ -24,10 +27,12 @@ pub fn take_settings(mut to: Settings, from: Settings) {
     to.clipboard_programs = from.clipboard_programs
     to.restore = from.restore
     to.prefix = from.prefix
+    to.float_shadow = from.float_shadow
 }
 
 fn refuse(line: int, why: str) -> Settings {
-    Settings { ok: false, why: why, line: line, clipboard_programs: false, restore: true, prefix: 32 }
+    Settings { ok: false, why: why, line: line, clipboard_programs: false, restore: true, prefix: 32,
+        float_shadow: false }
 }
 
 // A line without its comment (`#` to the end: no value holds a `#`) and the
@@ -61,16 +66,18 @@ fn prefix_why(name: str) -> str {
 
 /// Parse a configuration file's text: blank lines, `#` comments, the
 /// top-level key `restore = true` or `false` (before any table), the table
-/// `[clipboard]` with `programs = true` or `false`, and the table `[keys]`
+/// `[clipboard]` with `programs = true` or `false`, the table `[keys]`
 /// with `prefix = "C-a"`, a quoted key name (C-Space, or C-a to C-z but not
-/// C-g, C-h, C-i, C-m or C-u). Anything else, a table or key given twice
-/// included, refuses the whole file by line and reason, with every setting
-/// at its default.
+/// C-g, C-h, C-i, C-m or C-u), and the table `[float]` with `shadow = true`
+/// or `false`. Anything else, a table or key given twice included, refuses
+/// the whole file by line and reason, with every setting at its default.
 pub fn parse_settings(text: str) -> Settings {
     var s = default_settings()
     var table = ""
     var clipboard_seen = false
     var keys_seen = false
+    var float_seen = false
+    var shadow_seen = false
     var programs_seen = false
     var prefix_seen = false
     var restore_seen = false
@@ -88,6 +95,9 @@ pub fn parse_settings(text: str) -> Settings {
             } else if name == "keys" {
                 if keys_seen { return refuse(n, "[keys] appears twice") }
                 keys_seen = true
+            } else if name == "float" {
+                if float_seen { return refuse(n, "[float] appears twice") }
+                float_seen = true
             } else {
                 return refuse(n, "unknown table [{name}]")
             }
@@ -118,6 +128,15 @@ pub fn parse_settings(text: str) -> Settings {
             if code < 0 { return refuse(n, prefix_why(name)) }
             s.prefix = code
             prefix_seen = true
+            continue
+        }
+        if table == "float" {
+            if key != "shadow" { return refuse(n, "unknown key {key} in [float]") }
+            if shadow_seen { return refuse(n, "shadow is set twice") }
+            if value == "true" { s.float_shadow = true }
+            else if value == "false" { s.float_shadow = false }
+            else { return refuse(n, "shadow takes true or false") }
+            shadow_seen = true
             continue
         }
         if key != "programs" { return refuse(n, "unknown key {key} in [{table}]") }

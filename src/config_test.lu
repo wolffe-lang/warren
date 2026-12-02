@@ -93,12 +93,17 @@ fn test_prefix_refusals() {
 // float-shadow-setting: `[float]` takes `shadow = true` or `false`, beside
 // the other tables; anything else in it refuses the file by line and name.
 fn test_float_shadow() {
+    assert(!config.default_settings().float_shadow, "float-shadow-setting: no shadow by default")
+    assert(!config.parse_settings("").float_shadow, "float-shadow-setting: an empty file casts no shadow")
     let on = config.parse_settings("[float]\nshadow = true\n")
-    assert(on.ok, "float-shadow-setting: [float] shadow = true is read, not refused: {on.why}")
+    assert(on.ok && on.float_shadow, "float-shadow-setting: [float] shadow = true is read, not refused: {on.why}")
     let off = config.parse_settings("[float]\nshadow = false # the default\n")
-    assert(off.ok, "float-shadow-setting: [float] shadow = false is read: {off.why}")
+    assert(off.ok && !off.float_shadow, "float-shadow-setting: [float] shadow = false is read: {off.why}")
     let all = config.parse_settings("restore = false\n[float]\nshadow = true\n[keys]\nprefix = \"C-f\"\n")
-    assert(all.ok && !all.restore && all.prefix == 102, "float-shadow-setting: [float] beside the other tables: {all.why}")
+    assert(all.ok && !all.restore && all.prefix == 102 && all.float_shadow,
+        "float-shadow-setting: [float] beside the other tables: {all.why}")
+    let bad = config.parse_settings("[float]\nshadow = true\n[colours]\n")
+    assert(!bad.ok && !bad.float_shadow, "float-shadow-setting: a refused file casts no shadow")
     assert(refused("[float]\nshadow = maybe\n", 2, "shadow takes true or false"), "float-shadow-setting: a bad value")
     assert(refused("[float]\nshadow = true\nshadow = false\n", 3, "shadow is set twice"), "float-shadow-setting: twice")
     assert(refused("[float]\nopacity = 1\n", 2, "unknown key opacity in [float]"), "float-shadow-setting: an unknown key")
