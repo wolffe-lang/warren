@@ -106,13 +106,15 @@ At a terminal the mouse is asked for as every tracking mode, all-motion last
 (`ESC[?1000h ESC[?1002h ESC[?1003h ESC[?1006h`), so a pane's program can have
 any of them. Under the console policy (below) the client asks for no paste or
 focus reports, and for the mouse as button-event tracking in SGR alone
-(`ESC[?1002h ESC[?1006h`). That is the one mode PAX's console serves. Each
-tracking mode asked there selects itself in place of the one before, so the
-terminal's sequence would end on all-motion and get nothing. With it a
-console client clicks, drags and scrolls as a terminal's does, but sees no
-motion without a button held (the console row C12 drags a float with QEMU's
-tablet). A console that serves neither mode reports nothing, as before. From
-the console the client's HELLO names the mouse alone (feature bit 2).
+(`ESC[?1002h ESC[?1006h`). That is the pair PAX's console documents for a
+terminal program, and the one yew asks for: presses, releases and
+held-button motion, all the server's gestures take. It is not all-motion,
+which there types a report into the console's input for every pointer
+move. With it a console client clicks, drags and scrolls as a terminal's
+does, but sees no motion without a button held (the console row C12 drags a
+float with QEMU's tablet). A console that serves neither mode reports
+nothing, as before; PAX's console types SGR reports only. From the console
+the client's HELLO names the mouse alone (feature bit 2).
 
 Every way the client ends gives the terminal back: its mode as it was and the
 leave bytes written (mouse, focus and bracketed paste off, each as it was
