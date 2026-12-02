@@ -39,8 +39,9 @@ the screen: they are taken out before the replay.
   C12 (after C11, usb only) the mouse: Ctrl-Space and f show the float again; the tablet (QMP input-send-event,
      absolute axes at the cell's centre) clicks its top edge once, then presses there, moves 12 columns right and 4
      rows down a cell at a time and releases; the frame's top-left corner is then 12 and 4 cells from where it was,
-     with the same pN; Ctrl-Space and f hide it again. The client must have asked the console for button-event
-     tracking in SGR (1002 and 1006), the one mode it serves, or no report reaches warren and the float stays
+     with the same pN; Ctrl-Space and f hide it again. The client must have asked the console for SGR reports (1006)
+     with a tracking mode that reports held-button motion (it asks 1002), or no report reaches warren and the float
+     stays
 ROWS is a comma list (default all: C0 to C12 on usb, C0 to C11 on ps2, whose leg has no pointer; C12 asked on ps2 is
 refused). Each row prints PASS or FAIL by name with the firmware and keyboard. The last
 line says how the run ended:
