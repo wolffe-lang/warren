@@ -31,8 +31,27 @@ pub fn chrome_cell(base: int, flags: int, fg: int) -> vt.Cell {
 /// wide glyph's right half whose left half is not its pane's (under a
 /// float's frame or inside) is sent as a blank in the glyph's rendition.
 /// A wide glyph of a float's title, in its frame, is sent the same way
-/// when another float lies over either half.
+/// when another float lies over either half. A tab-area cell the session's
+/// shade flags mark (a float's shadow) is that cell in the shadow's colours.
 fn frame_cell(panes: List[Pane], ses: Session, bar: List[vt.Cell], view: vt.View, view_slot: int, i: int) -> vt.Cell {
+    let cell = frame_cell_beneath(panes, ses, bar, view, view_slot, i)
+    let r0 = i / ses.cols
+    if r0 >= ses.rows - BAR_LINES || r0 >= ses.rows - bar.len / ses.cols || i >= ses.shade.len || !ses.shade[i] {
+        return cell
+    }
+    let flags = if cell.flags & INVERSE != 0 then cell.flags - INVERSE else cell.flags
+    vt.Cell { base: cell.base, mark1: cell.mark1, mark2: cell.mark2, width: cell.width, flags: flags,
+        foreground: SHADOW_FG, background: SHADOW_BG, written: cell.written }
+}
+
+/// A shadow's foreground: palette 8, dark grey. With SHADOW_BG it is the
+/// finest shadow sixteen colours allow without hiding the text beneath.
+pub const SHADOW_FG: int = 8
+/// A shadow's background: palette 0, black.
+pub const SHADOW_BG: int = 0
+
+// The frame's cell at `i` as frame_cell makes it, before any shadow.
+fn frame_cell_beneath(panes: List[Pane], ses: Session, bar: List[vt.Cell], view: vt.View, view_slot: int, i: int) -> vt.Cell {
     let cols = ses.cols
     let area = ses.rows - BAR_LINES
     let r0 = i / cols
@@ -411,14 +430,16 @@ pub const BOLD: int = 1
 pub struct Tiles { rects: List[layout.Rect], slots: List[int], borders: List[layout.Border], focus: int }
 
 /// A shown float as the chrome draws it: its pane's slot (-1: none) and id,
-/// its outside rect, whether it is focused, and its pane's title_gen. Its
-/// place in a list is its place in the tab's stack, bottom first.
-pub struct FloatPaint { slot: int, id: int, col: int, row: int, cols: int, rows: int, focused: bool, title_gen: int }
+/// its outside rect, whether it is focused, its pane's title_gen, and
+/// whether it casts a shadow (`[float] shadow`). Its place in a list is its
+/// place in the tab's stack, bottom first.
+pub struct FloatPaint { slot: int, id: int, col: int, row: int, cols: int, rows: int, focused: bool, title_gen: int,
+    shadow: bool }
 
 // The same float drawn at the same rect, its title aside.
 fn same_place(a: FloatPaint, b: FloatPaint) -> bool {
     a.slot == b.slot && a.id == b.id && a.col == b.col && a.row == b.row && a.cols == b.cols && a.rows == b.rows &&
-        a.focused == b.focused
+        a.focused == b.focused && a.shadow == b.shadow
 }
 
 // Push the part of a rect inside a tab area of cols x area, if any.
@@ -585,12 +606,14 @@ pub fn paint_chrome(mut ses: Session, panes: List[Pane], tiles: Tiles, floats: L
         let c1 = if clip[q] + clip[q + 2] - 1 > cols then cols else clip[q] + clip[q + 2] - 1
         let r1 = if clip[q + 1] + clip[q + 3] - 1 > area then area else clip[q + 1] + clip[q + 3] - 1
         if c0 <= c1 && r0 <= r1 {
+            let shading = ses.shade.len >= cols * area
             var row = r0
             while row <= r1 {
                 var c = c0
                 while c <= c1 {
                     ses.owner[(row - 1) * cols + c - 1] = 0 - 1
                     ses.border[(row - 1) * cols + c - 1] = blank_cell()
+                    if shading { ses.shade[(row - 1) * cols + c - 1] = false }
                     c += 1
                 }
                 row += 1

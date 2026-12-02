@@ -416,7 +416,7 @@ fn float_paints(f: FloatRig) -> List[server.FloatPaint] {
     for slot in f.order {
         let b = copy f.boxes[slot - 3]
         (mut out).push(server.FloatPaint { slot: slot, id: f.r.panes[slot].id, col: b.col, row: b.row, cols: b.cols,
-            rows: b.rows, focused: slot == f.focus, title_gen: f.r.panes[slot].title_gen })
+            rows: b.rows, focused: slot == f.focus, title_gen: f.r.panes[slot].title_gen, shadow: false })
     }
     out
 }
@@ -689,7 +689,7 @@ fn whole_tiles(cols: int, rows: int) -> server.Tiles {
 
 fn one_paint(o: OneFloat) -> List[server.FloatPaint] {
     let paints: List[server.FloatPaint] = [server.FloatPaint { slot: 1, id: 2, col: o.b.col, row: o.b.row, cols: o.b.cols,
-        rows: o.b.rows, focused: true, title_gen: o.r.panes[1].title_gen }]
+        rows: o.b.rows, focused: true, title_gen: o.r.panes[1].title_gen, shadow: false }]
     paints
 }
 

@@ -799,7 +799,7 @@ fn float_paints(s: Server, si: int) -> List[FloatPaint] {
     for f in layout.float_rects(s.sessions[si].layout, s.sessions[si].layout.active, cols, area) {
         let slot = slot_of(s, f.pane)
         (mut out).push(FloatPaint { slot: slot, id: f.pane, col: f.col, row: f.row, cols: f.cols, rows: f.rows,
-            focused: f.pane == focus, title_gen: if slot >= 0 then s.panes[slot].title_gen else 0 })
+            focused: f.pane == focus, title_gen: if slot >= 0 then s.panes[slot].title_gen else 0, shadow: false })
     }
     out
 }
