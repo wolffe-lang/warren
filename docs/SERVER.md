@@ -694,14 +694,20 @@ raise. One that needs a float, aimed at a tiled pane, is refused
 
 The owner map gives each frame cell of the tab's float k (bottom first) the
 code -2 - k, and the frame's glyphs are border cells: `┌ ─ ┐ │ └ ┘`, with
-` pN ` (the pane's id) in the top edge from its third column, cut at the
-corner, in the focus colour when the float is focused (no tiled border is lit
-while a float has the focus). A tiled pane's cells under a float are not
+` pN ` (the pane's id) in the top edge from its third column and, when the
+float's program has set a title (OSC 0 or 2), the title and a space, cut
+before the corner, in the focus colour when the float is focused (no tiled
+border is lit while a float has the focus). The title's bytes are read as
+UTF-8, a byte that is not drawn as U+FFFD; control characters and zero-width
+scalars are left out, and a glyph that would not fit before the corner ends
+the label, so a wide one never crosses it (`float-title-frame` in the pane
+rows). A tiled border carries no title. A tiled pane's cells under a float are not
 composed; when the float hides, moves or closes they are composed from the
 pane's live emulator, which went on being fed: nothing beneath is asked to
 redraw. A tiled wide glyph whose right half a float covers is sent one
 column wide, and one whose left half a float covers leaves its right half
-blank in its rendition. The cursor is drawn only on a cell the owner map gives
+blank in its rendition; a wide glyph of a title under another float is sent
+the same way. The cursor is drawn only on a cell the owner map gives
 the focused pane, so the cursor of a focused tiled pane beneath a float is not
 drawn.
 
@@ -883,6 +889,27 @@ row). The emulator stamps each row's last change, its columns and the change
 before it with the pane's tick, which moves once a feed and once a resize; the
 client's shadow keeps each pane slot's gen and the tick it was composed
 through, so a reused slot, a full image or a layout change reads every cell.
+A float's move, resize, place, centre or drag step, and its program's title,
+are not layout changes. The server compares the floats as it last painted
+them with the floats now, place by place in the stack (`float_damage` in
+`src/server/compose.lu`): a float whose pane, rect or focus changed gives its
+old rect and its new, one whose title alone changed gives its top row, and
+one on one side only gives its rect. A cell's chrome comes from the floats
+whose rects hold it, so nothing outside those rects changed. The owner map
+and border cells are repainted over those rects only, and each member's
+shadow keeps them (at most eight; a ninth makes them one bounding rect) until
+its next image reads them after the per-pane limit: a tiled cell a float
+uncovered is read although its pane's emulator never changed. A client reads
+every cell when its session's scan generation moved (a layout change, a
+size); the layout generation still moves on a float move, so another
+client's drag begun before it ends. A one-column drag step of the default
+float reads its old and new rects together, 451 cells at 80x24 and 1,944 at
+160x50, where a layout change reads 1,920 and 8,000, and a title change
+reads the frame's width (`float-move-reads` and `float-title-reads` in
+`src/compose_damage_test.lu`, gates on every system the gate runs, each
+image also equal to a full rescan). Show, hide, raise, focus, a new float
+and embed stay layout changes: the bar's marks or the tiled focus mark may
+change with them.
 A client's window and selection change without the emulator, so opening,
 moving or closing a window, and a selection or search mark, read every cell
 too (`scroll-live-edit` in the pane rows: a line the pane wrote while the
@@ -890,8 +917,10 @@ window looked back is drawn when the window closes, and none of its rows
 stays).
 Each frame cell is computed once an image (`src/compose_damage_test.lu`; the
 damage-limited image equals a full rescan for two clients over seeded streams,
-with two floats over a split moved, resized, raised, hidden and shown between
-the chunks too, and over every corpus stream, `src/compose_corpus_rows.lu`).
+with two floats over a split moved, resized, given titles, raised, hidden and
+shown between the chunks too, the moves and titles repainting only what
+changed and the owner map then equal to a whole paint, and over every corpus
+stream, `src/compose_corpus_rows.lu`).
 Measured on Linux (`MEASURE` in the pane rows): a focus change between two
 panes side by side at 80x24 is a 600-byte image and among three panes 314
 bytes; a keystroke's image holds only the focused pane's cells; a split's new
