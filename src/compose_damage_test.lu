@@ -382,7 +382,8 @@ fn test_damage_equals_a_full_rescan() {
 struct Box { col: int, row: int, cols: int, rows: int }
 
 // `gen` is the scan generation; `forced` the rects the last operation
-// repainted, for each client's shadow.
+// repainted, for each client's shadow; `shadow` whether the floats cast
+// shadows (the session then holds shade flags).
 struct FloatRig {
     r: Rig,
     boxes: List[Box],
@@ -391,6 +392,7 @@ struct FloatRig {
     focus: int,
     gen: int,
     forced: List[int],
+    shadow: bool,
 }
 
 // A float's rect at random in an area of cols x rows, at least 4x3.
@@ -417,7 +419,7 @@ fn float_paints(f: FloatRig) -> List[server.FloatPaint] {
     for slot in f.order {
         let b = copy f.boxes[slot - 3]
         (mut out).push(server.FloatPaint { slot: slot, id: f.r.panes[slot].id, col: b.col, row: b.row, cols: b.cols,
-            rows: b.rows, focused: slot == f.focus, title_gen: f.r.panes[slot].title_gen, shadow: false })
+            rows: b.rows, focused: slot == f.focus, title_gen: f.r.panes[slot].title_gen, shadow: f.shadow })
     }
     out
 }
@@ -468,15 +470,22 @@ fn same_chrome_cell(a: vt.Cell, b: vt.Cell) -> bool {
         a.foreground == b.foreground && a.background == b.background
 }
 
-// The first tab-area cell where the owner map or the border cells differ
-// from a whole paint of the same floats, or -1.
+// The first tab-area cell where the owner map, the border cells or the
+// shade flags differ from a whole paint of the same floats, or -1.
 fn chrome_differs(f: FloatRig) -> int {
     var whole = copy f.r.ses
     let all: List[int] = [1, 1, f.r.ses.cols, f.r.ses.rows - 2]
     server.paint_chrome(mut whole, f.r.panes, tiles(f), float_paints(f), all)
+    same_chrome(whole, f.r.ses)
+}
+
+// The first tab-area cell where two sessions' owner maps, border cells or
+// shade flags differ, or -1.
+fn same_chrome(a: server.Session, b: server.Session) -> int {
     var i = 0
-    while i < f.r.ses.cols * (f.r.ses.rows - 2) {
-        if whole.owner[i] != f.r.ses.owner[i] || !same_chrome_cell(whole.border[i], f.r.ses.border[i]) { return i }
+    while i < a.cols * (a.rows - 2) {
+        if a.owner[i] != b.owner[i] || !same_chrome_cell(a.border[i], b.border[i]) { return i }
+        if i < a.shade.len && i < b.shade.len && a.shade[i] != b.shade[i] { return i }
         i += 1
     }
     0 - 1
@@ -484,12 +493,13 @@ fn chrome_differs(f: FloatRig) -> int {
 
 // The split rig with two floats (pane slots 3 and 4, ids 4 and 5) at
 // random rects, shown, the top one focused.
-fn float_rig(mut g: Rng, cols: int, rows: int) -> FloatRig {
+fn float_rig(mut g: Rng, cols: int, rows: int, shadow: bool) -> FloatRig {
     var r = split_rig(cols, rows)
     let width = r.ses.cols
     var i = 0
     while i < width * rows {
         (mut r.ses.border).push(server.blank_cell())
+        if shadow { (mut r.ses.shade).push(false) }
         i += 1
     }
     var boxes = List[Box]()
@@ -503,7 +513,8 @@ fn float_rig(mut g: Rng, cols: int, rows: int) -> FloatRig {
         n += 1
     }
     let order: List[int] = [3, 4]
-    var f = FloatRig { r: r, boxes: boxes, order: order, shown: true, focus: 4, gen: 0, forced: List[int]() }
+    var f = FloatRig { r: r, boxes: boxes, order: order, shown: true, focus: 4, gen: 0, forced: List[int](),
+        shadow: shadow }
     lay_out(mut f)
     f
 }
@@ -575,9 +586,11 @@ fn float_op(mut g: Rng, mut f: FloatRig) -> str {
 // after every third; after each image its shadow must equal the full
 // rescan; the first client's image after a layout change reads every
 // frame cell once (the scan generation moved); after a move the owner map
-// and border cells equal a whole paint. A difference is printed as
-// `FAIL compose-floats-property`.
-fn floats_agree(rounds: int, count: int) -> bool {
+// and border cells equal a whole paint. With `shadow` the floats cast
+// shadows, and the shade flags must equal a whole paint's too. A difference
+// is printed as `FAIL compose-floats-property` (`… with shadows`).
+fn floats_agree(rounds: int, count: int, shadow: bool) -> bool {
+    let shadows = if shadow then " with shadows" else ""
     var g = Rng { state: 20261130 }
     let sizes = [7, 4, 13, 5, 20, 6]
     var streams = 0
@@ -590,7 +603,7 @@ fn floats_agree(rounds: int, count: int) -> bool {
         let rows = sizes[k + 1]
         var round = 0
         while round < rounds {
-            var f = float_rig(mut g, cols, rows)
+            var f = float_rig(mut g, cols, rows, shadow)
             var data = List[List[byte]]()
             var at = List[int]()
             var q = 0
@@ -623,7 +636,7 @@ fn floats_agree(rounds: int, count: int) -> bool {
                     (mut f.forced).reset()
                     let o = chrome_differs(f)
                     if o >= 0 {
-                        print("FAIL compose-floats-property size {cols}x{rows} round {round} after {last}: the owner map or border cell {o} differs from a whole paint")
+                        print("FAIL compose-floats-property{shadows} size {cols}x{rows} round {round} after {last}: the owner map, a border cell or a shade flag at {o} differs from a whole paint")
                         return false
                     }
                 } else {
@@ -640,13 +653,13 @@ fn floats_agree(rounds: int, count: int) -> bool {
                 one_seq = compose_floats(mut one, one_seq, f, one_seen)
                 one_seen = f.gen
                 if moved && f.gen != gen && one.reads != f.r.ses.cols * f.r.ses.rows {
-                    print("FAIL compose-floats-property size {cols}x{rows} round {round} after {last}: the image read {one.reads} cells, not every one of {f.r.ses.cols * f.r.ses.rows}")
+                    print("FAIL compose-floats-property{shadows} size {cols}x{rows} round {round} after {last}: the image read {one.reads} cells, not every one of {f.r.ses.cols * f.r.ses.rows}")
                     return false
                 }
                 if moved { op_reads += one.reads }
                 let a = differs(f.r.panes, f.r.ses, one)
                 if a >= 0 {
-                    print("FAIL compose-floats-property size {cols}x{rows} round {round} client 1 after {last} chunk {chunk} cell {a}")
+                    print("FAIL compose-floats-property{shadows} size {cols}x{rows} round {round} client 1 after {last} chunk {chunk} cell {a}")
                     return false
                 }
                 chunk += 1
@@ -656,7 +669,7 @@ fn floats_agree(rounds: int, count: int) -> bool {
                     two_seen = f.gen
                     let b = differs(f.r.panes, f.r.ses, two)
                     if b >= 0 {
-                        print("FAIL compose-floats-property size {cols}x{rows} round {round} client 2 after {last} chunk {chunk} cell {b}")
+                        print("FAIL compose-floats-property{shadows} size {cols}x{rows} round {round} client 2 after {last} chunk {chunk} cell {b}")
                         return false
                     }
                     images += 1
@@ -667,13 +680,14 @@ fn floats_agree(rounds: int, count: int) -> bool {
         }
         k += 2
     }
-    print("MEASURE compose-floats-property streams={streams} images={images} float-ops={ops} cells-read-after-ops={op_reads}")
+    print("MEASURE compose-floats-property{shadows} streams={streams} images={images} float-ops={ops} cells-read-after-ops={op_reads}")
     true
 }
 
 // The checked machine's step budget holds the smallest size.
 fn test_floats_damage_equals_a_full_rescan() {
-    assert(floats_agree(1, 1), "compose-floats-property")
+    assert(floats_agree(1, 1, false), "compose-floats-property")
+    assert(floats_agree(1, 1, true), "compose-floats-property with shadows")
 }
 
 // ---- float-move-reads and float-title-reads: what a float's change reads ----
@@ -868,6 +882,44 @@ fn float_shadow_cells() -> bool {
     true
 }
 
+// float-shadow-reads: one drag step of the default float casting a shadow,
+// one column right, at 80x24 and 160x50: the image reads at most the cells
+// of its old and new rects with their shadows together, the session's
+// chrome (shade flags included) equals a whole paint, and the image equals a
+// full rescan.
+fn float_shadow_reads() -> bool {
+    let sizes = [80, 24, 160, 50]
+    var k = 0
+    while k < sizes.len {
+        let cols = sizes[k]
+        let rows = sizes[k + 1] - 2
+        var o = one_float_with(cols, rows, true)
+        step_right(mut o, 1)
+        let reads = compose_with(mut o.r, List[int](), false, false)
+        let bound = (o.b.cols + 2) * (o.b.rows + 1)
+        print("MEASURE float-shadow-reads {cols}x{rows + 2} reads={reads} old-and-new-with-shadows={bound} every-cell={cols * (rows + 2)}")
+        if reads > bound {
+            print("FAIL float-shadow-reads {cols}x{rows + 2}: a one-column drag step read {reads} cells, past the {bound} of the float's old and new rects with their shadows")
+            return false
+        }
+        var whole = copy o.r.ses
+        let all: List[int] = [1, 1, cols, rows]
+        server.paint_chrome(mut whole, o.r.panes, whole_tiles(cols, rows), one_paint(o), all)
+        let c = same_chrome(whole, o.r.ses)
+        if c >= 0 {
+            print("FAIL float-shadow-reads {cols}x{rows + 2}: after the step the chrome differs from a whole paint at cell {c} (a stale shadow)")
+            return false
+        }
+        let at = differs(o.r.panes, o.r.ses, o.r.sh)
+        if at >= 0 {
+            print("FAIL float-shadow-reads {cols}x{rows + 2}: the image differs from a full rescan at cell {at}")
+            return false
+        }
+        k += 2
+    }
+    true
+}
+
 // MEASURE only: one drag step's compose at 80x24, 100 steps back and forth
 // each way: every cell read (all, as before damage-limited moves) and the
 // forced rects alone; the median of each in microseconds.
@@ -919,10 +971,11 @@ fn main() -> int {
     if float_move_reads() { print("PASS float-move-reads") } else { reads = false }
     if float_title_reads() { print("PASS float-title-reads") } else { reads = false }
     if float_shadow_cells() { print("PASS float-shadow-cells") } else { reads = false }
+    if float_shadow_reads() { print("PASS float-shadow-reads") } else { reads = false }
     float_move_time()
     if !damage_agrees(rounds, 6) { return 1 }
     print("PASS compose-damage")
-    if !floats_agree(rounds, 3) { return 1 }
+    if !floats_agree(rounds, 3, false) || !floats_agree(rounds, 3, true) { return 1 }
     print("PASS compose-floats-property")
     if !reads { return 1 }
     0
