@@ -90,6 +90,23 @@ fn test_prefix_refusals() {
     assert(!bad.ok && bad.prefix == 32, "a refused file leaves the prefix at C-Space")
 }
 
+// float-shadow-setting: `[float]` takes `shadow = true` or `false`, beside
+// the other tables; anything else in it refuses the file by line and name.
+fn test_float_shadow() {
+    let on = config.parse_settings("[float]\nshadow = true\n")
+    assert(on.ok, "float-shadow-setting: [float] shadow = true is read, not refused: {on.why}")
+    let off = config.parse_settings("[float]\nshadow = false # the default\n")
+    assert(off.ok, "float-shadow-setting: [float] shadow = false is read: {off.why}")
+    let all = config.parse_settings("restore = false\n[float]\nshadow = true\n[keys]\nprefix = \"C-f\"\n")
+    assert(all.ok && !all.restore && all.prefix == 102, "float-shadow-setting: [float] beside the other tables: {all.why}")
+    assert(refused("[float]\nshadow = maybe\n", 2, "shadow takes true or false"), "float-shadow-setting: a bad value")
+    assert(refused("[float]\nshadow = true\nshadow = false\n", 3, "shadow is set twice"), "float-shadow-setting: twice")
+    assert(refused("[float]\nopacity = 1\n", 2, "unknown key opacity in [float]"), "float-shadow-setting: an unknown key")
+    assert(refused("[float]\n[float]\n", 2, "[float] appears twice"), "float-shadow-setting: the table twice")
+    assert(refused("[clipboard]\nshadow = true\n", 2, "unknown key shadow in [clipboard]"), "float-shadow-setting: shadow elsewhere")
+    assert(refused("shadow = true\n", 1, "a key outside a table"), "float-shadow-setting: shadow outside a table")
+}
+
 fn main() -> int {
     test_defaults()
     test_clipboard_programs()
@@ -97,6 +114,7 @@ fn main() -> int {
     test_refusals()
     test_keys_prefix()
     test_prefix_refusals()
+    test_float_shadow()
     print("PASS config-settings")
     0
 }
