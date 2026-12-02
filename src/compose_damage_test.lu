@@ -3,7 +3,9 @@
 //! and in a pane it reads only the rows and spans the emulator changed
 //! since this client's last image; and over seeded streams in random
 //! chunks, two clients composing at different times each hold exactly the
-//! frame a full rescan computes. Native and the checked machine. The
+//! frame a full rescan computes. float-move-reads and float-title-reads:
+//! a float moved one column, or its program's title changed, reads only
+//! the cells whose chrome changed. Native and the checked machine. The
 //! program's argument is the streams per size (one by default); the gate
 //! runs twelve. compose-floats-property: the same, with two floats over
 //! the split painted by the server's own painter, moved and resized between
@@ -13,6 +15,7 @@
 //! generation makes it); after each move the repainted owner map and
 //! border cells equal a whole paint.
 use std.env
+use std.time
 use layout
 use server
 use vt
@@ -659,6 +662,179 @@ fn test_floats_damage_equals_a_full_rescan() {
     assert(floats_agree(1, 1), "compose-floats-property")
 }
 
+// ---- float-move-reads and float-title-reads: what a float's change reads ----
+
+struct OneFloat { r: Rig, b: Box }
+
+// One pane (slot 0, id 1) over the whole tab area of cols x rows, the
+// float (slot 1, id 2) focused.
+fn whole_tiles(cols: int, rows: int) -> server.Tiles {
+    let rects: List[layout.Rect] = [layout.Rect { pane: 1, col: 1, row: 1, cols: cols, rows: rows }]
+    let slots: List[int] = [0]
+    server.Tiles { rects: rects, slots: slots, borders: List[layout.Border](), focus: 2 }
+}
+
+fn one_paint(o: OneFloat) -> List[server.FloatPaint] {
+    let paints: List[server.FloatPaint] = [server.FloatPaint { slot: 1, id: 2, col: o.b.col, row: o.b.row, cols: o.b.cols,
+        rows: o.b.rows, focused: true, title_gen: o.r.panes[1].title_gen }]
+    paints
+}
+
+// A tab area of cols x rows filled with text by its one pane, and the
+// default float over it (half the area each way, centred) with a prompt
+// in it, painted by the server's painter; one client holds its whole
+// image.
+fn one_float(cols: int, rows: int) -> OneFloat {
+    var r = rig(cols, rows)
+    fill(mut r)
+    var i = 0
+    while i < cols * rows {
+        (mut r.ses.border).push(server.blank_cell())
+        i += 1
+    }
+    let w = cols / 2
+    let h = rows / 2
+    let b = Box { col: (cols - w) / 2 + 1, row: (rows - h) / 2 + 1, cols: w, rows: h }
+    var p = pane(w - 2, h - 2)
+    p.id = 2
+    p.at_col = b.col + 1
+    p.at_row = b.row + 1
+    vt.feed(mut p.screen, "$ ls\r\nnotes.txt\r\n$ ".bytes())
+    (mut r.panes).push(p)
+    var o = OneFloat { r: r, b: b }
+    let all: List[int] = [1, 1, cols, rows]
+    server.paint_chrome(mut o.r.ses, whole_tiles(cols, rows), one_paint(o), all)
+    let _whole = compose_with(mut o.r, List[int](), false, true)
+    o
+}
+
+// The client's next image over `scans` (the panes whose damage moved),
+// every cell when `all`, a full image when `full`; the frame cells read.
+fn compose_with(mut r: Rig, scans: List[int], all: bool, full: bool) -> int {
+    let cursor: List[int] = [1, 1, 0, 1]
+    let payload = server.compose_frame(mut r.sh, r.panes, r.ses, List[vt.Cell](), vt.new_view(), 0 - 1, r.seq + 1, full,
+        all, scans, cursor)
+    if payload.len > 0 { r.seq += 1 }
+    r.sh.reads
+}
+
+// The float's change as the server makes it: the chrome repainted over
+// what float_damage gives between `before` and the float now, those rects
+// forced on the client.
+fn changed(mut o: OneFloat, before: List[server.FloatPaint]) {
+    let rows = o.r.ses.rows - 2
+    let rects = server.float_damage(before, one_paint(o), o.r.ses.cols, rows)
+    server.paint_chrome(mut o.r.ses, whole_tiles(o.r.ses.cols, rows), one_paint(o), rects)
+    server.add_forced(mut o.r.sh, rects)
+}
+
+// The float `d` columns right (left when negative), as a drag step moves
+// it: its rect and its pane's place.
+fn step_right(mut o: OneFloat, d: int) {
+    let before = one_paint(o)
+    o.b.col += d
+    o.r.panes[1].at_col += d
+    changed(mut o, before)
+}
+
+// One drag step of the default float, one column right, at 80x24 and
+// 160x50: the image reads at most the cells of its old and new rects
+// together, and holds what a full rescan does.
+fn float_move_reads() -> bool {
+    let sizes = [80, 24, 160, 50]
+    var k = 0
+    while k < sizes.len {
+        let cols = sizes[k]
+        let rows = sizes[k + 1] - 2
+        var o = one_float(cols, rows)
+        step_right(mut o, 1)
+        let reads = compose_with(mut o.r, List[int](), false, false)
+        let bound = (o.b.cols + 1) * o.b.rows
+        print("MEASURE float-move-reads {cols}x{rows + 2} reads={reads} old-and-new={bound} every-cell={cols * (rows + 2)}")
+        if reads > bound {
+            print("FAIL float-move-reads {cols}x{rows + 2}: a one-column drag step read {reads} cells, past the {bound} of the float's old and new rects")
+            return false
+        }
+        let at = differs(o.r.panes, o.r.ses, o.r.sh)
+        if at >= 0 {
+            print("FAIL float-move-reads {cols}x{rows + 2}: the image differs from a full rescan at cell {at}")
+            return false
+        }
+        k += 2
+    }
+    true
+}
+
+// The float's program sets its title, at 80x24 and 160x50: the image reads
+// at most the frame's width in cells (its top row), and holds what a full
+// rescan does.
+fn float_title_reads() -> bool {
+    let sizes = [80, 24, 160, 50]
+    var k = 0
+    while k < sizes.len {
+        let cols = sizes[k]
+        let rows = sizes[k + 1] - 2
+        var o = one_float(cols, rows)
+        let before = one_paint(o)
+        vt.feed(mut o.r.panes[1].screen, "\u{1b}]2;build\u{7}".bytes())
+        o.r.panes[1].damage += 1
+        o.r.panes[1].title_gen += 1
+        changed(mut o, before)
+        let inside: List[int] = [o.b.col + 1, o.b.row + 1, o.b.cols - 2, o.b.rows - 2]
+        let reads = compose_with(mut o.r, inside, false, false)
+        print("MEASURE float-title-reads {cols}x{rows + 2} reads={reads} frame-width={o.b.cols} every-cell={cols * (rows + 2)}")
+        if reads > o.b.cols {
+            print("FAIL float-title-reads {cols}x{rows + 2}: a title change read {reads} cells, past the frame's width {o.b.cols}")
+            return false
+        }
+        let at = differs(o.r.panes, o.r.ses, o.r.sh)
+        if at >= 0 {
+            print("FAIL float-title-reads {cols}x{rows + 2}: the image differs from a full rescan at cell {at}")
+            return false
+        }
+        k += 2
+    }
+    true
+}
+
+// MEASURE only: one drag step's compose at 80x24, 100 steps back and forth
+// each way: every cell read (all, as before damage-limited moves) and the
+// forced rects alone; the median of each in microseconds.
+fn float_move_time() {
+    var o = one_float(80, 22)
+    var forced = List[int]()
+    var whole = List[int]()
+    var n = 0
+    while n < 200 {
+        let d = if n % 2 == 0 then 1 else 0 - 1
+        step_right(mut o, d)
+        let every = n >= 100
+        let t0 = time.monotonic_ns()
+        let _r = compose_with(mut o.r, List[int](), every, false)
+        let us = (time.monotonic_ns() - t0) / 1000
+        if every { (mut whole).push(us) } else { (mut forced).push(us) }
+        n += 1
+    }
+    print("MEASURE float-move-compose 80x24 steps=100 forced-p50-us={median(forced)} every-cell-p50-us={median(whole)}")
+}
+
+fn median(xs: List[int]) -> int {
+    var v = copy xs
+    var i = 1
+    while i < v.len {
+        let x = v[i]
+        var j = i - 1
+        while j >= 0 && v[j] > x {
+            v[j + 1] = v[j]
+            j -= 1
+        }
+        v[j + 1] = x
+        i += 1
+    }
+    if v.len == 0 { return 0 }
+    v[v.len / 2]
+}
+
 fn main() -> int {
     test_a_whole_image_reads_each_cell_once()
     test_one_cell_reads_one()
@@ -668,9 +844,14 @@ fn main() -> int {
     let args = env.args()
     var rounds = 1
     if args.len > 0 { rounds = args[0].to_int() else 1 }
+    var reads = true
+    if float_move_reads() { print("PASS float-move-reads") } else { reads = false }
+    if float_title_reads() { print("PASS float-title-reads") } else { reads = false }
+    float_move_time()
     if !damage_agrees(rounds, 6) { return 1 }
     print("PASS compose-damage")
     if !floats_agree(rounds, 3) { return 1 }
     print("PASS compose-floats-property")
+    if !reads { return 1 }
     0
 }
