@@ -1,0 +1,7 @@
+# Use the recorder's --base and --plant mode on a plant branch whose one hunk
+# applies the per-pane damage limit inside the rects a float's change forced,
+# so a cell a moved float uncovered is not read again.
+floor 15
+rig float-damage-step.sh sha256=7cea1c5a050d94c8f854676cc109fe40693a70ddfdcfacba6d775be8bfa84394
+step float-damage-build tools=python3,cc script=float-damage-step.sh -- build
+step float-damage-rows needs=float-damage-build tools=python3 script=float-damage-step.sh -- rows
