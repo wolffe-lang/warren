@@ -54,6 +54,10 @@ pub fn no_float_drag() -> FloatDrag {
 /// `sel_opened` says its drag opened the window. `search` is the last search's text, run toward
 /// older rows when `search_older`; its match is the window's. `fdrag` is a
 /// float the mouse has captured (FloatDrag), beside `drag`, a captured border.
+/// `draw_col`, `draw_row` (column 0: none) is the press of a Ctrl drag whose
+/// float waits for a pane slot made between turns; `draw_to_col`,
+/// `draw_to_row` (column 0: none) the pointer's last cell since, and
+/// `draw_up` whether the button was let go there.
 pub struct Conn {
     live: bool,
     fd: int,
@@ -103,6 +107,11 @@ pub struct Conn {
     drag: layout.BorderHit,
     drag_layout: int,
     fdrag: FloatDrag,
+    draw_col: int,
+    draw_row: int,
+    draw_to_col: int,
+    draw_to_row: int,
+    draw_up: bool,
     view: vt.View,
     view_slot: int,
     view_pane: int,
@@ -170,7 +179,8 @@ pub fn new_conn() -> Conn {
         ack: proto.ack_state(), force_full: true, ending: false, ending_gen: 0, stale: false, stale_since: 0, last_frame: 0,
         shadow: no_shadow(), cols: 0, rows: 0, depth: 0, features: 0, write_on: false, read_on: false,
         mode: 0, back: 0, prompt: List[byte](), confirm: 0, help_top: 0, mouse_consumed: 0, tabs: tab_hits(),
-        drag: layout.no_border_hit(), drag_layout: 0 - 1, fdrag: no_float_drag(),
+        drag: layout.no_border_hit(), drag_layout: 0 - 1, fdrag: no_float_drag(), draw_col: 0, draw_row: 0,
+        draw_to_col: 0, draw_to_row: 0, draw_up: false,
         view: vt.new_view(), view_slot: 0 - 1, view_pane: 0 - 1, view_back: 0, view_wheel: false, view_id: 0 - 1, view_offset: 0,
         view_cols: 0, view_rows: 0, view_retry: 0 - 1,
         sel_state: 0, sel_slot: 0 - 1, sel_pane: 0 - 1, sel_row: 0, sel_col: 0, sel_to_row: 0, sel_to_col: 0, sel_opened: false,
@@ -285,6 +295,11 @@ pub fn reset_conn(mut c: Conn, fd: int, id: int, now: int) {
     c.stop_after = false
     c.pending = 0
     c.pending_arg = 0
+    c.draw_col = 0
+    c.draw_row = 0
+    c.draw_to_col = 0
+    c.draw_to_row = 0
+    c.draw_up = false
     (mut c.pending_text).reset()
     (mut c.message).reset()
     c.message_until = 0
