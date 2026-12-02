@@ -6,9 +6,12 @@
 //! frame a full rescan computes. Native and the checked machine. The
 //! program's argument is the streams per size (one by default); the gate
 //! runs twelve. compose-floats-property: the same, with two floats over
-//! the split painted by the server's own painter, moved, resized, raised,
-//! hidden and shown between chunks (a layout change, which reads every
-//! cell, as the server's layout generation makes it).
+//! the split painted by the server's own painter, moved and resized between
+//! chunks as the server does it (the chrome repainted where the floats
+//! differ, those rects forced on each client), and raised, hidden and shown
+//! (a layout change, which reads every cell, as the server's scan
+//! generation makes it); after each move the repainted owner map and
+//! border cells equal a whole paint.
 use std.env
 use layout
 use server
@@ -26,7 +29,7 @@ fn pane(cols: int, rows: int) -> server.Pane {
         pid: 0 - 1, child_live: false, status: 0 - 1, ended: false, screen: vt.new(cols, rows, 0),
         input: List[byte](), in_off: 0, in_len: 0, write_on: false, last_output: 0, sync_since: 0, read_turn: 0 - 1,
         streaming: false, read_peak: 0, damage: 0, shown: true, at_col: 1, at_row: 1, argv: List[byte](),
-        start_dir: List[byte]() }
+        start_dir: List[byte](), title_gen: 0 }
 }
 
 // One pane filling a session's tab area, the bar's two rows below it.
@@ -373,6 +376,8 @@ fn test_damage_equals_a_full_rescan() {
 // A float's outer rect in the session's tab area (frame included).
 struct Box { col: int, row: int, cols: int, rows: int }
 
+// `gen` is the scan generation; `forced` the rects the last operation
+// repainted, for each client's shadow.
 struct FloatRig {
     r: Rig,
     boxes: List[Box],
@@ -380,6 +385,7 @@ struct FloatRig {
     shown: bool,
     focus: int,
     gen: int,
+    forced: List[int],
 }
 
 // A float's rect at random in an area of cols x rows, at least 4x3.
@@ -406,19 +412,15 @@ fn float_paints(f: FloatRig) -> List[server.FloatPaint] {
     for slot in f.order {
         let b = copy f.boxes[slot - 3]
         (mut out).push(server.FloatPaint { slot: slot, id: f.r.panes[slot].id, col: b.col, row: b.row, cols: b.cols,
-            rows: b.rows, focused: slot == f.focus })
+            rows: b.rows, focused: slot == f.focus, title_gen: f.r.panes[slot].title_gen })
     }
     out
 }
 
-// The session's owner map and border cells as the server makes them, by
-// its own painter: the split, then each shown float bottom first, over it.
-// Each float's pane is placed at its inside and sized to it (the emulator
+// Each float's pane placed at its inside and sized to it (the emulator
 // resized, its damage moved, as sync_sizes does); a hidden float's pane
-// keeps its size and is not shown. The layout's generation moves.
-fn lay_out(mut f: FloatRig) {
-    let width = f.r.ses.cols
-    let area = f.r.ses.rows - 2
+// keeps its size and is not shown.
+fn place(mut f: FloatRig) {
     for slot in f.order {
         let b = copy f.boxes[slot - 3]
         f.r.panes[slot].shown = f.shown
@@ -429,10 +431,50 @@ fn lay_out(mut f: FloatRig) {
             f.r.panes[slot].damage += 1
         }
     }
-    let whole: List[int] = [1, 1, width, area]
-    server.paint_chrome(mut f.r.ses, split_tiles(f.r.panes[0].screen.cols, area, f.r.panes[f.focus].id), float_paints(f),
-        whole)
+}
+
+fn tiles(f: FloatRig) -> server.Tiles {
+    split_tiles(f.r.panes[0].screen.cols, f.r.ses.rows - 2, f.r.panes[f.focus].id)
+}
+
+// The session's owner map and border cells as the server makes them after
+// a layout change, by its own painter over the whole tab area: the split,
+// then each shown float bottom first, over it. The scan generation moves.
+fn lay_out(mut f: FloatRig) {
+    place(mut f)
+    let whole: List[int] = [1, 1, f.r.ses.cols, f.r.ses.rows - 2]
+    server.paint_chrome(mut f.r.ses, tiles(f), float_paints(f), whole)
     f.gen += 1
+}
+
+// A float moved or resized as the server does it: the panes placed, the
+// chrome repainted over what float_damage gives between the floats as
+// painted (`before`) and now, and those rects forced on each client.
+fn repaint(mut f: FloatRig, before: List[server.FloatPaint]) {
+    place(mut f)
+    let after = float_paints(f)
+    let rects = server.float_damage(before, after, f.r.ses.cols, f.r.ses.rows - 2)
+    server.paint_chrome(mut f.r.ses, tiles(f), after, rects)
+    for x in rects { (mut f.forced).push(x) }
+}
+
+fn same_chrome_cell(a: vt.Cell, b: vt.Cell) -> bool {
+    a.base == b.base && a.mark1 == b.mark1 && a.mark2 == b.mark2 && a.width == b.width && a.flags == b.flags &&
+        a.foreground == b.foreground && a.background == b.background
+}
+
+// The first tab-area cell where the owner map or the border cells differ
+// from a whole paint of the same floats, or -1.
+fn chrome_differs(f: FloatRig) -> int {
+    var whole = copy f.r.ses
+    let all: List[int] = [1, 1, f.r.ses.cols, f.r.ses.rows - 2]
+    server.paint_chrome(mut whole, tiles(f), float_paints(f), all)
+    var i = 0
+    while i < f.r.ses.cols * (f.r.ses.rows - 2) {
+        if whole.owner[i] != f.r.ses.owner[i] || !same_chrome_cell(whole.border[i], f.r.ses.border[i]) { return i }
+        i += 1
+    }
+    0 - 1
 }
 
 // The split rig with two floats (pane slots 3 and 4, ids 4 and 5) at
@@ -456,14 +498,14 @@ fn float_rig(mut g: Rng, cols: int, rows: int) -> FloatRig {
         n += 1
     }
     let order: List[int] = [3, 4]
-    var f = FloatRig { r: r, boxes: boxes, order: order, shown: true, focus: 4, gen: 0 }
+    var f = FloatRig { r: r, boxes: boxes, order: order, shown: true, focus: 4, gen: 0, forced: List[int]() }
     lay_out(mut f)
     f
 }
 
 // Compose a client's next image as the server does: every cell when the
-// layout moved since its last image (`seen`), else the split's two rects
-// and each shown float's inside.
+// scan generation moved since its last image (`seen`), else the split's
+// two rects and each shown float's inside, with its shadow's forced rects.
 fn compose_floats(mut sh: server.Shadow, seq: int, f: FloatRig, seen: int) -> int {
     let cols = f.r.panes[0].screen.cols
     let rows = f.r.ses.rows - 2
@@ -483,15 +525,17 @@ fn compose_floats(mut sh: server.Shadow, seq: int, f: FloatRig, seen: int) -> in
     seq
 }
 
-// One float operation at random: a float moved and resized; the two
-// swapped in the stacking order (the new top focused); the floats hidden
-// or shown again.
+// One float operation at random: a float moved and resized (the chrome
+// repainted where it changed, when the floats are shown); the two swapped
+// in the stacking order (the new top focused); the floats hidden or shown
+// again.
 fn float_op(mut g: Rng, mut f: FloatRig) -> str {
     let kind = next(mut g, 3)
     if kind == 0 {
         let which = next(mut g, 2)
+        let before = float_paints(f)
         f.boxes[which] = random_box(mut g, f.r.ses.cols, f.r.ses.rows - 2)
-        lay_out(mut f)
+        repaint(mut f, before)
         return "move {which + 3}"
     }
     if kind == 1 {
@@ -512,9 +556,10 @@ fn float_op(mut g: Rng, mut f: FloatRig) -> str {
 // the two floats, in random chunks; a float operation about one chunk in
 // eight. One client composes after every chunk and operation, another
 // after every third; after each image its shadow must equal the full
-// rescan, and the first client's image after an operation reads every
-// frame cell once (the layout's generation moved). A difference is
-// printed as `FAIL compose-floats-property`.
+// rescan; the first client's image after a layout change reads every
+// frame cell once (the scan generation moved); after a move the owner map
+// and border cells equal a whole paint. A difference is printed as
+// `FAIL compose-floats-property`.
 fn floats_agree(rounds: int, count: int) -> bool {
     var g = Rng { state: 20261130 }
     let sizes = [7, 4, 13, 5, 20, 6]
@@ -551,10 +596,19 @@ fn floats_agree(rounds: int, count: int) -> bool {
             for d in data { left += d.len }
             while left > 0 {
                 var moved = false
+                let gen = f.gen
                 if next(mut g, 8) == 0 {
                     last = float_op(mut g, mut f)
                     ops += 1
                     moved = true
+                    server.add_forced(mut one, f.forced)
+                    server.add_forced(mut two, f.forced)
+                    (mut f.forced).reset()
+                    let o = chrome_differs(f)
+                    if o >= 0 {
+                        print("FAIL compose-floats-property size {cols}x{rows} round {round} after {last}: the owner map or border cell {o} differs from a whole paint")
+                        return false
+                    }
                 } else {
                     var p = next(mut g, 5)
                     while at[p] >= data[p].len { p = (p + 1) % 5 }
@@ -568,7 +622,7 @@ fn floats_agree(rounds: int, count: int) -> bool {
                 }
                 one_seq = compose_floats(mut one, one_seq, f, one_seen)
                 one_seen = f.gen
-                if moved && one.reads != f.r.ses.cols * f.r.ses.rows {
+                if moved && f.gen != gen && one.reads != f.r.ses.cols * f.r.ses.rows {
                     print("FAIL compose-floats-property size {cols}x{rows} round {round} after {last}: the image read {one.reads} cells, not every one of {f.r.ses.cols * f.r.ses.rows}")
                     return false
                 }

@@ -11,7 +11,9 @@ use vt
 /// sent, which it must apply before it may ACK. `reads` counts the frame
 /// cells the last session compose computed (a measure of its work). For
 /// each pane slot, `seen_gen` and `seen_tick` are the pane's gen and its
-/// emulator's damage tick when the last image was composed.
+/// emulator's damage tick when the last image was composed. `forced` holds
+/// the rects (col, row, cols, rows) the chrome repainted since then, which
+/// the next image reads whatever its panes' damage says.
 pub struct Shadow {
     valid: bool,
     cols: int,
@@ -24,12 +26,13 @@ pub struct Shadow {
     reads: int,
     seen_gen: List[int],
     seen_tick: List[int],
+    forced: List[int],
 }
 
 /// A shadow holding nothing: the next image is full.
 pub fn no_shadow() -> Shadow {
     Shadow { valid: false, cols: 0, rows: 0, cells: List[vt.Cell](), cursor_row: 0, cursor_col: 0,
-        shape: 0, visible: 0, reads: 0, seen_gen: List[int](), seen_tick: List[int]() }
+        shape: 0, visible: 0, reads: 0, seen_gen: List[int](), seen_tick: List[int](), forced: List[int]() }
 }
 
 /// The wire colour of an emulator colour: default, palette or RGB.

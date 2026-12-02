@@ -133,6 +133,54 @@ fn store_line(mut sh: Shadow, line: List[vt.Cell], cols: int, row: int, a: int, 
     }
 }
 
+// Mark for scanning the columns of row `row` that the rects in `rects`
+// (col, row, cols, rows, four ints each) cover; true when one covers it.
+fn mark_rects(mut scan: List[bool], rects: List[int], row: int, cols: int) -> bool {
+    var hit = false
+    var q = 0
+    while q + 3 < rects.len {
+        let rr = rects[q + 1]
+        if row >= rr && row < rr + rects[q + 3] {
+            var c = rects[q]
+            while c < rects[q] + rects[q + 2] && c <= cols {
+                if c >= 1 { scan[c] = true }
+                c += 1
+            }
+            hit = true
+        }
+        q += 4
+    }
+    hit
+}
+
+/// The most rects a client's shadow keeps forced; one more and they become
+/// the one rect bounding them all.
+pub const FORCED_MAX: int = 8
+
+/// Add `rects` (col, row, cols, rows, four ints each) to those the client's
+/// next image reads whatever its panes' damage says.
+pub fn add_forced(mut sh: Shadow, rects: List[int]) {
+    for x in rects { (mut sh.forced).push(x) }
+    if sh.forced.len <= FORCED_MAX * 4 { return }
+    var c0 = sh.forced[0]
+    var r0 = sh.forced[1]
+    var c1 = sh.forced[0] + sh.forced[2]
+    var r1 = sh.forced[1] + sh.forced[3]
+    var q = 4
+    while q + 3 < sh.forced.len {
+        if sh.forced[q] < c0 { c0 = sh.forced[q] }
+        if sh.forced[q + 1] < r0 { r0 = sh.forced[q + 1] }
+        if sh.forced[q] + sh.forced[q + 2] > c1 { c1 = sh.forced[q] + sh.forced[q + 2] }
+        if sh.forced[q + 1] + sh.forced[q + 3] > r1 { r1 = sh.forced[q + 1] + sh.forced[q + 3] }
+        q += 4
+    }
+    (mut sh.forced).reset()
+    (mut sh.forced).push(c0)
+    (mut sh.forced).push(r0)
+    (mut sh.forced).push(c1 - c0)
+    (mut sh.forced).push(r1 - r0)
+}
+
 // On frame row `row`, in the cells the owner map gives pane slot `p`,
 // keep scanning only the columns its emulator changed after tick `seen`.
 // A pane of another session may be shown at the same place in its own
@@ -161,8 +209,9 @@ fn limit_row(mut scan: List[bool], ses: Session, p: int, pane: Pane, seen: int, 
 /// the scanned regions: every cell when `all`, else the rects in `scans`
 /// (col, row, cols, rows, four ints each), and within a pane's rect only
 /// the rows and columns its emulator changed since this shadow's last
-/// image (the shadow keeps each pane slot's gen and tick). Each frame cell
-/// is computed once. Empty when nothing changed. The cursor is the
+/// image (the shadow keeps each pane slot's gen and tick), and every cell
+/// of the shadow's forced rects, which it then forgets. Each frame cell is
+/// computed once. Empty when nothing changed. The cursor is the
 /// caller's (`cursor`: row, col, shape, visible). Pane slot `view_slot`
 /// (-1: none) shows the client's window `view` instead of its screen.
 pub fn compose_frame(mut sh: Shadow, panes: List[Pane], ses: Session, bar: List[vt.Cell], view: vt.View,
@@ -220,27 +269,19 @@ pub fn compose_frame(mut sh: Shadow, panes: List[Pane], ses: Session, bar: List[
                 scan[c] = all
                 c += 1
             }
-            if !all {
-                var q = 0
-                while q + 3 < scans.len {
-                    let rr = scans[q + 1]
-                    if row >= rr && row < rr + scans[q + 3] {
-                        var c2 = scans[q]
-                        while c2 < scans[q] + scans[q + 2] && c2 <= cols {
-                            if c2 >= 1 { scan[c2] = true }
-                            c2 += 1
-                        }
-                        any_scan = true
-                    }
-                    q += 4
-                }
-            }
+            if !all && mark_rects(mut scan, scans, row, cols) { any_scan = true }
             if any_scan {
                 p = 0
                 while p < panes.len {
                     if limit[p] { limit_row(mut scan, ses, p, panes[p], sh.seen_tick[p], row, cols) }
                     p += 1
                 }
+            }
+            // The rects the chrome repainted are read whatever the panes'
+            // damage says: a cell a float uncovered is drawn again although
+            // its pane's emulator never changed.
+            if !all && mark_rects(mut scan, sh.forced, row, cols) { any_scan = true }
+            if any_scan {
                 var any = false
                 c = 1
                 while c <= cols {
@@ -298,6 +339,7 @@ pub fn compose_frame(mut sh: Shadow, panes: List[Pane], ses: Session, bar: List[
         }
         row += 1
     }
+    (mut sh.forced).reset()
     // Every pane slot as of this image: its gen and its emulator's tick.
     p = 0
     while p < panes.len {
@@ -357,9 +399,42 @@ pub const BOLD: int = 1
 pub struct Tiles { rects: List[layout.Rect], slots: List[int], borders: List[layout.Border], focus: int }
 
 /// A shown float as the chrome draws it: its pane's slot (-1: none) and id,
-/// its outside rect, and whether it is focused. Its place in a list is its
-/// place in the tab's stack, bottom first.
-pub struct FloatPaint { slot: int, id: int, col: int, row: int, cols: int, rows: int, focused: bool }
+/// its outside rect, whether it is focused, and its pane's title_gen. Its
+/// place in a list is its place in the tab's stack, bottom first.
+pub struct FloatPaint { slot: int, id: int, col: int, row: int, cols: int, rows: int, focused: bool, title_gen: int }
+
+fn same_paint(a: FloatPaint, b: FloatPaint) -> bool {
+    a.slot == b.slot && a.id == b.id && a.col == b.col && a.row == b.row && a.cols == b.cols && a.rows == b.rows &&
+        a.focused == b.focused && a.title_gen == b.title_gen
+}
+
+/// Keep `floats` as the session's floats as painted, in the storage the
+/// session already holds (a turn's region may not leave a list in it).
+pub fn keep_painted(mut ses: Session, floats: List[FloatPaint]) {
+    (mut ses.painted).reset()
+    for f in floats { (mut ses.painted).push(copy f) }
+}
+
+/// The tab-area rects (col, row, cols, rows, four ints each) whose chrome
+/// may differ between the floats as painted (`before`) and as they are now
+/// (`after`), both bottom first, in a tab area of cols x area: the whole
+/// area when any float differs, else none.
+pub fn float_damage(before: List[FloatPaint], after: List[FloatPaint], cols: int, area: int) -> List[int] {
+    var out = List[int]()
+    var differ = before.len != after.len
+    var k = 0
+    while k < before.len && k < after.len {
+        if !same_paint(before[k], after[k]) { differ = true }
+        k += 1
+    }
+    if differ && cols > 0 && area > 0 {
+        (mut out).push(1)
+        (mut out).push(1)
+        (mut out).push(cols)
+        (mut out).push(area)
+    }
+    out
+}
 
 /// A tab-area cell no tiled rect gives a pane: a border of the tiled layout,
 /// whatever float is painted over it.

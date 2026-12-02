@@ -35,8 +35,8 @@ pub fn no_float_drag() -> FloatDrag {
 /// waiting for a pane slot made between turns (its input waits behind it),
 /// `pending_text` the NAME of a `:layout load` waiting so;
 /// `message` shows on the client's hint line until `message_until`;
-/// `seen_*` say what its last image already holds (the layout and bar
-/// generations, and each pane slot's damage count); `sent_kind` and
+/// `seen_*` say what its last image already holds (its session's scan and
+/// bar generations, and each pane slot's damage count); `sent_kind` and
 /// `sent_code` are the last message it is draining to (REFUSE, BYE or
 /// REPLY), which its close names in the trace. Keys are the client's
 /// own: its `mode` (config's MODE_*), the sticky mode or normal that confirm,
@@ -140,7 +140,7 @@ pub struct Conn {
     message_until: int,
     sent_kind: int,
     sent_code: int,
-    seen_layout: int,
+    seen_scan: int,
     seen_bar: int,
     seen_damage: List[int],
     writes: int,
@@ -178,7 +178,7 @@ pub fn new_conn() -> Conn {
         hello: List[byte](), hello_len: 0, hello_ready: false,
         resize_ready: false, resize_cols: 0, resize_rows: 0, command_ready: false, command: List[byte](),
         command_len: 0, stop_after: false, pending: 0, pending_arg: 0, pending_text: List[byte](), message: List[byte](), message_until: 0,
-        sent_kind: 0, sent_code: 0, seen_layout: 0 - 1, seen_bar: 0 - 1, seen_damage: List[int](),
+        sent_kind: 0, sent_code: 0, seen_scan: 0 - 1, seen_bar: 0 - 1, seen_damage: List[int](),
         writes: 0, written: 0, first_turn: 0,
     }
 }
@@ -190,7 +190,7 @@ pub fn new_conn() -> Conn {
 /// next connection, never given back; the projection counts them.
 pub fn retained_bytes(c: Conn) -> int {
     c.tx.len + c.rx.len + c.paste.len + c.prompt.len + c.search.len + c.hello.len + c.command.len + c.message.len +
-        8 * c.seen_damage.len + CELL_BYTES * (c.shadow.cells.len + c.view.screen.cells.len + c.view.scratch.cells.len)
+        8 * (c.seen_damage.len + c.shadow.forced.len) + CELL_BYTES * (c.shadow.cells.len + c.view.screen.cells.len + c.view.scratch.cells.len)
 }
 
 /// Empty a closed slot's queues in place; their storage stays for the
@@ -290,7 +290,7 @@ pub fn reset_conn(mut c: Conn, fd: int, id: int, now: int) {
     c.message_until = 0
     c.sent_kind = 0
     c.sent_code = 0
-    c.seen_layout = 0 - 1
+    c.seen_scan = 0 - 1
     c.seen_bar = 0 - 1
 }
 

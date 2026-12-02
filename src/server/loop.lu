@@ -685,6 +685,44 @@ fn layout_changed(mut s: Server, si: int) {
     clear_marks(mut s, si, shown)
     sync_sizes(mut s, si)
     s.sessions[si].layout_gen = s.sessions[si].layout_gen + 1
+    s.sessions[si].scan_gen = s.sessions[si].scan_gen + 1
+    session_changed(mut s, si, now_ns())
+}
+
+/// After a float's move, resize or drag step: every pane at its rect's
+/// size, and the owner map and border cells repainted only where the
+/// floats as painted and as they are now differ (repaint_floats), which
+/// every member's next image reads instead of every cell. The layout's
+/// generation moves (a drag begun before ends), the scan generation does
+/// not. When a whole rebuild is due already (the owner map older than the
+/// layout, or the focus not the one it was painted with), it is a layout
+/// change.
+fn float_moved(mut s: Server, si: int) {
+    if s.sessions[si].chrome_gen != s.sessions[si].layout_gen || focus_id(s, si) != s.sessions[si].painted_focus {
+        layout_changed(mut s, si)
+        return
+    }
+    sync_sizes(mut s, si)
+    s.sessions[si].layout_gen = s.sessions[si].layout_gen + 1
+    s.sessions[si].chrome_gen = s.sessions[si].layout_gen
+    repaint_floats(mut s, si)
+}
+
+/// The owner map and border cells repainted over the rects whose chrome
+/// differs between the floats as painted and as they are now
+/// (float_damage); each member's shadow forces those rects.
+fn repaint_floats(mut s: Server, si: int) {
+    let now = float_paints(s, si)
+    let rects = float_damage(s.sessions[si].painted, now, s.sessions[si].cols, s.sessions[si].rows - BAR_LINES)
+    if rects.len == 0 { return }
+    let tiles = tiles_of(s, si)
+    paint_chrome(mut s.sessions[si], tiles, now, rects)
+    keep_painted(mut s.sessions[si], now)
+    var i = 0
+    while i < s.conns.len {
+        if s.conns[i].live && s.conns[i].member && s.conns[i].session == si { add_forced(mut s.conns[i].shadow, rects) }
+        i += 1
+    }
     session_changed(mut s, si, now_ns())
 }
 
@@ -751,14 +789,16 @@ fn float_paints(s: Server, si: int) -> List[FloatPaint] {
     let focus = focus_id(s, si)
     var out = List[FloatPaint]()
     for f in layout.float_rects(s.sessions[si].layout, s.sessions[si].layout.active, cols, area) {
-        (mut out).push(FloatPaint { slot: slot_of(s, f.pane), id: f.pane, col: f.col, row: f.row, cols: f.cols,
-            rows: f.rows, focused: f.pane == focus })
+        let slot = slot_of(s, f.pane)
+        (mut out).push(FloatPaint { slot: slot, id: f.pane, col: f.col, row: f.row, cols: f.cols, rows: f.rows,
+            focused: f.pane == focus, title_gen: if slot >= 0 then s.panes[slot].title_gen else 0 })
     }
     out
 }
 
 /// The owner map and the border cells (paint_chrome), rebuilt in place over
-/// the whole tab area when the layout or the size moved.
+/// the whole tab area when the layout or the size moved; the floats and the
+/// focus it painted are kept for repaint_floats.
 fn ensure_chrome(mut s: Server, si: int) {
     if s.sessions[si].chrome_gen == s.sessions[si].layout_gen { return }
     let cols = s.sessions[si].cols
@@ -772,6 +812,8 @@ fn ensure_chrome(mut s: Server, si: int) {
     let floats = float_paints(s, si)
     let whole: List[int] = [1, 1, cols, area]
     paint_chrome(mut s.sessions[si], tiles, floats, whole)
+    keep_painted(mut s.sessions[si], floats)
+    s.sessions[si].painted_focus = tiles.focus
 }
 
 // ---- line one: marks and the clock ----
@@ -1403,7 +1445,7 @@ fn float_verb(mut s: Server, index: int, si: int, id: int, action: int, arg: int
         tell(mut s, index, refusal)
         return
     }
-    layout_changed(mut s, si)
+    if action == config.A_EMBED_PANE { layout_changed(mut s, si) } else { float_moved(mut s, si) }
     focus_moved(mut s, si, from)
 }
 
@@ -1689,7 +1731,7 @@ fn bar_moved(mut s: Server, index: int) {
 // The client's whole frame is scanned again (its key list opened, moved or
 // closed).
 fn frame_moved(mut s: Server, index: int) {
-    s.conns[index].seen_layout = 0 - 1
+    s.conns[index].seen_scan = 0 - 1
     bar_moved(mut s, index)
 }
 
@@ -2220,7 +2262,7 @@ fn float_gesture(mut s: Server, index: int, kind: int, button: int, col: int, ro
             s.sessions[si].rows - BAR_LINES) else |_| {}
         let after = shown_float(s, si, d.pane)
         if after.col != before.col || after.row != before.row || after.cols != before.cols || after.rows != before.rows {
-            layout_changed(mut s, si)
+            float_moved(mut s, si)
             s.conns[index].fdrag.layout_gen = s.sessions[si].layout_gen
         }
     }
@@ -4031,6 +4073,7 @@ fn begin_session(mut s: Server, slot: int, name: str, cols: int, rows: int, cwd:
         i += 1
     }
     s.sessions[slot].layout_gen = s.sessions[slot].layout_gen + 1
+    s.sessions[slot].scan_gen = s.sessions[slot].scan_gen + 1
     s.sessions[slot].chrome_gen = 0 - 1
     s.sessions[slot].last_output = now_ns()
 }
@@ -4226,7 +4269,7 @@ fn hello(mut s: Server, index: int) {
     s.conns[index].features = h.features
     s.conns[index].force_full = true
     s.conns[index].shadow.valid = false
-    s.conns[index].seen_layout = 0 - 1
+    s.conns[index].seen_scan = 0 - 1
     s.conns[index].seen_bar = 0 - 1
     s.sessions[si].members = s.sessions[si].members + 1
     mark_stale(mut s.conns[index], now_ns())
@@ -4434,8 +4477,8 @@ fn compose_now(mut s: Server, index: int, now: int) {
     }
     let vslot = if s.conns[index].view_back > 0 || s.conns[index].sel_state == 2 || found_shown(s, index) then s.conns[index].view_slot else 0 - 1
     let full = s.conns[index].force_full
-    let gen = s.sessions[si].layout_gen
-    let all = s.conns[index].seen_layout != gen
+    let gen = s.sessions[si].scan_gen
+    let all = s.conns[index].seen_scan != gen
     // What else may have changed: the bar (its generation, or this
     // client's message), and the shown panes whose grids moved.
     var scans = List[int]()
@@ -4507,7 +4550,7 @@ fn compose_now(mut s: Server, index: int, now: int) {
         payload = identity_frame(s.conns[index].shadow, seq)
     }
     s.conns[index].stale = false
-    s.conns[index].seen_layout = gen
+    s.conns[index].seen_scan = gen
     s.conns[index].seen_bar = s.sessions[si].bar_gen
     if s.conns[index].message_until != 0 && s.conns[index].message_until <= now { s.conns[index].message_until = 0 }
     var read_turn = 0 - 1
