@@ -73,7 +73,7 @@ class Witness(unittest.TestCase):
 
     def test_only_build_has_network_and_only_inspection_runs_containers(self):
         real, work = pathlib.Path('/engine'), pathlib.Path('/work')
-        network = 'slirp4netns:outbound_addr=test0'
+        network = 'pasta:--outbound-if4,test0,--outbound-if6,test0'
         build = COLD.engine_argv(real, work, ['build', '--memory', '12g', '--memory-swap', '12g', '.'], 'build', network)
         for option in ('--no-cache', '--pull=always', '--layers=false', '--network=' + network):
             self.assertIn(option, build)
@@ -118,7 +118,8 @@ class Witness(unittest.TestCase):
                   'RECORD-END worst=1 steps=3 end=2026-12-04T00:00:02Z\n')
         (out / 'cold.record').write_text(record)
         env = dict(COLD_SOURCE=str(source), COLD_WORK=str(work), COLD_RIG=str(HERE), COLD_OUT=str(out),
-                   COLD_ENGINE_REAL=str(real), COLD_CPUS='0-3', COLD_BUILD_NETWORK='slirp4netns:outbound_addr=test0')
+                   COLD_ENGINE_REAL=str(real), COLD_CPUS='0-3',
+                   COLD_BUILD_NETWORK='pasta:--outbound-if4,test0,--outbound-if6,test0')
         (work / 'initial.json').write_text(json.dumps(dict(store_initially_absent=True, input_cache=False)))
         (work / 'source-order.json').write_text(json.dumps(dict(first_acquisition_before_switch=True)))
         (work / 'first-acquisition.json').write_text(json.dumps(dict(live_archive=True)))

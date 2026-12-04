@@ -3,12 +3,12 @@
     {
       "mode": "0644",
       "path": "cold.manifest",
-      "sha256": "5f5c45373b96a595f4ebe838b1e7c7351cd14d44e9065c9cf7f9d83f08681ccb"
+      "sha256": "ea29ca609f0d4c6cbb8f3dfd1a3f1c1a5f522af9ad8a91c350f956b8a0dbb436"
     },
     {
       "mode": "0644",
       "path": "cold.py",
-      "sha256": "7703e9c183d23ba865227a8993c08f4b616c04826969ce0b82152e38b007b8a0"
+      "sha256": "a4aa238fbfa0ac4785216cb2b3e63c3e92de01ef841cf1b66f15ae960cd340f2"
     },
     {
       "mode": "0755",
@@ -18,7 +18,7 @@
     {
       "mode": "0644",
       "path": "selftest.py",
-      "sha256": "8b485c081c85c2f5d72cd584fe7756fa8b632982958b483f1fe5bd8276ee8f88"
+      "sha256": "a142c0707904a74a73f6255c3f5df4c7361ff891b43f6b440e5eeeb2e9a6261f"
     },
     {
       "mode": "0755",

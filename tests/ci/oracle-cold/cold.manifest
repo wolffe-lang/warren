@@ -7,6 +7,8 @@ rig engine.sh committed=../../..:HEAD:tests/ci/oracle-cold/engine.sh
 rig selftest.py committed=../../..:HEAD:tests/ci/oracle-cold/selftest.py
 rig take.sh committed=../../..:HEAD:tests/ci/oracle-cold/take.sh
 rig transfer.json committed=../../..:HEAD:tests/ci/oracle-cold/transfer.json
+# The preflight dry invokes COLD_ENGINE_REAL by absolute path and checks its
+# actual store and build options. Engine/backend names need not be on PATH.
 step oracle-cold-source-order tools=python3,git script=cold.py interp=python3 -- source-order
-step oracle-cold-build needs=oracle-cold-source-order tools=python3,podman,taskset,slirp4netns script=cold.py interp=python3 -- build
-step oracle-cold-package-pin needs=oracle-cold-build tools=python3,podman script=cold.py interp=python3 -- pins
+step oracle-cold-build needs=oracle-cold-source-order tools=python3,taskset script=cold.py interp=python3 -- build
+step oracle-cold-package-pin needs=oracle-cold-build tools=python3 script=cold.py interp=python3 -- pins

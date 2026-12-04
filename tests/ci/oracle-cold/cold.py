@@ -43,8 +43,9 @@ def context():
     network = os.environ['COLD_BUILD_NETWORK']
     require(source.is_dir() and real.is_absolute() and real.is_file(), 'source or absolute engine path missing')
     require(re.fullmatch(r'[0-9,-]+', cpus) is not None, 'CPU list is not explicit')
-    require(network.startswith('slirp4netns:outbound_addr=') and ',' not in network,
-            'the build needs an explicit rootless outbound interface')
+    pinned_pasta = re.fullmatch(r'pasta:--outbound-if4,([A-Za-z0-9_.-]+),--outbound-if6,\1', network)
+    require(network == 'pasta' or pinned_pasta is not None,
+            'the build needs configured pasta or matching explicit outbound interface selectors')
     require(work != source and source not in work.parents and work not in source.parents,
             'work and source must be separate directories')
     return source, work, rig, real, cpus, network
