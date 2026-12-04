@@ -1,0 +1,12 @@
+# The recorder runs from the pre-repair source checkout. The rig is in a
+# separate committed checkout, so its identity does not change that head.
+floor 35
+rig cold.manifest committed=../../..:HEAD:tests/ci/oracle-cold/cold.manifest
+rig cold.py committed=../../..:HEAD:tests/ci/oracle-cold/cold.py
+rig engine.sh committed=../../..:HEAD:tests/ci/oracle-cold/engine.sh
+rig selftest.py committed=../../..:HEAD:tests/ci/oracle-cold/selftest.py
+rig take.sh committed=../../..:HEAD:tests/ci/oracle-cold/take.sh
+rig transfer.json committed=../../..:HEAD:tests/ci/oracle-cold/transfer.json
+step oracle-cold-source-order tools=python3,git script=cold.py interp=python3 -- source-order
+step oracle-cold-build needs=oracle-cold-source-order tools=python3,podman,taskset,slirp4netns script=cold.py interp=python3 -- build
+step oracle-cold-package-pin needs=oracle-cold-build tools=python3,podman script=cold.py interp=python3 -- pins

@@ -1,0 +1,30 @@
+{
+  "files": [
+    {
+      "mode": "0644",
+      "path": "cold.manifest",
+      "sha256": "5f5c45373b96a595f4ebe838b1e7c7351cd14d44e9065c9cf7f9d83f08681ccb"
+    },
+    {
+      "mode": "0644",
+      "path": "cold.py",
+      "sha256": "b354c6b936ef2f77746793a593eb67152bd99817b39b991b37d2ec3fbe28df69"
+    },
+    {
+      "mode": "0755",
+      "path": "engine.sh",
+      "sha256": "6f62f0ee9e175cf287b0a1d49a33b34d94c800348ce1e806c1e3051dd028566f"
+    },
+    {
+      "mode": "0644",
+      "path": "selftest.py",
+      "sha256": "9f204abe8951ddc3701721449fb67bc72001c202b8fc916c30aa5594abbd9eac"
+    },
+    {
+      "mode": "0755",
+      "path": "take.sh",
+      "sha256": "02912f1bdd7c28286361488627d647de4914ae7fc8f4d96769bbe3e18a43414f"
+    }
+  ],
+  "version": 1
+}

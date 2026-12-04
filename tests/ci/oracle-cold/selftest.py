@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Local fixtures for the cold witness; no real engine or network is used."""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import tempfile
+import unittest
+from unittest.mock import patch
+
+HERE = pathlib.Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location('cold_witness', HERE / 'cold.py')
+COLD = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(COLD)
+
+
+class Witness(unittest.TestCase):
+    def test_source_and_observed_acquisition_are_separate(self):
+        order = COLD.recipe_order('RUN sh /pins/apt-retry 5 timeout apt-get update;\n sed -i rewrite\n')
+        self.assertEqual(order['acquisition_line'], 1)
+        self.assertEqual(order['switch_line'], 2)
+        self.assertTrue(order['first_acquisition_before_switch'])
+        self.assertEqual(COLD.first_uri('noise\nGet:1 http://archive.ubuntu.com/ubuntu noble InRelease\n'),
+                         'http://archive.ubuntu.com/ubuntu')
+        with self.assertRaises(ValueError):
+            COLD.first_uri('RUN echo http://archive.ubuntu.com/ubuntu\n')
+        fixed = COLD.recipe_order('RUN sed -i rewrite; sh /pins/apt-retry 5 timeout apt-get update;\n')
+        self.assertFalse(fixed['first_acquisition_before_switch'])
+
+    def test_only_build_has_network_and_only_inspection_runs_containers(self):
+        real, work = pathlib.Path('/engine'), pathlib.Path('/work')
+        network = 'slirp4netns:outbound_addr=test0'
+        build = COLD.engine_argv(real, work, ['build', '--memory', '12g', '--memory-swap', '12g', '.'], 'build', network)
+        for option in ('--no-cache', '--pull=always', '--layers=false', '--network=' + network):
+            self.assertIn(option, build)
+        self.assertEqual(build[:6], ['/engine', '--root', '/work/store', '--runroot', '/work/runroot', '--storage-driver=vfs'])
+        for phase in ('dry', 'pins'):
+            with self.assertRaises(ValueError):
+                COLD.engine_argv(real, work, ['build', '.'], phase, network)
+        run = COLD.engine_argv(real, work, ['run', '--rm', '--memory', '12g', 'image', 'cat', '/opt/x'], 'pins', network)
+        for option in ('--network=none', '--pull=never', '--memory-swap'):
+            self.assertIn(option, run)
+        for args in (['pull', 'image'], ['run', '--network=host', 'image'], ['image', 'rm', 'image'],
+                     ['run', '--memory', '6g', 'image'], ['run', '--memory-swap=6g', 'image']):
+            with self.assertRaises(ValueError):
+                COLD.engine_argv(real, work, args, 'pins', network)
+
+    def test_inventory_delta_is_exact_and_rejects_duplicate_names(self):
+        self.assertEqual(COLD.package_delta('a=1\nb=2\n', 'a=3\nb=2\n'),
+                         {'a': {'expected': '1', 'actual': '3'}})
+        self.assertEqual(COLD.package_delta('a=1\n', 'a=1\n'), {})
+        for bad in ('a=1\na=1\n', 'a=1\na=2\n'):
+            with self.assertRaises(ValueError):
+                COLD.package_delta('a=1\n', bad)
+
+    def fixture(self, root):
+        source, work = root / 'source', root / 'work'
+        source.mkdir()
+        work.mkdir()
+        real = root / 'engine'
+        real.write_text('fixture\n')
+        out = root / 'out'
+        out.mkdir()
+        (out / 'dry.exit').write_text('0\n')
+        (out / 'take.exit').write_text('1\n')
+        record = ('RECORD repo=warren head=' + COLD.TARGET + ' tree=' + '0' * 40 +
+                  ' host=fixture boot=fixture start=2026-12-04T00:00:00Z manifest=' + '0' * 64 +
+                  ' keep-going=1 preflight=ok\nSTART oracle-cold-source-order\n'
+                  'END oracle-cold-source-order exit=0 secs=0\nSTART oracle-cold-build\n'
+                  'END oracle-cold-build exit=0 secs=1\nSTART oracle-cold-package-pin\n'
+                  'FAIL oracle-image: the package list is not the pin\n'
+                  'FAIL oracle-cold-package-pin packages=fixture binaries-match=True\n'
+                  'END oracle-cold-package-pin exit=1 secs=1\n'
+                  'RECORD-END worst=1 steps=3 end=2026-12-04T00:00:02Z\n')
+        (out / 'cold.record').write_text(record)
+        env = dict(COLD_SOURCE=str(source), COLD_WORK=str(work), COLD_RIG=str(HERE), COLD_OUT=str(out),
+                   COLD_ENGINE_REAL=str(real), COLD_CPUS='0-3', COLD_BUILD_NETWORK='slirp4netns:outbound_addr=test0')
+        (work / 'initial.json').write_text(json.dumps(dict(store_initially_absent=True, input_cache=False)))
+        (work / 'source-order.json').write_text(json.dumps(dict(first_acquisition_before_switch=True)))
+        (work / 'first-acquisition.json').write_text(json.dumps(dict(live_archive=True)))
+        (work / 'build.status').write_text('0\n')
+        observation = dict(status=1, packages={'ca-certificates': dict(expected=COLD.EXPECTED_CERT,
+                                                                      actual=COLD.PREDICTED_LIVE_CERT)}, binaries_match=True)
+        (work / 'pins.json').write_text(json.dumps(observation))
+        calls = [dict(phase='build', argv=['build', '--no-cache', '--pull=always']),
+                 dict(phase='pins', argv=['load', '-i', 'artifact']),
+                 dict(phase='pins', argv=['run', '--network=none', '--pull=never', '--memory-swap', '12g']),
+                 dict(phase='pins', argv=['run', '--network=none', '--pull=never', '--memory-swap', '12g'])]
+        (work / 'engine-calls.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in calls))
+        return env, work, observation, calls
+
+    def test_every_record_verdict_and_marker_is_required(self):
+        with tempfile.TemporaryDirectory(prefix='cold-record-') as temp:
+            env, _, _, _ = self.fixture(pathlib.Path(temp))
+            out = pathlib.Path(env['COLD_OUT'])
+            record = (out / 'cold.record').read_text()
+            COLD.record_result(record)
+            for before, after in (('oracle-cold-source-order exit=0', 'oracle-cold-source-order exit=1'),
+                                  ('oracle-cold-build exit=0', 'oracle-cold-build exit=75'),
+                                  ('oracle-cold-package-pin exit=1', 'oracle-cold-package-pin exit=0'),
+                                  (' preflight=ok', ''), ('worst=1 steps=3', 'worst=0 steps=3'),
+                                  ('START oracle-cold-build', 'SKIP oracle-cold-build reason=missing')):
+                with self.assertRaises(ValueError, msg=before):
+                    COLD.record_result(record.replace(before, after))
+            with patch.dict(os.environ, env, clear=True):
+                (out / 'take.exit').write_text('0\n')
+                with self.assertRaises(ValueError):
+                    COLD.verify()
+
+    def test_verifier_accepts_only_the_predicted_red(self):
+        with tempfile.TemporaryDirectory(prefix='cold-fixture-') as temp:
+            env, work, observation, calls = self.fixture(pathlib.Path(temp))
+            with patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(io.StringIO()) as output:
+                COLD.verify()
+                self.assertIn('COLD-WITNESS EXPECTED-RED', output.getvalue())
+                for wrong in ('unexpected-package', 'wrong-version', 'binary', 'success'):
+                    bad = json.loads(json.dumps(observation))
+                    if wrong == 'unexpected-package':
+                        bad['packages']['other'] = dict(expected='1', actual='2')
+                    elif wrong == 'wrong-version':
+                        bad['packages']['ca-certificates']['actual'] = 'newer-unmeasured-version'
+                    elif wrong == 'binary':
+                        bad['binaries_match'] = False
+                    else:
+                        bad = dict(status=0, packages={}, binaries_match=True)
+                    (work / 'pins.json').write_text(json.dumps(bad))
+                    with self.assertRaises(ValueError, msg=wrong):
+                        COLD.verify()
+                (work / 'pins.json').write_text(json.dumps(observation))
+                calls[-1]['argv'].remove('--network=none')
+                (work / 'engine-calls.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in calls))
+                with self.assertRaises(ValueError):
+                    COLD.verify()
+                (work / 'deadline.json').write_text('{}')
+                with self.assertRaises(ValueError):
+                    COLD.verify()
+
+
+if __name__ == '__main__':
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(Witness))
+    print('COLD-WITNESS-FIXTURES cases=%d failed=%d errors=%d real-engine=NOT-RUN' %
+          (result.testsRun, len(result.failures), len(result.errors)))
+    raise SystemExit(not result.wasSuccessful())
