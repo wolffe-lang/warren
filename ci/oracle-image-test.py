@@ -102,6 +102,14 @@ class OracleImage(unittest.TestCase):
                      '-t wr00-oracle:test'):
             self.assertIn(word, build)
 
+    def test_build_blocks_live_archive_in_every_run(self):
+        p, _, lines = self.run_image(cache=False)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        build = next(line for line in lines if line.startswith('build '))
+        for host in ('archive.ubuntu.com', 'security.ubuntu.com'):
+            for address in ('127.0.0.1', '::1'):
+                self.assertIn('--add-host %s:%s' % (host, address), build)
+
     def test_the_tag_is_keyed_by_the_recipe(self):
         p = subprocess.run(['python3', '-I', str(ROOT / 'ci/oracle-image'), '--print-tag'], cwd=ROOT,
                            capture_output=True, text=True)

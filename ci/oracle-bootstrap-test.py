@@ -21,7 +21,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-INPUTS = ('ci/oracle-image', 'ci/oracle.Containerfile', 'ci/apt-retry',
+INPUTS = ('.dockerignore', 'ci/oracle-image', 'ci/oracle.Containerfile', 'ci/apt-retry',
           'ci/packages.txt', 'ci/oracle-binaries.lock', 'tools/in-container')
 
 
@@ -44,6 +44,8 @@ def replica(work):
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, target)
+    if (ROOT / 'ci/build-network.py').is_file():
+        shutil.copy2(ROOT / 'ci/build-network.py', root / 'ci/build-network.py')
     if (ROOT / 'ci/bootstrap').is_dir():
         shutil.copytree(ROOT / 'ci/bootstrap', root / 'ci/bootstrap')
     return root
@@ -77,6 +79,33 @@ def snapshot_only():
             'the recipe must copy the committed bootstrap directory')
     require('ca-certificates' in commands[snapshot:],
             'the installed certificate package must come from the snapshot too')
+
+
+def no_live_archive():
+    guard = ROOT / 'ci/build-network.py'
+    require(guard.is_file(), 'the every-RUN live-archive guard is absent')
+    recipe = (ROOT / 'ci/oracle.Containerfile').read_text()
+    with tempfile.TemporaryDirectory(prefix='oracle-network-') as temp:
+        work = pathlib.Path(temp)
+        for host in ('archive.ubuntu.com', 'security.ubuntu.com'):
+            # A real one-fetch recipe break, including in a later RUN.
+            for before in (False, True):
+                fetch = "RUN printf 'deb http://%s/ubuntu noble main\\n' > /etc/apt/sources.list.d/live.list && apt-get update\n" % host
+                path = work / ('before.Containerfile' if before else 'after.Containerfile')
+                path.write_text(fetch + recipe if before else recipe + '\n' + fetch)
+                bad = subprocess.run([sys.executable, '-I', str(guard), '--recipe', str(path)],
+                                     cwd=work, env=isolated_env(work), capture_output=True, text=True, timeout=15)
+                require(bad.returncode == 1 and 'FAIL oracle-no-live-archive' in bad.stdout,
+                        'a live fetch in a build step escaped the guard: ' + bad.stdout + bad.stderr)
+            log = work / 'build.log'
+            log.write_text('Get:1 https://%s/ubuntu noble InRelease [100 kB]\n' % host)
+            bad_log = subprocess.run([sys.executable, '-I', str(guard), '--log', str(log)],
+                                     cwd=work, env=isolated_env(work), capture_output=True, text=True, timeout=15)
+            require(bad_log.returncode == 1 and 'FAIL oracle-no-live-archive' in bad_log.stdout,
+                    'a live acquisition in build output escaped the guard')
+        good = subprocess.run([sys.executable, '-I', str(guard), '--recipe', str(ROOT / 'ci/oracle.Containerfile')],
+                              cwd=work, env=isolated_env(work), capture_output=True, text=True, timeout=15)
+        require(good.returncode == 0, good.stdout + good.stderr)
 
 
 def digest_guard():
@@ -234,6 +263,7 @@ def restored_image_boundary():
 
 
 ROWS = {'oracle-bootstrap-snapshot-only': snapshot_only,
+        'oracle-no-live-archive': no_live_archive,
         'oracle-bootstrap-bad-digest': digest_guard,
         'oracle-bootstrap-cache-key': cache_key,
         'oracle-image-pin-mismatch': restored_image_boundary}
