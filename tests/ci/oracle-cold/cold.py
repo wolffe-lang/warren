@@ -25,6 +25,10 @@ EXPECTED_CERT = '20260816ubuntu0.24.04.2'
 PREDICTED_LIVE_CERT = '20261130ubuntu0.24.04.1'
 
 
+class PredictionMiss(ValueError):
+    """A completed, measured take disagrees with its registered prediction."""
+
+
 def require(ok, why):
     if not ok:
         raise ValueError(why)
@@ -355,8 +359,6 @@ def verify():
     require((work / 'build.status').read_text().strip() == '0', 'build did not succeed')
     require(not (work / 'deadline.json').exists(), 'a deadline is not a code verdict')
     expected = {'ca-certificates': dict(expected=EXPECTED_CERT, actual=PREDICTED_LIVE_CERT)}
-    require(result['status'] == 1 and result['packages'] == expected and result['binaries_match'],
-            'the exact predicted certificate-only red was not observed: ' + json.dumps(result, sort_keys=True))
     calls = [json.loads(line) for line in (work / 'engine-calls.jsonl').read_text().splitlines()]
     builds = [row for row in calls if 'build' in row['argv'] and '--help' not in row['argv']]
     require(len(builds) == 1 and builds[0]['phase'] == 'build', 'the take did not contain exactly one cold build')
@@ -366,6 +368,8 @@ def verify():
                                  '--pull=never' in row['argv'] and '--memory-swap' in row['argv'] for row in runs),
             'the two inventory reads were not offline and bounded')
     require(any('load' in row['argv'] and row['phase'] == 'pins' for row in calls), 'fresh artifact was not loaded')
+    if not (result['status'] == 1 and result['packages'] == expected and result['binaries_match']):
+        raise PredictionMiss('the exact predicted certificate-only red was not observed: ' + json.dumps(result, sort_keys=True))
     print('COLD-WITNESS EXPECTED-RED certificate-only exact-version binaries=match first-acquisition=live-before-switch', flush=True)
 
 
@@ -379,6 +383,9 @@ def main():
             return engine(args.arguments)
         action = {'dry': dry, 'source-order': source_order, 'build': build, 'pins': pins, 'verify': verify}[args.mode]
         return action() or 0
+    except PredictionMiss as error:
+        print('FAIL oracle-cold-prediction-miss ' + str(error), flush=True)
+        return 1
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print('INFRA oracle-cold-' + args.mode + ' ' + str(error), flush=True)
         return 75
