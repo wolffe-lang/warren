@@ -3,7 +3,7 @@
 
 The older red witness stays unchanged. Its engine isolation and source checks
 are reused with an explicit expected head, while these verdicts require the
-complete original package/binary pins rather than an accepted difference.
+complete declared runtime package/binary pins rather than an accepted difference.
 """
 import argparse
 import contextlib

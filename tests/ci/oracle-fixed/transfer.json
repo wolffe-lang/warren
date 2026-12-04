@@ -28,7 +28,7 @@
     {
       "mode": "0644",
       "path": "tests/ci/oracle-fixed/fixed.py",
-      "sha256": "66ecaeab1a0ea31a950459fbe3a22ccc533dd284473dcab21dc7037335e150ab"
+      "sha256": "2b039b143ced7f6245a25e9b154920d6d353b7f0178f612ab15a55a1a5eca7c5"
     },
     {
       "mode": "0755",
