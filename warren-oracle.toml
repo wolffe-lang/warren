@@ -5,7 +5,7 @@
 [container]
 base = "docker.io/library/ubuntu:24.04@sha256:534baea6a22c03a63003dbc8dbe78fe34bc0d7e595d9a9dc9834884ff530eb55"
 snapshot = "20261101T000000Z"
-packages_sha256 = "8eaab4f45f24f764fa32d47d571dccb60bb579da433341f1d1f439dd278f7622"
+packages_sha256 = "897116d199d644d6f38b9beb5913920ca3573a2a9477b7c8ece242ce9d9a36a4"
 binary_manifest_sha256 = "c1bf425a70ac9439f374cfe8e62981aebccd5ce8d67d5289fd6b8f83a9d85f78"
 
 # The reference emulator for emulator rows.
