@@ -18,21 +18,38 @@ are tools/in-container's.
 """
 import argparse
 import hashlib
+import importlib.util
 import os
 import pathlib
+import stat
 import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-RECIPE = ('ci/oracle.Containerfile', 'ci/apt-retry')
+RECIPE = ('.dockerignore', 'ci/oracle.Containerfile', 'ci/apt-retry', 'ci/oracle-image', 'ci/build-network.py')
 MARK = 'FETCH-FAILURE package mirror'
+
+
+def recipe_inputs():
+    return RECIPE + tuple(sorted(str(path.relative_to(ROOT)) for path in (ROOT / 'ci/bootstrap').rglob('*') if path.is_file()))
 
 
 def tag():
     h = hashlib.sha256()
-    for name in RECIPE:
-        h.update((ROOT / name).read_bytes())
+    for name in recipe_inputs():
+        path = ROOT / name
+        if path.is_symlink():
+            raise OSError('a build input is a symbolic link: ' + name)
+        mode = format(stat.S_IMODE(path.stat().st_mode), '04o')
+        h.update((name + '\0' + mode + '\0' + hashlib.sha256(path.read_bytes()).hexdigest() + '\n').encode())
     return 'wr00-oracle:' + h.hexdigest()[:20]
+
+
+def network_guard():
+    spec = importlib.util.spec_from_file_location('oracle_build_network', ROOT / 'ci/build-network.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def main():
@@ -46,6 +63,12 @@ def main():
         return 0
     if not args.tag:
         parser.error('--tag is required')
+    guard = network_guard()
+    try:
+        guard.check_recipe((ROOT / 'ci/oracle.Containerfile').read_text())
+    except ValueError as error:
+        print('FAIL oracle-no-live-archive ' + str(error), flush=True)
+        return 1
     engine = os.environ.get('WARREN_ENGINE') or 'docker'
     memory = os.environ.get('WARREN_MEMORY') or '6g'
     cpus = os.environ.get('WARREN_CPUS') or '0'
@@ -61,17 +84,27 @@ def main():
                 return 0
             print('oracle-image: the cached image did not load; building it instead', flush=True)
             saved.unlink()
-    build = subprocess.Popen([engine, 'build', '--memory', memory, '--memory-swap', memory,
+    hosts = [word for host in guard.HOSTS for address in ('127.0.0.1', '::1')
+             for word in ('--add-host', host + ':' + address)]
+    build = subprocess.Popen([engine, 'build', *hosts, '--memory', memory, '--memory-swap', memory,
                               '--build-arg', 'BUILD_CPUS=' + cpus, '-f', 'ci/oracle.Containerfile', '-t', args.tag,
                               str(ROOT)],
                              cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
     fetch_failed = False
+    live_failed = False
     for line in build.stdout:
         sys.stdout.write(line)
+        try:
+            guard.check_line(line)
+        except ValueError as error:
+            print('FAIL oracle-no-live-archive ' + str(error), flush=True)
+            live_failed = True
         if MARK in line:
             fetch_failed = True
     status = build.wait()
     sys.stdout.flush()
+    if live_failed:
+        return 1
     if status != 0:
         if fetch_failed:
             print('::error title=Package mirror fetch failure::The package mirror did not answer '

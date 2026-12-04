@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -116,8 +117,12 @@ class OracleImage(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         import hashlib
         h = hashlib.sha256()
-        for name in ('ci/oracle.Containerfile', 'ci/apt-retry'):
-            h.update((ROOT / name).read_bytes())
+        names = ('.dockerignore', 'ci/oracle.Containerfile', 'ci/apt-retry', 'ci/oracle-image', 'ci/build-network.py')
+        names += tuple(sorted(str(path.relative_to(ROOT)) for path in (ROOT / 'ci/bootstrap').rglob('*') if path.is_file()))
+        for name in names:
+            path = ROOT / name
+            mode = format(stat.S_IMODE(path.stat().st_mode), '04o')
+            h.update((name + '\0' + mode + '\0' + hashlib.sha256(path.read_bytes()).hexdigest() + '\n').encode())
         self.assertEqual(p.stdout.strip(), 'wr00-oracle:' + h.hexdigest()[:20])
         self.assertIn('python3 -I "$root/ci/oracle-image" --print-tag', (ROOT / 'tools/in-container').read_text())
 
@@ -178,14 +183,14 @@ class FetchBudget(unittest.TestCase):
     def test_every_fetch_is_bounded(self):
         text = recipe()
         found = fetches(text)
-        self.assertEqual(len(found), 4, 'two index updates and two package fetches, each through apt-retry')
+        self.assertEqual(len(found), 2, 'snapshot index and package fetch, each through apt-retry')
         for attempts, kill, limit in found:
             self.assertIsNotNone(limit, 'every fetch attempt is bounded by timeout')
             self.assertGreater(kill, 0)
             self.assertGreaterEqual(attempts, 2)
         uses = re.findall(r'\$apt (?:-o \S+ )*([a-z-]+(?: --[a-z-]+)?)', text)
         offline = [u for u in uses if u == 'install --no-download']
-        self.assertEqual(len(offline), 2, 'each package set is installed from its fetched archives only')
+        self.assertEqual(len(offline), 1, 'the package set is installed from its fetched archives only')
         self.assertEqual(len(uses), len(found) + len(offline), 'no other apt-get call reaches the network')
         self.assertNotIn('apt-get install', text.replace('apt="apt-get', ''))
 
@@ -206,9 +211,11 @@ class FetchBudget(unittest.TestCase):
 
     def test_the_cache_is_keyed_by_the_recipe(self):
         lines = workflow()
-        key = "key: warren-oracle-image-${{ hashFiles('ci/oracle.Containerfile', 'ci/apt-retry') }}"
+        key = "key: warren-oracle-image-${{ steps.oracle-key.outputs.tag }}"
         image = '\n'.join(job_block(lines, 'image'))
         self.assertIn('uses: actions/cache/restore@v4', image)
+        self.assertLess(image.index('id: oracle-key'), image.index('id: image-cache'))
+        self.assertIn('tag=$(python3 -I ci/oracle-image --print-tag)', image)
         self.assertIn(key, image)
         restore, build, save = (image.index('id: image-cache'), image.index('python3 -I ci/oracle-image --tag'),
                                 image.index('uses: actions/cache/save@v4'))
@@ -219,6 +226,8 @@ class FetchBudget(unittest.TestCase):
         self.assertIn('fetch: ${{ steps.image.outputs.fetch }}', image)
         linux = '\n'.join(job_block(lines, 'linux'))
         self.assertIn('needs: [plan, image]', linux)
+        self.assertLess(linux.index('id: oracle-key'), linux.index('uses: actions/cache/restore@v4'))
+        self.assertIn('tag=$(python3 -I ci/oracle-image --print-tag)', linux)
         self.assertIn(key, linux)
         self.assertIn('fail-on-cache-miss: true', linux)
         self.assertIn('WARREN_IMAGE_CACHE: ${{ runner.temp }}/oracle-image', linux)

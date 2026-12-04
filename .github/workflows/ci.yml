@@ -86,17 +86,22 @@ jobs:
       WARREN_CPUS: '0'
     steps:
       - uses: actions/checkout@v4
+      - name: Compute the oracle input identity
+        id: oracle-key
+        run: |
+          tag=$(python3 -I ci/oracle-image --print-tag)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Restore the oracle image
         id: image-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/oracle-image
-          key: warren-oracle-image-${{ hashFiles('ci/oracle.Containerfile', 'ci/apt-retry') }}
-      # Worst case of the fetch ladder in ci/oracle.Containerfile: 9,900 s
-      # (165 min), plus 12.5 min for the base image, the offline install, the
-      # layer export and the image save, so an exhausted ladder ends in its
-      # FETCH-FAILURE exit 75 before this timeout. ci/oracle-image-test.py
-      # holds the two together.
+          key: warren-oracle-image-${{ steps.oracle-key.outputs.tag }}
+      # Worst case of the fetch ladder in ci/oracle.Containerfile: 6,600 s
+      # (110 min), plus 12.5 min for the base image, the offline install, the
+      # layer export and the image save. The previous budget is retained so
+      # an exhausted ladder ends in its FETCH-FAILURE exit 75 first.
+      # ci/oracle-image-test.py holds the budget and ladder together.
       - name: Restore or build the oracle image (package fetch)
         id: image
         timeout-minutes: 180
@@ -125,11 +130,16 @@ jobs:
       minutes: ${{ steps.limit.outputs.minutes }}
     steps:
       - uses: actions/checkout@v4
+      - name: Compute the oracle input identity
+        id: oracle-key
+        run: |
+          tag=$(python3 -I ci/oracle-image --print-tag)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Restore the oracle image the image job restored or built
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/oracle-image
-          key: warren-oracle-image-${{ hashFiles('ci/oracle.Containerfile', 'ci/apt-retry') }}
+          key: warren-oracle-image-${{ steps.oracle-key.outputs.tag }}
           fail-on-cache-miss: true
       - id: gate
         timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.profile == 'nightly') && 345 || 110 }}
