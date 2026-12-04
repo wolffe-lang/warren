@@ -151,14 +151,22 @@ bash tools/in-container    # Linux: builds the oracle image, holds it to its pin
                            # `tools/gate linux` inside (WARREN_ENGINE=podman also works)
 ```
 
-The oracle image's recipe fetches every package through a bounded retry
-ladder (`ci/apt-retry`: five attempts with growing pauses, each attempt under a
-time limit). It fetches the archives first and installs only what it fetched,
-so a retry keeps what earlier attempts brought in. A package mirror that never
-answers ends the build with `FETCH-FAILURE` and exit 75, which is not a gate
-verdict. CI caches the image by its recipe and restores it in later runs
-(`ci/oracle-image`, `WARREN_IMAGE_CACHE`). A restored image is held to the same
-pins as a built one.
+The oracle image's recipe takes every package from the pinned snapshot.
+TLS trust for its first request comes from a committed certificate archive,
+verified twice before extraction (`ci/bootstrap/SOURCE.txt`); no live package
+or index is fetched to obtain it. The archive is not installed: apt installs
+ca-certificates and its dependencies from the snapshot with the other packages.
+Every fetch has the bounded `ci/apt-retry` ladder. Archives are fetched first
+and installed offline, so retries keep earlier downloads. A mirror that never
+answers ends with `FETCH-FAILURE` and exit 75, not a gate verdict.
+
+`ci/build-network.py` checks every build instruction and the build output for
+live archive acquisition. The build also maps archive.ubuntu.com and
+security.ubuntu.com to container loopback in IPv4 and IPv6 for every RUN.
+CI caches by the same mode-aware input identity the builder uses, including
+the bootstrap archive, its guard and the build policy. A restored image is
+still held to the complete package and binary pins (`ci/oracle-image`,
+`WARREN_IMAGE_CACHE`); a cache hit is not pin evidence by itself.
 
 `tools/in-container` starts every container with swap bounded by the memory
 limit, as on the hosted runner, which has no swap, and starts the command with

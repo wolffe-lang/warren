@@ -341,6 +341,24 @@ PAX's console and screen were read as org code, as the clean room allows:
 drawing), `font/extent.txt` and the socket size in `kernel/files/files.lu`, at
 pax trunk `6906a44`.
 
+## Consulted for snapshot bootstrapping (2026-12-04)
+
+Organisation-owned sniff's `ci/oracle.Containerfile` (SHA-256
+`865a87adf11c7cb3f49503d6a36c2d901d4b5b6510c18d8e2f0a8df998fa9efc`)
+and `sniff-oracle.toml` (`b2239e476640182443d219ee1ce5f962688e0850d8793222e1f27ea710dd9973`)
+provided the local certificate-data bootstrap precedent and archive origin.
+The committed archive was fetched twice and matched its pinned digest; its
+copyright file was inspected as archive data. `ci/bootstrap/SOURCE.txt`
+records the archive URL and digest. No package script was executed locally.
+
+Published documentation, not engine or network-helper implementation source:
+- Podman build manual, https://docs.podman.io/en/latest/markdown/podman-build.1.html,
+  SHA-256 `71f08065340982033431e7e9a8c2ac1d6b0895295f86d1b8db2a9a69aa5e2107`:
+  rootless pasta options and repeated IPv4/IPv6 `--add-host` mappings for RUN.
+- pasta(1), https://manpages.debian.org/testing/passt/pasta.1.en.html,
+  SHA-256 `7daf00e48cdd377195f6f14e38720ceaf21a143b53537ebcaae2d4f1dce42b0e`:
+  `--ipv4-only` and `--outbound-if4` interface selection.
+
 ## Incidental exposure
 
 None. No file of source code from the never-read list was opened or shown.
