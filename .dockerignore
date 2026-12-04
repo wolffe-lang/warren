@@ -2,3 +2,5 @@
 !ci/
 !ci/oracle.Containerfile
 !ci/apt-retry
+!ci/bootstrap/
+!ci/bootstrap/**

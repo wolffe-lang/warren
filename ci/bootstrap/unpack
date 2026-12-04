@@ -1,0 +1,13 @@
+#!/bin/sh
+# Verify before extracting anything. This runs before any package acquisition.
+set -eu
+source_dir=${1:?bootstrap directory required}
+destination=${2:?extraction directory required}
+archive=ca-certificates_20260816ubuntu0.24.04.2_all.deb
+(
+    cd "$source_dir"
+    for read in 1 2; do
+        sha256sum -c SHA256SUMS || { echo 'FAIL bootstrap certificate digest' >&2; exit 1; }
+    done
+)
+dpkg-deb -x "$source_dir/$archive" "$destination"
