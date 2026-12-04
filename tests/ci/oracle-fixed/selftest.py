@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Fixed-image rig fixtures. No engine, container or network is started."""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import tempfile
+import unittest
+from unittest.mock import patch
+
+HERE = pathlib.Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location('oracle_fixed_fixture', HERE / 'fixed.py')
+FIXED = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(FIXED)
+
+
+class FixedRig(unittest.TestCase):
+    def test_offline_flags_are_normalized_not_weakened(self):
+        self.assertEqual(FIXED.normalize_run(['--network=none', '--pull', 'never', '--rm', 'image']), ['--rm', 'image'])
+        for args in (['--network=host'], ['--network', 'pasta'], ['--pull=always'], ['--network']):
+            with self.assertRaises(ValueError):
+                FIXED.normalize_run(args)
+
+    def test_input_identity_includes_bootstrap_policy_and_pins(self):
+        with patch.dict(os.environ, COLD_SOURCE_HEAD='a' * 40, COLD_RIG=str(HERE)):
+            value = FIXED.inputs(HERE.parents[2])
+        names = {item['path'] for item in value['files']}
+        for name in ('.dockerignore', 'ci/build-network.py', 'ci/oracle-image', 'ci/bootstrap/unpack',
+                     'ci/bootstrap/SHA256SUMS', 'ci/packages.txt', 'ci/oracle-binaries.lock', 'wolf-toolchain.toml'):
+            self.assertIn(name, names)
+        archive = next(item for item in value['files'] if item['path'].endswith('.deb'))
+        self.assertEqual(archive['sha256'], 'f9fbacd417b515450b831032cc39d18059e9874e67525679a43c16071dabf9a0')
+
+    def test_measured_pin_failure_is_nonzero_not_infrastructure(self):
+        with tempfile.TemporaryDirectory(prefix='fixed-pins-') as temp:
+            root = pathlib.Path(temp)
+            source, work = root / 'source', root / 'work'
+            (source / 'ci').mkdir(parents=True)
+            (source / 'target/oracle').mkdir(parents=True)
+            (work / 'artifact').mkdir(parents=True)
+            (work / 'artifact/oracle-image.tar').write_text('fixture image data\n')
+            (source / 'ci/packages.txt').write_text('a=1\n')
+            (source / 'ci/oracle-binaries.lock').write_text('binary\n')
+            (source / 'target/oracle/oracle-packages.txt').write_text('a=1\n')
+            (source / 'target/oracle/oracle-binaries.txt').write_text('binary\n')
+            (source / 'target/oracle/image-id.txt').write_text('fixture-image-id\n')
+            env = dict(COLD_SOURCE_HEAD='a' * 40, COLD_RIG=str(HERE), COLD_CPUS='0-5')
+            with patch.dict(os.environ, env), patch.object(FIXED, 'ctx', return_value=(source, work, HERE, root / 'engine', '0-5', 'unused')):
+                (work / 'artifact.sha256').write_text(FIXED.sha(work / 'artifact/oracle-image.tar') + '\n')
+                with patch.object(FIXED.common(), 'capture', return_value=0), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(FIXED.inspect('cold-pins', work, work), 0)
+                (source / 'target/oracle/oracle-packages.txt').write_text('a=2\n')
+                with patch.object(FIXED.common(), 'capture', return_value=1), contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(FIXED.inspect('cold-pins', work, work), 1)
+                    self.assertIn('FAIL oracle-fixed-cold-pins measured-pin-mismatch', out.getvalue())
+                    self.assertNotIn('INFRA', out.getvalue())
+                with patch.object(FIXED.common(), 'capture', return_value=75), self.assertRaises(ValueError):
+                    FIXED.inspect('cold-pins', work, work)
+
+    def test_every_inner_gate_verdict_and_new_row_is_required(self):
+        names = ['oracle-image', 'container-limits', 'toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows',
+                 'oracle-fixed-rig-rows', 'client-rows', 'fresh-fuzz-native', 'fresh-fuzz-wide-break']
+        rows = ['oracle-bootstrap-snapshot-only', 'oracle-no-live-archive', 'oracle-bootstrap-bad-digest',
+                'oracle-bootstrap-cache-key', 'oracle-image-pin-mismatch']
+        text = ''.join('START %s\nEND %s exit=0 secs=1\n' % (name, name) for name in names)
+        text += ''.join('  PASS %s\n' % row for row in rows)
+        self.assertEqual(len(FIXED.check_gate_log(text)), len(names))
+        for before, after in (('oracle-bootstrap-rows exit=0', 'oracle-bootstrap-rows exit=1'),
+                              ('START container-limits\n', ''), ('  PASS oracle-no-live-archive\n', ''),
+                              ('END fresh-fuzz-wide-break exit=0 secs=1\n', ''),
+                              ('START client-rows', 'SKIP client-rows reason=missing')):
+            with self.assertRaises(ValueError, msg=before):
+                FIXED.check_gate_log(text.replace(before, after))
+        with self.assertRaises(ValueError):
+            FIXED.check_gate_log(text + 'FAIL hidden-row\n')
+
+
+if __name__ == '__main__':
+    result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(FixedRig))
+    print('ORACLE-FIXED-FIXTURES cases=%d failed=%d errors=%d real-engine=NOT-RUN' %
+          (result.testsRun, len(result.failures), len(result.errors)))
+    raise SystemExit(not result.wasSuccessful())

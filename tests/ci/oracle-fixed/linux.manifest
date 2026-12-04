@@ -1,0 +1,10 @@
+floor 35
+rig cold.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/cold.manifest
+rig linux.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/linux.manifest
+rig fixed.py committed=../../..:HEAD:tests/ci/oracle-fixed/fixed.py
+rig engine.sh committed=../../..:HEAD:tests/ci/oracle-fixed/engine.sh
+rig take.sh committed=../../..:HEAD:tests/ci/oracle-fixed/take.sh
+rig selftest.py committed=../../..:HEAD:tests/ci/oracle-fixed/selftest.py
+rig transfer.json committed=../../..:HEAD:tests/ci/oracle-fixed/transfer.json
+rig ../oracle-cold/cold.py committed=../../..:HEAD:tests/ci/oracle-cold/cold.py
+step oracle-linux-full tools=python3,bash,git,taskset script=fixed.py interp=python3 -- gate
