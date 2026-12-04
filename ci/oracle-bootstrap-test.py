@@ -19,6 +19,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 INPUTS = ('.dockerignore', 'ci/oracle-image', 'ci/oracle.Containerfile', 'ci/apt-retry',
@@ -79,6 +80,17 @@ def snapshot_only():
             'the recipe must copy the committed bootstrap directory')
     require('ca-certificates' in commands[snapshot:],
             'the installed certificate package must come from the snapshot too')
+
+
+def snapshot_package_pin():
+    # Complete measured inventory, not a filtered certificate exception.
+    measured = (ROOT / 'tests/ci/snapshot-package-inventory.txt').read_bytes()
+    expected = '897116d199d644d6f38b9beb5913920ca3573a2a9477b7c8ece242ce9d9a36a4'
+    require(hashlib.sha256(measured).hexdigest() == expected, 'measured snapshot inventory fixture drift')
+    require((ROOT / 'ci/packages.txt').read_bytes() == measured,
+            'runtime inventory differs from the complete measured snapshot inventory (.1 certificate required)')
+    manifest = tomllib.loads((ROOT / 'warren-oracle.toml').read_text())
+    require(manifest['container']['packages_sha256'] == expected, 'runtime inventory manifest digest differs')
 
 
 def no_live_archive():
@@ -263,6 +275,7 @@ def restored_image_boundary():
 
 
 ROWS = {'oracle-bootstrap-snapshot-only': snapshot_only,
+        'oracle-snapshot-package-pin': snapshot_package_pin,
         'oracle-no-live-archive': no_live_archive,
         'oracle-bootstrap-bad-digest': digest_guard,
         'oracle-bootstrap-cache-key': cache_key,
