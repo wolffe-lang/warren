@@ -1,4 +1,6 @@
 floor 35
+rig qualify.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/qualify.manifest
+rig producer.json committed=../../..:HEAD:tests/ci/oracle-fixed/producer.json
 rig cold.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/cold.manifest
 rig linux.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/linux.manifest
 rig native.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/native.manifest

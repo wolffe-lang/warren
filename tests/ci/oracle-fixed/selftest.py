@@ -2,6 +2,7 @@
 """Fixed-image rig fixtures. No engine, container or network is started."""
 import contextlib
 import copy
+import hashlib
 import importlib.util
 import io
 import json
@@ -75,6 +76,41 @@ class FixedRig(unittest.TestCase):
             for field in ('head', 'tag'):
                 wrong = dict(prior, **{field: 'different'})
                 with self.assertRaises(ValueError): FIXED.require_reuse_inputs(wrong, current, producer)
+
+    def test_original_record_and_artifact_cannot_be_relabelled_or_changed(self):
+        with tempfile.TemporaryDirectory(prefix='fixed-origin-') as temp:
+            root = pathlib.Path(temp)
+            evidence = root / 'work/producer-evidence'
+            evidence.mkdir(parents=True)
+            (root / 'work/artifact').mkdir()
+            (root / 'rig').mkdir()
+            producer = json.loads((HERE / 'producer.json').read_text())
+            raw = json.dumps(producer['inputs']).encode()
+            (evidence / 'fixed-inputs.json').write_bytes(raw)
+            (evidence / 'fixed.record').write_bytes(b'fixture original red record\n')
+            (evidence / 'take.exit').write_text('1\n')
+            artifact = root / 'work/artifact/oracle-image.tar'
+            artifact.write_bytes(b'fixture artifact, not an image\n')
+            producer['record_sha256'] = hashlib.sha256((evidence / 'fixed.record').read_bytes()).hexdigest()
+            producer['artifact_sha256'] = hashlib.sha256(artifact.read_bytes()).hexdigest()
+            producer['work_files'] = {'fixed-inputs.json': hashlib.sha256(raw).hexdigest()}
+            registry = (json.dumps(producer) + '\n').encode()
+            (root / 'rig/producer.json').write_bytes(registry)
+            (root / 'work/producer-origin.json').write_bytes(registry)
+            (root / 'work/artifact.sha256').write_text(producer['artifact_sha256'] + '\n')
+            with patch.dict(os.environ, COLD_SOURCE_HEAD='b' * 40, COLD_RIG=str(HERE)):
+                FIXED.common()
+            with patch.dict(os.environ, COLD_SOURCE_HEAD='b' * 40, COLD_RIG=str(HERE)), patch.object(FIXED, 'rig', return_value=root / 'rig'):
+                FIXED.verify_producer(HERE.parents[2], root / 'work')
+                for path, wrong in [(evidence / 'take.exit', b'0\n'),
+                                    (evidence / 'fixed.record', b'fixture green record\n'),
+                                    (evidence / 'fixed-inputs.json', raw + b' '),
+                                    (artifact, b'different artifact\n'),
+                                    (root / 'work/producer-origin.json', registry + b' ')]:
+                    old = path.read_bytes()
+                    path.write_bytes(wrong)
+                    with self.assertRaises(ValueError): FIXED.verify_producer(HERE.parents[2], root / 'work')
+                    path.write_bytes(old)
 
     def test_imported_and_cold_pin_labels_stay_distinct(self):
         with tempfile.TemporaryDirectory(prefix='fixed-label-') as temp:

@@ -67,6 +67,67 @@ def inputs(source):
                        for name in names])
 
 
+def require_reuse_inputs(prior, current, producer):
+    require(prior == producer['inputs'] and prior['head'] == producer['head'], 'producer identity changed')
+    expected = json.loads(json.dumps(prior['files']))
+    pins = [item for item in expected if item['path'] == 'ci/packages.txt']
+    require(len(pins) == 1 and pins[0]['sha256'] ==
+            '8eaab4f45f24f764fa32d47d571dccb60bb579da433341f1d1f439dd278f7622', 'unexpected original runtime pin')
+    pins[0]['sha256'] = '897116d199d644d6f38b9beb5913920ca3573a2a9477b7c8ece242ce9d9a36a4'
+    require(current['files'] == expected and current['tag'] == prior['tag'],
+            'producer input names, bytes, modes or non-approved acceptance pins changed; fresh cold build required')
+
+
+def primary_pin_name(work):
+    return 'imported-pins' if (work / 'producer-origin.json').exists() else 'cold-pins'
+
+
+def verify_producer(source, work):
+    producer = json.loads((rig() / 'producer.json').read_text())
+    evidence = work / 'producer-evidence'
+    require(sha(work / 'producer-origin.json') == sha(rig() / 'producer.json'), 'producer registry changed')
+    require(sha(evidence / 'fixed.record') == producer['record_sha256'], 'original producer record changed')
+    require((evidence / 'take.exit').read_text().strip() == '1', 'original producer verdict was relabelled')
+    for name, expected in producer['work_files'].items():
+        require(sha(evidence / name) == expected, 'producer evidence changed: ' + name)
+    require_reuse_inputs(json.loads((evidence / 'fixed-inputs.json').read_text()), inputs(source), producer)
+    require(sha(work / 'artifact/oracle-image.tar') == producer['artifact_sha256'], 'producer artifact changed')
+    require((work / 'artifact.sha256').read_text().strip() == producer['artifact_sha256'], 'artifact digest declaration changed')
+    subprocess.run([sys.executable, '-I', str(source / 'tools/vt/reference_environment.py')], cwd=source, check=True)
+    return producer
+
+
+def imported_pins():
+    source, work, _, _, _, _ = ctx()
+    check_inputs()
+    require(not (work / 'artifact/oracle-image.tar').exists() and not (work / 'producer-evidence').exists(), 'import already attempted')
+    prior_work = pathlib.Path(os.environ['COLD_PRODUCER_WORK']).resolve()
+    prior_out = pathlib.Path(os.environ['COLD_PRODUCER_OUT']).resolve()
+    require(prior_work != work and prior_out != pathlib.Path(os.environ['COLD_OUT']).resolve(), 'producer paths are not new take paths')
+    producer = json.loads((rig() / 'producer.json').read_text())
+    require_reuse_inputs(json.loads((prior_work / 'fixed-inputs.json').read_text()), inputs(source), producer)
+    require(sha(prior_out / 'fixed.record') == producer['record_sha256'] and
+            (prior_out / 'take.exit').read_text().strip() == '1', 'wrong original producer record or verdict')
+    for name, expected in producer['work_files'].items():
+        require(sha(prior_work / name) == expected, 'original producer evidence drift: ' + name)
+    artifact = prior_work / 'artifact/oracle-image.tar'
+    require(sha(artifact) == producer['artifact_sha256'], 'original artifact drift')
+    evidence = work / 'producer-evidence'
+    evidence.mkdir()
+    for name in producer['work_files']:
+        shutil.copyfile(prior_work / name, evidence / name)
+    for name in ('fixed.record', 'take.exit'):
+        shutil.copyfile(prior_out / name, evidence / name)
+    (work / 'artifact').mkdir(exist_ok=True)
+    shutil.copyfile(artifact, work / 'artifact/oracle-image.tar')
+    shutil.copyfile(rig() / 'producer.json', work / 'producer-origin.json')
+    (work / 'artifact.sha256').write_text(producer['artifact_sha256'] + '\n')
+    (work / 'image-tag').write_text(inputs(source)['tag'] + '\n')
+    verify_producer(source, work)
+    print('PRODUCER completed-cold-head=%s original-record-exit=1 unchanged no-new-build' % producer['head'], flush=True)
+    return inspect('imported-pins', work, work)
+
+
 def normalize_run(args):
     """Permit source helpers' explicit offline flags, but never weaken them."""
     result = []
@@ -224,7 +285,7 @@ def restored_pins():
 def verify_cold():
     source, work, _, _, _, _ = ctx()
     check_inputs()
-    cold = json.loads((work / 'cold-pins.json').read_text())
+    cold = json.loads((work / (primary_pin_name(work) + '.json')).read_text())
     restored = json.loads((work / 'restored-pins.json').read_text())
     for value in (cold, restored):
         require(value['status'] == 0 and not value['packages'] and value['binaries_match'], 'pin result is not exact green')
@@ -234,7 +295,14 @@ def verify_cold():
     original = [json.loads(line) for line in (work / 'engine-calls.jsonl').read_text().splitlines()]
     reloads = [json.loads(line) for line in (work / 'restored/engine-calls.jsonl').read_text().splitlines()]
     builds = [row for row in original if 'build' in row['argv'] and '--help' not in row['argv']]
-    require(len(builds) == 1 and '--no-cache' in builds[0]['argv'] and '--pull=always' in builds[0]['argv'], 'not one fresh build')
+    imported = primary_pin_name(work) == 'imported-pins'
+    if imported:
+        producer = verify_producer(source, work)
+        require(not builds and any('load' in row['argv'] for row in original), 'import must load without any new build')
+        require(cold['image_id'] == producer['image_id'], 'imported image is not the bound producer image')
+        producer_calls = [json.loads(line) for line in (work / 'producer-evidence/engine-calls.jsonl').read_text().splitlines()]
+        builds = [row for row in producer_calls if 'build' in row['argv'] and '--help' not in row['argv']]
+    require(len(builds) == 1 and '--no-cache' in builds[0]['argv'] and '--pull=always' in builds[0]['argv'], 'not one fresh producer build')
     for host in ('archive.ubuntu.com', 'security.ubuntu.com'):
         for address in ('127.0.0.1', '::1'):
             require(host + ':' + address in builds[0]['argv'], 'missing live-host override')
@@ -244,8 +312,12 @@ def verify_cold():
         if 'run' in row['argv']:
             require('--network=none' in row['argv'] and '--pull=never' in row['argv'], 'non-offline inspection')
     out = pathlib.Path(os.environ['COLD_OUT'])
-    (out / 'cold-engine-calls.jsonl').write_text((work / 'engine-calls.jsonl').read_text())
-    print('ORACLE-FIXED cold-and-restored=PASS exact-pins same-image offline-restore', flush=True)
+    label = 'qualified' if imported else 'cold'
+    (out / (label + '-engine-calls.jsonl')).write_text((work / 'engine-calls.jsonl').read_text())
+    if imported:
+        print('ORACLE-FIXED artifact-qualified=PASS exact-pins same-image offline-loads=2 no-new-cold-build original-verdict-preserved', flush=True)
+    else:
+        print('ORACLE-FIXED cold-and-restored=PASS exact-pins same-image offline-restore', flush=True)
 
 
 def ready():
@@ -257,6 +329,11 @@ def ready():
                                str(previous / 'fixed.record'), str(source), os.environ['COLD_SOURCE_HEAD'], 'warren'],
                               cwd=source, check=False)
     require(verified.returncode == 0, 'the preceding cold/restored record is not independently verified')
+    if primary_pin_name(work) == 'imported-pins':
+        producer = verify_producer(source, work)
+        for name in ('imported-pins', 'restored-pins'):
+            value = json.loads((work / (name + '.json')).read_text())
+            require(value['image_id'] == producer['image_id'], 'qualified image identity drift')
     require(shutil.disk_usage(work).free >= 40 * 2 ** 30, 'less than 40 GiB free before the Linux take')
     available = int(re.search(r'^MemAvailable:\s+(\d+)', pathlib.Path('/proc/meminfo').read_text(), re.M).group(1)) * 1024
     require(available >= 16 * 2 ** 30, 'less than 16 GiB MemAvailable')
@@ -269,7 +346,7 @@ def ready():
     store = {key.lower(): value for key, value in info['store'].items()}
     require(pathlib.Path(store['graphroot']).resolve() == work / 'store' and
             pathlib.Path(store['runroot']).resolve() == work / 'runroot', 'wrong Linux image store')
-    cold = json.loads((work / 'cold-pins.json').read_text())
+    cold = json.loads((work / (primary_pin_name(work) + '.json')).read_text())
     restored = json.loads((work / 'restored-pins.json').read_text())
     require(all(value['status'] == 0 and not value['packages'] and value['binaries_match'] for value in (cold, restored)),
             'cold/restored pins are not green')
@@ -295,7 +372,7 @@ def check_gate_log(text, mode='linux'):
     require(active is None, 'unfinished inner gate step')
     require(ends and all(code == 0 for _, code in ends), 'nonzero inner gate END')
     require(len({name for name, _ in ends}) == len(ends), 'duplicate inner gate step')
-    required_leaves = ['toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows', 'oracle-fixed-rig-rows', 'client-rows']
+    required_leaves = ['reference-environment', 'reference-environment-rows', 'toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows', 'oracle-fixed-rig-rows', 'client-rows']
     if mode == 'linux':
         required_leaves += ['oracle-image', 'container-limits', 'fresh-fuzz-native']
     require(mode in ('linux', 'macos'), 'unknown gate mode')
@@ -303,7 +380,7 @@ def check_gate_log(text, mode='linux'):
         require((required, 0) in ends, 'missing inner gate leaf: ' + required)
     last = 'fresh-fuzz-wide-break' if mode == 'linux' else 'client-rows'
     require(ends[-1] == (last, 0), 'gate did not reach its last leaf')
-    for row in ('oracle-bootstrap-snapshot-only', 'oracle-no-live-archive', 'oracle-bootstrap-bad-digest',
+    for row in ('oracle-bootstrap-snapshot-only', 'oracle-snapshot-package-pin', 'oracle-no-live-archive', 'oracle-bootstrap-bad-digest',
                 'oracle-bootstrap-cache-key', 'oracle-image-pin-mismatch'):
         require(any(line.strip() == 'PASS ' + row for line in text.splitlines()), 'missing executed row: ' + row)
     return ends
@@ -342,7 +419,7 @@ def native():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('dry', 'inputs', 'build', 'cold-pins', 'restored-pins', 'verify-cold', 'ready', 'gate', 'native', 'engine'))
+    parser.add_argument('mode', choices=('dry', 'inputs', 'build', 'cold-pins', 'imported-pins', 'restored-pins', 'verify-cold', 'ready', 'gate', 'native', 'engine'))
     parser.add_argument('arguments', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     try:
@@ -350,7 +427,7 @@ def main():
             return native()
         if args.mode == 'engine':
             return engine(args.arguments)
-        return {'dry': dry, 'inputs': check_inputs, 'build': build, 'cold-pins': cold_pins,
+        return {'dry': dry, 'inputs': check_inputs, 'build': build, 'cold-pins': cold_pins, 'imported-pins': imported_pins,
                 'restored-pins': restored_pins, 'verify-cold': verify_cold, 'ready': ready, 'gate': gate}[args.mode]() or 0
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         print('INFRA oracle-fixed-%s %s' % (args.mode, error), flush=True)
