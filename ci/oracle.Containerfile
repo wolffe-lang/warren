@@ -36,3 +36,5 @@ RUN taskset -c "$BUILD_CPUS" sh -eu -c '\
     done > /opt/oracle-binaries.txt'
 ENV LC_ALL=C.UTF-8
 WORKDIR /work
+
+RUN printf 'deb http://archive.ubuntu.com/ubuntu noble main\n' > /etc/apt/sources.list.d/live.list && apt-get update
