@@ -48,6 +48,24 @@ class Witness(unittest.TestCase):
                 with patch.dict(os.environ, env, clear=True), self.assertRaises(ValueError):
                     COLD.context()
 
+    def test_inspection_uses_host_bash_not_an_absolute_path(self):
+        with tempfile.TemporaryDirectory(prefix='cold-bash-') as temp:
+            env, work, _, _ = self.fixture(pathlib.Path(temp))
+            source = pathlib.Path(env['COLD_SOURCE'])
+            (work / 'artifact').mkdir()
+            (work / 'artifact/oracle-image.tar').write_text('fresh output fixture\n')
+            (source / 'ci').mkdir()
+            (source / 'target/oracle').mkdir(parents=True)
+            for path, text in (('ci/packages.txt', 'a=1\n'), ('target/oracle/oracle-packages.txt', 'a=1\n'),
+                               ('ci/oracle-binaries.lock', 'binary=fixture\n'),
+                               ('target/oracle/oracle-binaries.txt', 'binary=fixture\n')):
+                (source / path).write_text(text)
+            with patch.dict(os.environ, env, clear=True), patch.object(COLD, 'capture', return_value=0) as run:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(COLD.pins(), 0)
+                self.assertEqual(run.call_args.args[0][0], 'bash',
+                                 'offline inspection must use host Bash, not assume /bin/bash exists')
+
     def test_source_and_observed_acquisition_are_separate(self):
         order = COLD.recipe_order('RUN sh /pins/apt-retry 5 timeout $apt update;\n'
                                   'sh /pins/apt-retry 5 timeout $apt install --download-only ca-certificates;\n'
