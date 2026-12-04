@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/vt'))
+from reference_environment import validate as capture_bindings
 sys.path.insert(0, str(ROOT / 'tools/oracle'))
 import screen
 BASE = ROOT / 'tests/vt/reference/interactions'
@@ -24,7 +26,7 @@ def main():
     manifest = json.loads((BASE / 'index.json').read_text())
     probe = runpy.run_path(str(ROOT / 'tests/vt/probes/terminal_interactions.py'))
     assert set(manifest['cases']) == set(probe['CASES'])
-    assert manifest['pins_sha256'] == hashlib.sha256((ROOT / 'warren-oracle.toml').read_bytes()).hexdigest()
+    assert manifest['pins_sha256'] == capture_bindings(ROOT)['warren-oracle.toml']
     strict = limited = failed = 0
     for name, entry in manifest['cases'].items():
         directory = BASE / name

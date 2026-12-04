@@ -13,6 +13,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/vt'))
+from reference_environment import validate as capture_bindings
 sys.path.insert(0, str(ROOT / 'tools/oracle'))
 import screen
 
@@ -38,7 +40,7 @@ def main():
         sys.stdout.buffer.write(result.stdout)
     else:
         manifest = json.loads((args.reference / 'manifest.json').read_text())
-        assert manifest['pins_sha256'] == hashlib.sha256((ROOT / 'warren-oracle.toml').read_bytes()).hexdigest()
+        assert manifest['pins_sha256'] == capture_bindings(ROOT)['warren-oracle.toml']
         name = 'ascii-prefix-%d' % len(data)
         entry = manifest['cases'][name]
         assert entry['kind'] == 'ascii-prefix-witness' and entry['prefix_bytes'] == len(data)
