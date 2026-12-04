@@ -1,0 +1,5 @@
+floor 15
+rig native.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/native.manifest
+rig fixed.py committed=../../..:HEAD:tests/ci/oracle-fixed/fixed.py
+rig ../oracle-cold/cold.py committed=../../..:HEAD:tests/ci/oracle-cold/cold.py
+step oracle-native-full tools=python3,bash,git,cc script=fixed.py interp=python3 -- native

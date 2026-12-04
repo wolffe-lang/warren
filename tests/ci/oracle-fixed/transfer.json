@@ -3,17 +3,22 @@
     {
       "mode": "0644",
       "path": "tests/ci/oracle-fixed/cold.manifest",
-      "sha256": "cb8450bbbc75124d9dcb9e91686ace0bd53b62281d4058facadcd98e8bed1288"
+      "sha256": "0dd11eab86b031b5d0acfe428f9e58b702acd960c30a64f7dcf5cb53bae14428"
     },
     {
       "mode": "0644",
       "path": "tests/ci/oracle-fixed/linux.manifest",
-      "sha256": "eecaee0abfe6efbeb9412c346bb52959fa7319c0021385d49b4dd4cfeb61848d"
+      "sha256": "c3008d6752343191458b91c861cfc4742274a78ff61a9e9d1c64a7e8b8921534"
+    },
+    {
+      "mode": "0644",
+      "path": "tests/ci/oracle-fixed/native.manifest",
+      "sha256": "4a21833d366ecc05bd1e92b215a714d512e648ce05d04500070486ef4b032b0b"
     },
     {
       "mode": "0644",
       "path": "tests/ci/oracle-fixed/fixed.py",
-      "sha256": "e03346531c5249840d7b3a4591b32057d8dad59ce008b2164197454d0f3b1c7c"
+      "sha256": "1ea555bcc4272cb5d6d54612eccd6280c59da94b92721d80b40515cd44129fbf"
     },
     {
       "mode": "0755",
@@ -28,7 +33,7 @@
     {
       "mode": "0644",
       "path": "tests/ci/oracle-fixed/selftest.py",
-      "sha256": "1ee2d74967f71d9ef2073cffefd5a3def6bde7f2a828990198b62a2d127f8136"
+      "sha256": "0ab491b273a5c954177d951ecf730b94d3261d1d3c7c41df02d472cf7ccab1b7"
     },
     {
       "mode": "0644",

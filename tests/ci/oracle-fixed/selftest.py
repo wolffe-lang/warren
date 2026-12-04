@@ -67,6 +67,12 @@ class FixedRig(unittest.TestCase):
         text = ''.join('START %s\nEND %s exit=0 secs=1\n' % (name, name) for name in names)
         text += ''.join('  PASS %s\n' % row for row in rows)
         self.assertEqual(len(FIXED.check_gate_log(text)), len(names))
+        native_names = ['toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows', 'oracle-fixed-rig-rows', 'client-rows']
+        native = ''.join('START %s\nEND %s exit=0 secs=1\n' % (name, name) for name in native_names)
+        native += ''.join('  PASS %s\n' % row for row in rows)
+        self.assertEqual(len(FIXED.check_gate_log(native, 'macos')), len(native_names))
+        with self.assertRaises(ValueError):
+            FIXED.check_gate_log(native, 'linux')
         for before, after in (('oracle-bootstrap-rows exit=0', 'oracle-bootstrap-rows exit=1'),
                               ('START container-limits\n', ''), ('  PASS oracle-no-live-archive\n', ''),
                               ('END fresh-fuzz-wide-break exit=0 secs=1\n', ''),

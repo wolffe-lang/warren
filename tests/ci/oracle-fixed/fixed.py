@@ -279,7 +279,7 @@ def ready():
     print('DRY oracle-linux ok exact-head cold-artifact toolchain-staged', flush=True)
 
 
-def check_gate_log(text):
+def check_gate_log(text, mode='linux'):
     ends = []
     active = None
     for line in text.splitlines():
@@ -295,10 +295,14 @@ def check_gate_log(text):
     require(active is None, 'unfinished inner gate step')
     require(ends and all(code == 0 for _, code in ends), 'nonzero inner gate END')
     require(len({name for name, _ in ends}) == len(ends), 'duplicate inner gate step')
-    for required in ('oracle-image', 'container-limits', 'toolchain', 'oracle-bootstrap-rows',
-                     'oracle-witness-rows', 'oracle-fixed-rig-rows', 'client-rows', 'fresh-fuzz-native'):
+    required_leaves = ['toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows', 'oracle-fixed-rig-rows', 'client-rows']
+    if mode == 'linux':
+        required_leaves += ['oracle-image', 'container-limits', 'fresh-fuzz-native']
+    require(mode in ('linux', 'macos'), 'unknown gate mode')
+    for required in required_leaves:
         require((required, 0) in ends, 'missing inner gate leaf: ' + required)
-    require(ends[-1] == ('fresh-fuzz-wide-break', 0), 'Linux gate did not reach its last leaf')
+    last = 'fresh-fuzz-wide-break' if mode == 'linux' else 'client-rows'
+    require(ends[-1] == (last, 0), 'gate did not reach its last leaf')
     for row in ('oracle-bootstrap-snapshot-only', 'oracle-no-live-archive', 'oracle-bootstrap-bad-digest',
                 'oracle-bootstrap-cache-key', 'oracle-image-pin-mismatch'):
         require(any(line.strip() == 'PASS ' + row for line in text.splitlines()), 'missing executed row: ' + row)
@@ -322,12 +326,28 @@ def gate():
     return status
 
 
+def native():
+    source = pathlib.Path(os.environ['NATIVE_SOURCE']).resolve()
+    out = pathlib.Path(os.environ['NATIVE_OUT']).resolve()
+    head = os.environ['NATIVE_HEAD']
+    actual = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
+    require(actual == head, 'wrong native snapshot head')
+    env = dict(os.environ, SHELL='/bin/sh', ENV='', BASH_ENV='', CARGO_BUILD_JOBS='2')
+    code = common().capture(['bash', str(source / 'tools/gate'), 'macos'], source, env, out / 'native-gate.log')
+    if code == 0:
+        ends = check_gate_log((out / 'native-gate.log').read_text(), 'macos')
+        print('PASS oracle-native-inner-verdicts every-END=0 last=client-rows leaves=%d' % len(ends), flush=True)
+    return code
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('dry', 'inputs', 'build', 'cold-pins', 'restored-pins', 'verify-cold', 'ready', 'gate', 'engine'))
+    parser.add_argument('mode', choices=('dry', 'inputs', 'build', 'cold-pins', 'restored-pins', 'verify-cold', 'ready', 'gate', 'native', 'engine'))
     parser.add_argument('arguments', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     try:
+        if args.mode == 'native':
+            return native()
         if args.mode == 'engine':
             return engine(args.arguments)
         return {'dry': dry, 'inputs': check_inputs, 'build': build, 'cold-pins': cold_pins,
