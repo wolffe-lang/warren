@@ -6,6 +6,8 @@ import io
 import json
 import os
 import pathlib
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -152,6 +154,22 @@ class Witness(unittest.TestCase):
                  dict(phase='pins', argv=['run', '--network=none', '--pull=never', '--memory-swap', '12g'])]
         (work / 'engine-calls.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in calls))
         return env, work, observation, calls
+
+    def test_measured_pin_miss_is_not_infrastructure(self):
+        with tempfile.TemporaryDirectory(prefix='cold-score-') as temp:
+            env, work, observation, _ = self.fixture(pathlib.Path(temp))
+            observation['packages']['openssl'] = dict(expected='3.0.13-0ubuntu3.16', actual='3.0.13-0ubuntu3.18')
+            (work / 'pins.json').write_text(json.dumps(observation))
+            run_env = dict(os.environ, **env, SHELL='/bin/sh', ENV='', BASH_ENV='')
+            argv = [sys.executable, '-I', str(HERE / 'cold.py'), 'verify']
+            result = subprocess.run(argv, env=run_env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('FAIL oracle-cold-prediction-miss', result.stdout)
+            self.assertNotIn('INFRA', result.stdout + result.stderr)
+            (pathlib.Path(env['COLD_OUT']) / 'cold.record').unlink()
+            missing = subprocess.run(argv, env=run_env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(missing.returncode, 75)
+            self.assertIn('INFRA oracle-cold-verify', missing.stdout)
 
     def test_every_record_verdict_and_marker_is_required(self):
         with tempfile.TemporaryDirectory(prefix='cold-record-') as temp:
