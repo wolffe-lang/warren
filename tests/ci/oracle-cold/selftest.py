@@ -18,16 +18,27 @@ SPEC.loader.exec_module(COLD)
 
 class Witness(unittest.TestCase):
     def test_source_and_observed_acquisition_are_separate(self):
-        order = COLD.recipe_order('RUN sh /pins/apt-retry 5 timeout apt-get update;\n sed -i rewrite\n')
-        self.assertEqual(order['acquisition_line'], 1)
-        self.assertEqual(order['switch_line'], 2)
+        order = COLD.recipe_order('RUN sh /pins/apt-retry 5 timeout $apt update;\n'
+                                  'sh /pins/apt-retry 5 timeout $apt install --download-only ca-certificates;\n'
+                                  'sed -i rewrite\n')
+        self.assertEqual(order['index_line'], 1)
+        self.assertEqual(order['acquisition_line'], 2)
+        self.assertEqual(order['switch_line'], 3)
         self.assertTrue(order['first_acquisition_before_switch'])
         self.assertEqual(COLD.first_uri('noise\nGet:1 http://archive.ubuntu.com/ubuntu noble InRelease\n'),
                          'http://archive.ubuntu.com/ubuntu')
         with self.assertRaises(ValueError):
             COLD.first_uri('RUN echo http://archive.ubuntu.com/ubuntu\n')
-        fixed = COLD.recipe_order('RUN sed -i rewrite; sh /pins/apt-retry 5 timeout apt-get update;\n')
+        fixed = COLD.recipe_order('RUN sed -i rewrite; sh /pins/apt-retry 5 timeout $apt install --download-only ca-certificates;\n')
         self.assertFalse(fixed['first_acquisition_before_switch'])
+        index = 'Get:1 http://archive.ubuntu.com/ubuntu noble InRelease [256 kB]\n'
+        package = 'Get:2 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 ca-certificates all 20261130ubuntu0.24.04.1 [160 kB]\n'
+        self.assertEqual(COLD.first_package(index + package),
+                         dict(uri='http://archive.ubuntu.com/ubuntu', line=package.strip()))
+        with self.assertRaises(ValueError):
+            COLD.first_package(index)
+        with self.assertRaises(ValueError):
+            COLD.first_package('RUN echo ca-certificates 20261130ubuntu0.24.04.1\n')
 
     def test_only_build_has_network_and_only_inspection_runs_containers(self):
         real, work = pathlib.Path('/engine'), pathlib.Path('/work')

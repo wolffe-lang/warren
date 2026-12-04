@@ -64,10 +64,12 @@ def check_source(source):
 
 
 def recipe_order(text):
-    acquire = text.find('sh /pins/apt-retry ')
+    index = text.find('sh /pins/apt-retry ')
+    acquire = text.find('$apt install --download-only')
     switch = text.find('sed -i ')
-    require(acquire >= 0 and switch >= 0, 'recipe acquisition or source switch not found')
-    return dict(acquisition_line=text[:acquire].count('\n') + 1,
+    require(index >= 0 and acquire >= 0 and switch >= 0, 'recipe index/package acquisition or source switch not found')
+    return dict(index_line=text[:index].count('\n') + 1,
+                acquisition_line=text[:acquire].count('\n') + 1,
                 switch_line=text[:switch].count('\n') + 1,
                 first_acquisition_before_switch=acquire < switch)
 
@@ -76,6 +78,16 @@ def first_uri(text):
     found = re.search(r'\b(?:Get|Hit):\d+\s+(https?://\S+)', text)
     require(found is not None, 'no real apt acquisition URI in the build log')
     return found.group(1)
+
+
+def first_package(text):
+    for found in re.finditer(r'\bGet:\d+\s+(https?://\S+)\s+([^\n]+)', text):
+        tail = found.group(2)
+        if re.search(r'\b(InRelease|Release|Packages|Translation-\S+|Sources|Contents)\b', tail):
+            continue
+        if re.search(r'\s\d[0-9A-Za-z.+:~_-]*\s+\[', tail):
+            return dict(uri=found.group(1), line=found.group(0))
+    raise ValueError('no real package archive acquisition in the build log')
 
 
 def package_delta(expected, actual):
@@ -263,11 +275,16 @@ def build():
     (work / 'build.status').write_text(str(status) + '\n')
     require(status == 0, 'cold image build failed, not a package-pin result')
     require((work / 'artifact/oracle-image.tar').is_file(), 'cold output artifact was not saved')
-    uri = first_uri((work / 'build.log').read_text())
+    build_text = (work / 'build.log').read_text()
+    package = first_package(build_text)
+    uri = package['uri']
     host = urllib.parse.urlparse(uri).hostname
-    observed = dict(uri=uri, host=host, live_archive=host in ('archive.ubuntu.com', 'security.ubuntu.com'))
+    observed = dict(uri=uri, line=package['line'], index_uri=first_uri(build_text), host=host,
+                    live_archive=host in ('archive.ubuntu.com', 'security.ubuntu.com'))
     (work / 'first-acquisition.json').write_text(json.dumps(observed, indent=2))
-    print('NOTE observed-first-apt-acquisition uri=%s live-archive=%s basis=build-output' % (uri, observed['live_archive']), flush=True)
+    print('NOTE observed-first-index-acquisition uri=%s basis=build-output' % observed['index_uri'], flush=True)
+    print('NOTE observed-first-package-acquisition uri=%s live-archive=%s basis=build-output line=%s' %
+          (uri, observed['live_archive'], observed['line']), flush=True)
     require(observed['live_archive'], 'first observed acquisition was not from the predicted live archive')
     print('PASS oracle-cold-build no-cache-input=1 no-layer-cache=1 fresh-store=1', flush=True)
     return 0
