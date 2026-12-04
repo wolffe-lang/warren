@@ -1,0 +1,82 @@
+{
+  "head": "d37c62b8b2fbaa4904cc04c57bc51da27a50b6bf",
+  "record_sha256": "25f4b1060e5cb390536813b2de628974720a890c1d24949a73b6a1be1935b1ab",
+  "artifact_sha256": "997435c5b7ef58517a1f4ada54fe8977bac10e25a70c466cad8b4af5627bffab",
+  "image_id": "dfb96b8d0620eca2317890a6be5e9a1285e1a6e1be9de9bd1a0993e48d37afc7",
+  "inputs": {
+    "head": "d37c62b8b2fbaa4904cc04c57bc51da27a50b6bf",
+    "tag": "wr00-oracle:5fc45951421901f1759d",
+    "files": [
+      {
+        "path": ".dockerignore",
+        "mode": "0644",
+        "sha256": "30359f096299cbb497491fff3bdd05a9b1e1a498e7e27e0fafa1ac27f266e5bd"
+      },
+      {
+        "path": "ci/oracle.Containerfile",
+        "mode": "0644",
+        "sha256": "dd347287b422994b4098bc81d5ffab034d017ba4ebe6c35c46960b4ad46766b9"
+      },
+      {
+        "path": "ci/apt-retry",
+        "mode": "0755",
+        "sha256": "fd366d3bb3e53b9f26da6d8b991902d21e0ed45e0ad2baa7b6a9d7a47cd46c76"
+      },
+      {
+        "path": "ci/oracle-image",
+        "mode": "0755",
+        "sha256": "0489e81e4f75ba98b663c151492d00ea09c02044248a5652910afb9eacb89b5c"
+      },
+      {
+        "path": "ci/build-network.py",
+        "mode": "0644",
+        "sha256": "435336222a66f8e09e3efb3652742ede0b58029290136f8a2e5043813b29599f"
+      },
+      {
+        "path": "ci/bootstrap/SHA256SUMS",
+        "mode": "0644",
+        "sha256": "71a6c0467eef3ed0b2896840fc86fd207f737cfd9de5f00b8e9ac3a0201b5ef3"
+      },
+      {
+        "path": "ci/bootstrap/SOURCE.txt",
+        "mode": "0644",
+        "sha256": "6b114730d17b43262b36ce55add00418ad1cfae187a90fff171adccc30a1635d"
+      },
+      {
+        "path": "ci/bootstrap/ca-certificates_20260816ubuntu0.24.04.2_all.deb",
+        "mode": "0644",
+        "sha256": "f9fbacd417b515450b831032cc39d18059e9874e67525679a43c16071dabf9a0"
+      },
+      {
+        "path": "ci/bootstrap/unpack",
+        "mode": "0644",
+        "sha256": "d65953c5bca5a4c6e9097a69e7c9ec5d6cf9c0a42cf158306c22a3d6f961a7c1"
+      },
+      {
+        "path": "ci/packages.txt",
+        "mode": "0644",
+        "sha256": "8eaab4f45f24f764fa32d47d571dccb60bb579da433341f1d1f439dd278f7622"
+      },
+      {
+        "path": "ci/oracle-binaries.lock",
+        "mode": "0644",
+        "sha256": "c1bf425a70ac9439f374cfe8e62981aebccd5ce8d67d5289fd6b8f83a9d85f78"
+      },
+      {
+        "path": "wolf-toolchain.toml",
+        "mode": "0644",
+        "sha256": "32c5d708d13f7204e0fb641dd4a810893b2e31fd75b0b5ab75cc63779f3203c4"
+      }
+    ]
+  },
+  "work_files": {
+    "fixed-inputs.json": "4f81e5369b9eedd0ef23983cc1b576dd46aad337f0b302854433f5de6704fc55",
+    "build.status": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "build.log": "19523f923dbd5704d4aef4e37a0cee2a50f092101264af58887c4f05650a9533",
+    "engine-calls.jsonl": "4b1f014a2a176b9e9aebd0729025604793edd7ba8948c0300d974a4a3ffe533d",
+    "cold-pins.json": "f3278cb2d6d5fb9c3ee60c427eda9cbb21997a2d4edbc60e89af57f38d873431",
+    "acquisition.json": "f02d7b66766e6fff884c4eedefc4782e54a212a2bae4996d0395fb86c5d93f79",
+    "artifact.sha256": "9da50601cc8ff32cd9cabc3670e4ed86b9db89aed5dbbf588c5020c36b1d4da6",
+    "image-tag": "33cd8064a7d6f1004ca1036b597ebb0f957942ec30f140a89a84cee66602b6a1"
+  }
+}

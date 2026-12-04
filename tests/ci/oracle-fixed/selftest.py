@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fixed-image rig fixtures. No engine, container or network is started."""
 import contextlib
+import copy
 import importlib.util
 import io
 import json
@@ -59,15 +60,39 @@ class FixedRig(unittest.TestCase):
                 with patch.object(FIXED.common(), 'capture', return_value=75), self.assertRaises(ValueError):
                     FIXED.inspect('cold-pins', work, work)
 
+    def test_reused_producer_inputs_allow_only_the_approved_acceptance_pin(self):
+        producer = json.loads((HERE / 'producer.json').read_text())
+        prior = producer['inputs']
+        with patch.dict(os.environ, COLD_SOURCE_HEAD='b' * 40, COLD_RIG=str(HERE)):
+            current = FIXED.inputs(HERE.parents[2])
+            FIXED.require_reuse_inputs(prior, current, producer)
+            for name, field in [('ci/bootstrap/unpack', 'mode'), ('ci/build-network.py', 'sha256'),
+                                ('ci/oracle-binaries.lock', 'sha256'), ('ci/packages.txt', 'sha256')]:
+                wrong = copy.deepcopy(current)
+                item = next(value for value in wrong['files'] if value['path'] == name)
+                item[field] = '0755' if field == 'mode' else '0' * 64
+                with self.assertRaises(ValueError): FIXED.require_reuse_inputs(prior, wrong, producer)
+            for field in ('head', 'tag'):
+                wrong = dict(prior, **{field: 'different'})
+                with self.assertRaises(ValueError): FIXED.require_reuse_inputs(wrong, current, producer)
+
+    def test_imported_and_cold_pin_labels_stay_distinct(self):
+        with tempfile.TemporaryDirectory(prefix='fixed-label-') as temp:
+            work = pathlib.Path(temp)
+            self.assertEqual(FIXED.primary_pin_name(work), 'cold-pins')
+            (work / 'producer-origin.json').write_text('{}')
+            self.assertEqual(FIXED.primary_pin_name(work), 'imported-pins')
+
     def test_every_inner_gate_verdict_and_new_row_is_required(self):
-        names = ['oracle-image', 'container-limits', 'toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows',
+        names = ['oracle-image', 'container-limits', 'reference-environment', 'reference-environment-rows',
+                 'toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows',
                  'oracle-fixed-rig-rows', 'client-rows', 'fresh-fuzz-native', 'fresh-fuzz-wide-break']
-        rows = ['oracle-bootstrap-snapshot-only', 'oracle-no-live-archive', 'oracle-bootstrap-bad-digest',
+        rows = ['oracle-bootstrap-snapshot-only', 'oracle-snapshot-package-pin', 'oracle-no-live-archive', 'oracle-bootstrap-bad-digest',
                 'oracle-bootstrap-cache-key', 'oracle-image-pin-mismatch']
         text = ''.join('START %s\nEND %s exit=0 secs=1\n' % (name, name) for name in names)
         text += ''.join('  PASS %s\n' % row for row in rows)
         self.assertEqual(len(FIXED.check_gate_log(text)), len(names))
-        native_names = ['toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows', 'oracle-fixed-rig-rows', 'client-rows']
+        native_names = ['reference-environment', 'reference-environment-rows', 'toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows', 'oracle-fixed-rig-rows', 'client-rows']
         native = ''.join('START %s\nEND %s exit=0 secs=1\n' % (name, name) for name in native_names)
         native += ''.join('  PASS %s\n' % row for row in rows)
         self.assertEqual(len(FIXED.check_gate_log(native, 'macos')), len(native_names))
@@ -75,6 +100,8 @@ class FixedRig(unittest.TestCase):
             FIXED.check_gate_log(native, 'linux')
         for before, after in (('oracle-bootstrap-rows exit=0', 'oracle-bootstrap-rows exit=1'),
                               ('START container-limits\n', ''), ('  PASS oracle-no-live-archive\n', ''),
+                              ('START reference-environment\nEND reference-environment exit=0 secs=1\n', ''),
+                              ('  PASS oracle-snapshot-package-pin\n', ''),
                               ('END fresh-fuzz-wide-break exit=0 secs=1\n', ''),
                               ('START client-rows', 'SKIP client-rows reason=missing')):
             with self.assertRaises(ValueError, msg=before):
