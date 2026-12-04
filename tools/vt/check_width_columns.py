@@ -7,6 +7,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/vt'))
+from reference_environment import validate as capture_bindings
+sys.path.insert(0, str(ROOT / 'tools/vt'))
 sys.path.insert(0, str(ROOT / 'tools/oracle'))
 sys.path.insert(0, str(ROOT / 'tests/vt'))
 from check_width_policy import exception_scalars, validate
@@ -35,7 +37,7 @@ def check():
     assert result['std_function'] is None and result['std_status'] == 'unavailable at this pin'
     assert result['native_warren_head'] == manifest['capture_head']
     assert result['native_vector_sha256'] == sweep['native_vector_sha256']
-    assert result['oracle_pins_sha256'] == hashlib.sha256((ROOT / 'warren-oracle.toml').read_bytes()).hexdigest()
+    assert result['oracle_pins_sha256'] == capture_bindings(ROOT)['warren-oracle.toml']
     expected = exception_scalars()
     assert len(result['scalars']) == len(expected) == 350
     for row, entry in zip(result['scalars'], expected):

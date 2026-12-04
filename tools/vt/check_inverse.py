@@ -8,6 +8,8 @@ import runpy
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/vt'))
+from reference_environment import validate as capture_bindings
 BASE = ROOT / 'tests/vt/reference/inverse'
 sys.path.insert(0, str(ROOT / 'tools/oracle'))
 import screen
@@ -20,7 +22,7 @@ def check():
     generated = runpy.run_path(str(ROOT / 'tests/vt/probes/default_restoration.py'))['inverse_cases']()
     assert manifest['complete_dump_count'] == 12 and not manifest['errors']
     assert set(manifest['cases']) == set(generated) == set(ATTRIBUTES)
-    assert manifest['pins_sha256'] == hashlib.sha256((ROOT / 'warren-oracle.toml').read_bytes()).hexdigest()
+    assert manifest['pins_sha256'] == capture_bindings(ROOT)['warren-oracle.toml']
     assert manifest['written_model_sha256'] == hashlib.sha256((ROOT / 'tests/vt/inverse_expected.py').read_bytes()).hexdigest()
     original = copy.deepcopy(manifest)
     for key in ('capture_head', 'capture_manifest_sha256', 'written_model_sha256'):

@@ -14,6 +14,8 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/vt'))
+from reference_environment import validate as capture_bindings
 for part in ('tools/oracle', 'tools/vt', 'tests/vt'):
     sys.path.insert(0, str(ROOT / part))
 import run as oracle  # noqa: E402
@@ -52,7 +54,7 @@ def check():
     manifest = json.loads((BASE / 'manifest.json').read_text())
     generated = definitions()
     assert manifest['schema'] == 1 and manifest['errors'] == []
-    assert manifest['pins_sha256'] == digest((ROOT / 'warren-oracle.toml').read_bytes())
+    assert manifest['pins_sha256'] == capture_bindings(ROOT)['warren-oracle.toml']
     assert manifest['fixture_sha256'] == digest((ROOT / 'tools/vt/dch_tail_fixture.py').read_bytes())
     assert len(manifest['capture_head']) == 40
     assert set(manifest['cases']) == set(generated)

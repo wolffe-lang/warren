@@ -6,7 +6,10 @@ import json
 from pathlib import Path
 import runpy
 
+import sys
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/vt'))
+from reference_environment import validate as capture_bindings
 BASE = ROOT / 'tests/vt/reference/checkpoints'
 
 
@@ -15,7 +18,7 @@ def check():
     generated = runpy.run_path(str(ROOT / 'tests/vt/probes/colour_and_checkpoints.py'))['cases']()
     assert manifest['schema'] == 1 and manifest['complete_dump_count'] == 11 and not manifest['errors']
     assert set(manifest['cases']) == set(generated)
-    assert manifest['pins_sha256'] == hashlib.sha256((ROOT / 'warren-oracle.toml').read_bytes()).hexdigest()
+    assert manifest['pins_sha256'] == capture_bindings(ROOT)['warren-oracle.toml']
     original = copy.deepcopy(manifest)
     original.pop('capture_head')
     original.pop('capture_manifest_sha256')

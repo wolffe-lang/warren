@@ -7,6 +7,8 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/vt'))
+from reference_environment import validate as capture_bindings
 sys.path.insert(0, str(ROOT / 'tests/vt'))
 sys.path.insert(0, str(ROOT / 'tools/oracle'))
 from d9_fixture import definitions, complex_bound, verify_background_delta
@@ -21,7 +23,7 @@ def check():
     assert manifest['schema'] == 1
     assert manifest['complete_dump_count'] == 37 and manifest['pen_status_count'] == 22
     assert not manifest['errors'] and not manifest['mixed_background_disagreements']
-    assert manifest['pins_sha256'] == hashlib.sha256((ROOT / 'warren-oracle.toml').read_bytes()).hexdigest()
+    assert manifest['pins_sha256'] == capture_bindings(ROOT)['warren-oracle.toml']
     assert manifest['tracer_sha256'] == hashlib.sha256((ROOT / 'tools/vt/repair_background_fixture.py').read_bytes()).hexdigest()
     assert set(manifest['cases']) == set(generated)
     captured = copy.deepcopy(manifest)

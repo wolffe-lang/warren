@@ -8,6 +8,8 @@ import runpy
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/vt'))
+from reference_environment import validate as capture_bindings
 sys.path.insert(0, str(ROOT / 'tools/oracle'))
 sys.path.insert(0, str(ROOT / 'tests/vt'))
 import run as oracle
@@ -25,7 +27,7 @@ def check():
     assert manifest['schema'] == 1 and manifest['terminal_process_budget'] == 56
     assert manifest['errors'] == []
     assert manifest['capture_head'] == 'c70c46ce8f675afb2d55ab86eaa27fa5545e056b'
-    assert manifest['pins_sha256'] == digest(ROOT / 'warren-oracle.toml')
+    assert manifest['pins_sha256'] == capture_bindings(ROOT)['warren-oracle.toml']
     captured = copy.deepcopy(manifest)
     for key in ('capture_head', 'pins_sha256', 'capture_manifest_sha256'):
         captured.pop(key)

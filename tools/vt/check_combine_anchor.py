@@ -12,6 +12,8 @@ from pathlib import Path
 import runpy
 import sys
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/vt'))
+from reference_environment import validate as capture_bindings
 for part in ('tools/oracle', 'tools/vt', 'tests/vt', 'tests/vt/probes'):
     sys.path.insert(0, str(ROOT / part))
 import run as oracle
@@ -91,7 +93,7 @@ def check():
         assert manifest['schema'] == 1 and manifest['terminal_process_budget'] == budget
         assert manifest['capture_head'].startswith(head) and len(manifest['capture_head']) == 40
         assert manifest['errors'] == (['ri-then-ht'] if group == 'followups' else [])
-        assert manifest['pins_sha256'] == hashlib.sha256((ROOT / 'warren-oracle.toml').read_bytes()).hexdigest()
+        assert manifest['pins_sha256'] == capture_bindings(ROOT)['warren-oracle.toml']
         assert set(manifest['cases']) == set(cases)
         captured = copy.deepcopy(manifest)
         for field in ('capture_head', 'pins_sha256', 'capture_manifest_sha256', 'support_files'):

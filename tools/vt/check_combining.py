@@ -7,6 +7,8 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/vt'))
+from reference_environment import validate as capture_bindings
 sys.path.insert(0, str(ROOT / 'tools/oracle'))
 sys.path.insert(0, str(ROOT / 'tests/vt'))
 import run as oracle
@@ -23,7 +25,7 @@ def check():
     assert manifest['schema'] == 1 and manifest['complete_dump_count'] == 8
     assert set(manifest['errors']) == set(FAILURES)
     assert set(manifest['cases']) == set(cases())
-    assert manifest['pins_sha256'] == hashlib.sha256((ROOT / 'warren-oracle.toml').read_bytes()).hexdigest()
+    assert manifest['pins_sha256'] == capture_bindings(ROOT)['warren-oracle.toml']
     captured = copy.deepcopy(manifest)
     captured.pop('capture_head')
     captured.pop('capture_manifest_sha256')
