@@ -8,7 +8,7 @@
     {
       "mode": "0644",
       "path": "cold.py",
-      "sha256": "ee00d88b16bbdbe81e3650138d4cf7b99eac81d3af2286220edbc81335c49c97"
+      "sha256": "b8fc6fbc7e6145c5ae5699243bdf251e1f4befb921320cfec16e92499d8c3e54"
     },
     {
       "mode": "0755",
@@ -18,7 +18,7 @@
     {
       "mode": "0644",
       "path": "selftest.py",
-      "sha256": "1d39bb296ac57b0b9831d3294004be28825b9891299bd6844f79e742c840562e"
+      "sha256": "da8827c7011ba7c466069add9d142929b085385b6154bfee9a40fee474014200"
     },
     {
       "mode": "0755",
