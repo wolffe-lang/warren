@@ -17,6 +17,37 @@ SPEC.loader.exec_module(COLD)
 
 
 class Witness(unittest.TestCase):
+    def test_preflight_uses_configured_engine_not_path(self):
+        manifest = (HERE / 'cold.manifest').read_text().splitlines()
+        declared = []
+        for line in manifest:
+            if line.startswith('step '):
+                for word in line.split():
+                    if word.startswith('tools='):
+                        declared.extend(word[6:].split(','))
+        unavailable = sorted(set(declared) & {'podman', 'slirp4netns', 'pasta'})
+        self.assertEqual(unavailable, [],
+                         'the recorder must not require engine/helper names on PATH when the dry calls COLD_ENGINE_REAL')
+        self.assertIn('check_source(source)', (HERE / 'cold.py').read_text())
+        self.assertIn('proxy_json(work, rig,', (HERE / 'cold.py').read_text())
+
+    def test_context_accepts_configured_pasta_not_slirp(self):
+        with tempfile.TemporaryDirectory(prefix='cold-pasta-') as temp:
+            env, _, _, _ = self.fixture(pathlib.Path(temp))
+            for network in ('pasta', 'pasta:--outbound-if4,test0,--outbound-if6,test0'):
+                env['COLD_BUILD_NETWORK'] = network
+                with patch.dict(os.environ, env, clear=True):
+                    try:
+                        actual = COLD.context()
+                    except ValueError as error:
+                        self.fail('the configured pasta mode was refused: ' + str(error))
+                    self.assertEqual(actual[-1], network)
+            for network in ('host', 'slirp4netns:outbound_addr=test0', 'pasta:--map-gw',
+                            'pasta:--outbound-if4,test0,--outbound-if6,other0'):
+                env['COLD_BUILD_NETWORK'] = network
+                with patch.dict(os.environ, env, clear=True), self.assertRaises(ValueError):
+                    COLD.context()
+
     def test_source_and_observed_acquisition_are_separate(self):
         order = COLD.recipe_order('RUN sh /pins/apt-retry 5 timeout $apt update;\n'
                                   'sh /pins/apt-retry 5 timeout $apt install --download-only ca-certificates;\n'
