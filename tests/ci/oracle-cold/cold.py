@@ -295,7 +295,7 @@ def pins():
     source, work, rig, _, _, _ = context()
     require((work / 'build.status').read_text().strip() == '0', 'cold build did not complete')
     require((work / 'artifact/oracle-image.tar').is_file(), 'the fresh output artifact is missing')
-    result = capture(['/bin/bash', str(source / 'tools/in-container')], source,
+    result = capture(['bash', str(source / 'tools/in-container')], source,
                      env_for(work, rig, 'pins'), work / 'pins.log')
     require(not (work / 'deadline.json').exists(), 'engine deadline during inspection')
     packages = source / 'target/oracle/oracle-packages.txt'

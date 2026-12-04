@@ -3,12 +3,12 @@
     {
       "mode": "0644",
       "path": "cold.manifest",
-      "sha256": "ea29ca609f0d4c6cbb8f3dfd1a3f1c1a5f522af9ad8a91c350f956b8a0dbb436"
+      "sha256": "2fb37c1f06a3565eae865454befa5dcde6516eb2affffceccc539b06d31d41c2"
     },
     {
       "mode": "0644",
       "path": "cold.py",
-      "sha256": "a4aa238fbfa0ac4785216cb2b3e63c3e92de01ef841cf1b66f15ae960cd340f2"
+      "sha256": "ee00d88b16bbdbe81e3650138d4cf7b99eac81d3af2286220edbc81335c49c97"
     },
     {
       "mode": "0755",
