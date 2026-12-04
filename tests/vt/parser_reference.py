@@ -13,6 +13,8 @@ import subprocess
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/vt'))
+from reference_environment import validate as capture_bindings
 sys.path.insert(0, str(ROOT / 'tools/oracle'))
 import screen  # noqa: E402
 
@@ -22,7 +24,7 @@ def main():
     manifest = json.loads((base / 'manifest.json').read_text())
     pins = tomllib.loads((ROOT / 'warren-oracle.toml').read_text())
     assert manifest['xterm_sha256'] == pins['xterm']['sha256']
-    assert manifest['packages_sha256'] == pins['container']['packages_sha256']
+    assert manifest['packages_sha256'] == capture_bindings(ROOT)['ci/packages.txt']
     names = set()
     for case in manifest['cases']:
         name = case['name']

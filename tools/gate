@@ -55,6 +55,8 @@ step fetch-retry-rows python3 -I tests/toolchain/fetch_retry_rows.py
 step version-generation-rows python3 -I tests/vt/version_generation.py
 step version-flag-rows python3 -I tests/vt/version_flag.py --self-test
 step version-generation python3 -I tools/vt/generate_version.py
+step reference-environment python3 -I tools/vt/reference_environment.py
+step reference-environment-rows python3 -I tests/vt/reference_environment_rows.py
 step frozen-references python3 -I tools/vt/check_references.py
 step frozen-checkpoints python3 -I tools/vt/check_checkpoints.py
 step inverse-reference python3 -I tools/vt/check_inverse.py

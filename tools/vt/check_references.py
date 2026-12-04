@@ -7,6 +7,8 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/vt'))
+from reference_environment import validate as capture_bindings
 sys.path.insert(0, str(ROOT / 'tests/vt'))
 from reference_inputs import inputs
 sys.path.insert(0, str(ROOT / 'tools/oracle'))
@@ -23,8 +25,7 @@ def digest(data):
 
 def build_index():
     result = {'schema': 1, 'capture_head': '2bb72fabbab74437e375fb8ee6c20d7b506157a6',
-              'pins': {name: digest((ROOT / name).read_bytes()) for name in
-                       ('warren-oracle.toml', 'ci/packages.txt', 'ci/oracle-binaries.lock')},
+              'pins': capture_bindings(ROOT),
               'fixture_setup_sha256': digest((ROOT / 'tests/vt/recording_setup.json').read_bytes()), 'suites': {}}
     sources = inputs()
     for suite, manifest in MANIFESTS.items():
