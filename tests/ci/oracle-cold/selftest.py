@@ -31,19 +31,20 @@ class Witness(unittest.TestCase):
         self.assertIn('check_source(source)', (HERE / 'cold.py').read_text())
         self.assertIn('proxy_json(work, rig,', (HERE / 'cold.py').read_text())
 
-    def test_context_accepts_configured_pasta_not_slirp(self):
+    def test_context_requires_ipv4_only_pasta(self):
         with tempfile.TemporaryDirectory(prefix='cold-pasta-') as temp:
             env, _, _, _ = self.fixture(pathlib.Path(temp))
-            for network in ('pasta', 'pasta:--outbound-if4,test0,--outbound-if6,test0'):
+            for network in ('pasta:--ipv4-only', 'pasta:--ipv4-only,--outbound-if4,test0'):
                 env['COLD_BUILD_NETWORK'] = network
                 with patch.dict(os.environ, env, clear=True):
                     try:
                         actual = COLD.context()
                     except ValueError as error:
-                        self.fail('the configured pasta mode was refused: ' + str(error))
+                        self.fail('the configured IPv4-only pasta mode was refused: ' + str(error))
                     self.assertEqual(actual[-1], network)
-            for network in ('host', 'slirp4netns:outbound_addr=test0', 'pasta:--map-gw',
-                            'pasta:--outbound-if4,test0,--outbound-if6,other0'):
+            for network in ('host', 'slirp4netns:outbound_addr=test0', 'pasta', 'pasta:--map-gw',
+                            'pasta:--outbound-if4,test0,--outbound-if6,test0',
+                            'pasta:--ipv4-only,--outbound-if4,test0,--outbound-if6,test0'):
                 env['COLD_BUILD_NETWORK'] = network
                 with patch.dict(os.environ, env, clear=True), self.assertRaises(ValueError):
                     COLD.context()
