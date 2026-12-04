@@ -1,0 +1,16 @@
+floor 35
+rig qualify.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/qualify.manifest
+rig producer.json committed=../../..:HEAD:tests/ci/oracle-fixed/producer.json
+rig cold.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/cold.manifest
+rig linux.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/linux.manifest
+rig native.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/native.manifest
+rig fixed.py committed=../../..:HEAD:tests/ci/oracle-fixed/fixed.py
+rig engine.sh committed=../../..:HEAD:tests/ci/oracle-fixed/engine.sh
+rig take.sh committed=../../..:HEAD:tests/ci/oracle-fixed/take.sh
+rig selftest.py committed=../../..:HEAD:tests/ci/oracle-fixed/selftest.py
+rig transfer.json committed=../../..:HEAD:tests/ci/oracle-fixed/transfer.json
+rig ../oracle-cold/cold.py committed=../../..:HEAD:tests/ci/oracle-cold/cold.py
+step oracle-fixed-inputs tools=python3,git script=fixed.py interp=python3 -- inputs
+step oracle-fixed-imported-image needs=oracle-fixed-inputs tools=python3,bash script=fixed.py interp=python3 -- imported-pins
+step oracle-fixed-restored-image needs=oracle-fixed-imported-image tools=python3,bash script=fixed.py interp=python3 -- restored-pins
+step oracle-fixed-qualified-proof needs=oracle-fixed-imported-image,oracle-fixed-restored-image tools=python3 script=fixed.py interp=python3 -- verify-cold

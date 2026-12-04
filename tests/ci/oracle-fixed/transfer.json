@@ -3,22 +3,32 @@
     {
       "mode": "0644",
       "path": "tests/ci/oracle-fixed/cold.manifest",
-      "sha256": "0dd11eab86b031b5d0acfe428f9e58b702acd960c30a64f7dcf5cb53bae14428"
+      "sha256": "97bf2551b5c4595d71aa23dc3f2e057a595d3f011eb944b0c9c2b4e363ac7d30"
     },
     {
       "mode": "0644",
       "path": "tests/ci/oracle-fixed/linux.manifest",
-      "sha256": "c3008d6752343191458b91c861cfc4742274a78ff61a9e9d1c64a7e8b8921534"
+      "sha256": "8170095050453610b9488c87551fc1405f0acc5f186463c91535cb9c1144525c"
     },
     {
       "mode": "0644",
       "path": "tests/ci/oracle-fixed/native.manifest",
-      "sha256": "4a21833d366ecc05bd1e92b215a714d512e648ce05d04500070486ef4b032b0b"
+      "sha256": "5b7be1bf3b3d0e632bfbdab079851ca16a485e1ab4a8e84bfa5e957895e430da"
+    },
+    {
+      "mode": "0644",
+      "path": "tests/ci/oracle-fixed/qualify.manifest",
+      "sha256": "a86dd556f6b4f4e7606de41e8f2ff2b7c13778296a25ac0157e05faa7fae9f3b"
+    },
+    {
+      "mode": "0644",
+      "path": "tests/ci/oracle-fixed/producer.json",
+      "sha256": "774e8ca4760e1996e3d6e393916e75993684678e38bbb68cf49d70f9b3f2360a"
     },
     {
       "mode": "0644",
       "path": "tests/ci/oracle-fixed/fixed.py",
-      "sha256": "1ea555bcc4272cb5d6d54612eccd6280c59da94b92721d80b40515cd44129fbf"
+      "sha256": "66ecaeab1a0ea31a950459fbe3a22ccc533dd284473dcab21dc7037335e150ab"
     },
     {
       "mode": "0755",
@@ -28,12 +38,12 @@
     {
       "mode": "0755",
       "path": "tests/ci/oracle-fixed/take.sh",
-      "sha256": "d31af1d2210df8224aa443fa9a4d823851b0a1d32c3a9cb564ae037c6308e901"
+      "sha256": "7ad119b227a999f0da00dbdc5dacbb410fa2f639133bdf41e97bfd0dea7995cf"
     },
     {
       "mode": "0644",
       "path": "tests/ci/oracle-fixed/selftest.py",
-      "sha256": "0ab491b273a5c954177d951ecf730b94d3261d1d3c7c41df02d472cf7ccab1b7"
+      "sha256": "6626cd7ad01c28eeb95fe6d70c4359a9187cb41ced07373645cc3bc8c9cb06e0"
     },
     {
       "mode": "0644",

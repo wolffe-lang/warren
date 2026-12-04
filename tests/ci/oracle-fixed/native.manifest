@@ -1,4 +1,6 @@
 floor 15
+rig qualify.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/qualify.manifest
+rig producer.json committed=../../..:HEAD:tests/ci/oracle-fixed/producer.json
 rig native.manifest committed=../../..:HEAD:tests/ci/oracle-fixed/native.manifest
 rig fixed.py committed=../../..:HEAD:tests/ci/oracle-fixed/fixed.py
 rig ../oracle-cold/cold.py committed=../../..:HEAD:tests/ci/oracle-cold/cold.py

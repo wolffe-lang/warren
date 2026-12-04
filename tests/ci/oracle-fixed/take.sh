@@ -3,8 +3,8 @@
 set -euo pipefail
 umask 022
 : "${COLD_SOURCE:?}" "${COLD_WORK:?}" "${COLD_RIG:?}" "${COLD_OUT:?}" "${COLD_SOURCE_HEAD:?}"
-: "${COLD_RECORDER:?}" "${COLD_AUDIT:?}" "${COLD_TRANSFER_ROOT:?}" "${COLD_KIND:?cold or linux}"
-case "$COLD_KIND" in cold) manifest=cold.manifest; dry=dry;; linux) manifest=linux.manifest; dry=ready;; *) exit 64;; esac
+: "${COLD_RECORDER:?}" "${COLD_AUDIT:?}" "${COLD_TRANSFER_ROOT:?}" "${COLD_KIND:?cold, qualify or linux}"
+case "$COLD_KIND" in cold) manifest=cold.manifest; dry=dry;; qualify) manifest=qualify.manifest; dry=dry;; linux) manifest=linux.manifest; dry=ready;; *) exit 64;; esac
 mkdir -p "$COLD_OUT/home" "$COLD_OUT/tmp"
 export HOME="$COLD_OUT/home" TMPDIR="$COLD_OUT/tmp" SHELL=/bin/sh ENV= BASH_ENV=
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
