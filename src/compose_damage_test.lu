@@ -17,6 +17,7 @@
 //! generation makes it); after each move and title the repainted owner map
 //! and border cells equal a whole paint.
 use std.env
+use std.mem.budget
 use std.time
 use layout
 use server
@@ -963,13 +964,48 @@ fn median(xs: List[int]) -> int {
     v[v.len / 2]
 }
 
+// Compare the actual property functions at one and two rounds in fresh
+// bounded regions. Counts remain tier-local; the assertion is lifetime,
+// not a payload-derived byte constant or a reduced correctness workload.
+fn round_charge(kind: str, rounds: int) -> int {
+    var charge = 0
+    region measured(cap: 67108864) {
+        let before = budget.charged(measured)
+        let ok = if kind == "damage" {
+            damage_agrees(rounds, 1)
+        } else {
+            floats_agree(rounds, 1, kind == "shadows")
+        }
+        assert(ok, "compose-rounds-correctness")
+        charge = budget.charged(measured) - before
+    }
+    charge
+}
+
+fn round_lifetime(kind: str) -> int {
+    if kind != "damage" && kind != "floats" && kind != "shadows" { return 2 }
+    let base = round_charge(kind, 0)
+    let one = round_charge(kind, 1)
+    let two = round_charge(kind, 2)
+    print(
+        "COMPOSE-ROUND-LIFETIME kind={kind} zero={base} one={one} two={two} extra-round-charge={two - one} region-cap=67108864",
+    )
+    if two != one {
+        print("FAIL compose-rounds-peak kind={kind} another round retains {two - one} ledger units")
+        return 1
+    }
+    print("PASS compose-rounds-peak kind={kind} no-charge-retained-between-rounds")
+    0
+}
+
 fn main() -> int {
+    let args = env.args()
+    if args.len == 2 && args[0] == "--round-lifetime" { return round_lifetime(args[1]) }
     test_a_whole_image_reads_each_cell_once()
     test_one_cell_reads_one()
     test_a_redraw_reads_its_rows()
     test_no_new_damage_reads_nothing()
     test_another_sessions_pane_limits_nothing()
-    let args = env.args()
     var rounds = 1
     if args.len > 0 { rounds = args[0].to_int() else 1 }
     var reads = true
