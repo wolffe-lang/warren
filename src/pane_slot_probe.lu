@@ -1,0 +1,146 @@
+//! member: false
+//! Bounded PR3 baseline: actual idle_pane construction, current push versus
+//! explicit transfer, useful input reservation and fresh-process RSS shapes.
+//! Ledger values are observations per tier, never byte-count goldens.
+
+use std.env
+use std.mem.budget
+use server
+
+const SLOT_CAP: int = 67108864
+
+fn direct_charge() -> int {
+    var charged = 0
+    region direct(cap: SLOT_CAP) {
+        let before = budget.charged(direct)
+        let pane = server.idle_pane(80, 24)
+        charged = budget.charged(direct) - before
+        assert(pane.screen.primary.cells.len == 1920 && pane.screen.alternate.cells.len == 1920)
+        assert(pane.screen.history.used == 0)
+    }
+    charged
+}
+
+// The current server expression is kept verbatim in the plain branch.
+// Each call has a fresh region, with list backing reserved before the read.
+fn slots_charge(style: str, n: int, fill: bool) -> int {
+    var construction = 0
+    var input_charge = 0
+    var checked = 0
+    region slots(cap: SLOT_CAP) {
+        var panes = List[server.Pane]()
+        (mut panes).reserve(n)
+        let before = budget.charged(slots)
+        var i = 0
+        while i < n {
+            if style == "plain" || style == "inplace" {
+                (mut panes).push(server.idle_pane(80, 24))
+            } else {
+                var pane = server.idle_pane(80, 24)
+                if style == "unreserved" { pane.input = List[byte]() }
+                (mut panes).push(take pane)
+            }
+            if style == "inplace" { (mut panes[i].input).reserve(server.INPUT_QUEUE) }
+            assert(
+                panes[i].screen.primary.cells.len == 1920 &&
+                    panes[i].screen.alternate.cells.len == 1920,
+            )
+            assert(panes[i].screen.history.used == 0)
+            i += 1
+        }
+        construction = budget.charged(slots) - before
+        let stable = budget.charged(slots)
+        if fill {
+            i = 0
+            while i < n {
+                var k = 0
+                while k < server.INPUT_QUEUE {
+                    (mut panes[i].input).push((k % 251) as byte)
+                    k += 1
+                }
+                panes[i].in_len = server.INPUT_QUEUE
+                k = 0
+                while k < server.INPUT_QUEUE {
+                    assert(panes[i].input[k] as int == k % 251, "pane-slot-input-bytes")
+                    k += 1
+                }
+                assert(
+                    panes[i].input.len == server.INPUT_QUEUE &&
+                        panes[i].in_len == server.INPUT_QUEUE,
+                )
+                checked += panes[i].input.len
+                i += 1
+            }
+        }
+        input_charge = budget.charged(slots) - stable
+        // Keep every constructor's cells useful, rather than measuring a
+        // discarded value. RSS is measured outside by the small C parent.
+        var useful = 0
+        i = 0
+        while i < n {
+            useful += panes[i].screen.primary.cells.len + panes[i].screen.alternate.cells.len
+            i += 1
+        }
+        assert(useful == n * 3840)
+    }
+    print(
+        "SLOT-MEASURE style={style} panes={n} construction-charged={construction} input-charged={input_charge} useful-input-bytes={checked} region-cap={SLOT_CAP}",
+    )
+    if fill { return input_charge }
+    construction
+}
+
+fn main() -> int {
+    let args = env.args()
+    if args.len < 2 || args.len > 3 {
+        eprint(
+            "usage: pane_slot_probe charge|input|owner|rss plain|take|inplace|unreserved [0..32]",
+        )
+        return 2
+    }
+    let kind = args[0]
+    let style = args[1]
+    let n = if args.len == 3 then (args[2].to_int() else 0 - 1) else 1
+    if n < 0 ||
+        n > 32 ||
+        style != "plain" && style != "take" && style != "inplace" && style != "unreserved" {
+        return 2
+    }
+    if kind == "input" {
+        if n == 0 { return 2 }
+        let extra = slots_charge(style, n, true)
+        if extra != 0 {
+            print(
+                "FAIL pane-slot-input-reserved style={style} panes={n} charged={extra} after complete verified queue fill",
+            )
+            return 1
+        }
+        print(
+            "PASS pane-slot-input-reserved style={style} panes={n} verified-bytes={n * server.INPUT_QUEUE} input-charge=0",
+        )
+        return 0
+    }
+    if kind == "owner" {
+        if n == 0 { return 2 }
+        let direct = direct_charge()
+        let reference = slots_charge("take", n, false)
+        let actual = slots_charge(style, n, false)
+        print("SLOT-OWNER direct={direct} reference-take={reference} actual={actual} panes={n}")
+        if actual > reference {
+            print(
+                "FAIL pane-slot-single-owner style={style} charged={actual} exceeds measured explicit-transfer={reference}",
+            )
+            return 1
+        }
+        print(
+            "PASS pane-slot-single-owner style={style} panes={n} no-charge-beyond-transfer-reference",
+        )
+        return 0
+    }
+    if kind == "charge" || kind == "rss" {
+        let total = slots_charge(style, n, false)
+        print("PASS pane-slot-baseline kind={kind} style={style} panes={n} charged={total}")
+        return 0
+    }
+    2
+}

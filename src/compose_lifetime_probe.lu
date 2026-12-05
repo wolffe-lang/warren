@@ -1,0 +1,122 @@
+//! member: false
+//! Bounded ownership baseline for compose: persistent shadow/pane/session
+//! state is warmed before temporary forced frames are measured. The named
+//! ledger excludes root string materialisation and is not an RSS proxy.
+
+use std.env
+use std.mem.budget
+use server
+use vt
+
+const OUTER_CAP: int = 67108864
+
+const TURN_CAP: int = 8388608
+
+fn frame(
+    mut shadow: server.Shadow,
+    panes: List[server.Pane],
+    session: server.Session,
+    seq: int,
+) -> int {
+    let cursor: List[int] = [1, 1, 0, 1]
+    let wire = server.compose_frame(
+        mut shadow,
+        panes,
+        session,
+        List[vt.Cell](),
+        vt.new_view(),
+        0 - 1,
+        seq,
+        true,
+        false,
+        List[int](),
+        cursor,
+    )
+    assert(wire.len > 0, "compose-turn-produced-frame")
+    assert(shadow.cells.len == 2080 && shadow.cells[0].base == 32, "compose-turn-persistent-shadow")
+    wire.len
+}
+
+fn main() -> int {
+    let args = env.args()
+    if args.len < 1 || args.len > 2 {
+        eprint("usage: compose_lifetime_probe scoped|unscoped [1..64]")
+        return 2
+    }
+    let scoped = args[0] == "scoped"
+    if !scoped && args[0] != "unscoped" { return 2 }
+    let rounds = if args.len == 2 then (args[1].to_int() else 0 - 1) else 32
+    if rounds < 1 || rounds > 64 { return 2 }
+    var grown = 0
+    var live_delta = 0
+    var produced = 0
+    var high_turn = 0
+    let initial = budget.live()
+    region parent(cap: OUTER_CAP) {
+        var session = server.idle_session()
+        session.live = true
+        session.cols = 80
+        session.rows = 26
+        var i = 0
+        while i < 1920 { (mut session.owner).push(0); i += 1 }
+        var pane = server.idle_pane(80, 24)
+        pane.live = true
+        pane.ended = false
+        pane.id = 1
+        pane.session = 0
+        pane.gen = 1
+        pane.shown = true
+        pane.at_col = 1
+        pane.at_row = 1
+        var panes = List[server.Pane]()
+        (mut panes).push(take pane)
+        var shadow = server.no_shadow()
+        let warm_one = frame(mut shadow, panes, session, 1)
+        let warm_two = frame(mut shadow, panes, session, 2)
+        assert(warm_one > 0 && warm_two > 0)
+        let stable = budget.charged(parent)
+        let live_before = budget.live()
+        i = 0
+        while i < rounds {
+            if scoped {
+                region turn(cap: TURN_CAP) {
+                    produced += frame(mut shadow, panes, session, i + 3)
+                    let charge = budget.charged(turn)
+                    if charge > high_turn { high_turn = charge }
+                }
+            } else {
+                produced += frame(mut shadow, panes, session, i + 3)
+            }
+            i += 1
+        }
+        grown = budget.charged(parent) - stable
+        live_delta = budget.live() - live_before
+        assert(shadow.cells.len == 2080 && panes[0].screen.primary.cells.len == 1920)
+    }
+    let remaining = budget.live() - initial
+    print(
+        "COMPOSE-LIFETIME scoped={scoped} frames={rounds} wire-bytes={produced} parent-grown={grown} live-after-turns-delta={live_delta} high-turn-charge={high_turn} after-parent-delta={remaining} parent-cap={OUTER_CAP} turn-cap={TURN_CAP}",
+    )
+    if remaining != 0 {
+        print("FAIL compose-turn-retained region contribution remained after parent ended")
+        return 1
+    }
+    if scoped && (grown != 0 || live_delta != 0) {
+        print(
+            "FAIL compose-turn-retained scoped work grew warmed persistent state or retained a turn",
+        )
+        return 1
+    }
+    if !scoped && grown <= 0 {
+        print(
+            "FAIL compose-unscoped-control no allocation growth was observed; control is not sensitive",
+        )
+        return 1
+    }
+    if scoped {
+        print("PASS compose-turn-retained warmed-state-stable turn-storage-reclaimed")
+    } else {
+        print("PASS compose-unscoped-control disposable-output-accumulates relation-only")
+    }
+    0
+}
