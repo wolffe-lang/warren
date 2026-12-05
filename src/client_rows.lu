@@ -427,7 +427,7 @@ fn teardown_fixture(warren: str, name: str, pending: bool) -> Run ! {io, invalid
             var bytes = List[byte]()
             var i = 0
             while i < 131072 { (mut bytes).push(88 as byte); i += 1 }
-            var output = pty.slave
+            var output = copy pty.slave
             fs.write_chunk(mut output, bytes) else |_| { process.exit(124) }
             fs.write_text(files + "-writer-finished", "131072") else |_| { process.exit(123) }
         }
