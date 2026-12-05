@@ -105,6 +105,8 @@ step fresh-reference-bound-rows python3 -I tests/vt/fresh_expectation_rows.py
 step dch-tail-rows python3 -I tests/vt/dch_tail_rows.py
 step canonical-rig-rows python3 -I tests/vt/rig_rows.py
 step gate-peak-bound-rows python3 -I tests/vt/gate_peak_bound_rows.py
+step compose-peak-policy-rows python3 -I tests/vt/compose_peak_policy_rows.py
+step allocation-controller-rows python3 -I tests/vt/allocation_controller_rows.py
 step corpus-digests corpus_digests
 [ "$mode" != unit ] || exit 0
 case "$mode" in macos|linux) ;; *) echo 'FAIL gate-mode'; exit 2 ;; esac
@@ -256,7 +258,12 @@ step compose-build "$WOLF" build --deny-warnings src/compose_rows.lu -o "$root/t
 # peak_bound.py names a peak past its bound.
 #   compose-native: Linux 236,892,160, macOS 238,698,496 bytes (2026-11-21: 183,504,896 and 183,631,872) -> 701 MiB, 0.32 of it
 step compose-native python3 -I tools/vt/peak_bound.py --name compose-native --bound 735051776 -- "$root/target/native/measure-child" "$root/target/native/compose-rows"
+step pane-slot-probe-build "$WOLF" build --deny-warnings src/pane_slot_probe.lu -o "$root/target/native/pane-slot-probe"
+step compose-lifetime-probe-build "$WOLF" build --deny-warnings src/compose_lifetime_probe.lu -o "$root/target/native/compose-lifetime-probe"
 step compose-damage-build "$WOLF" build --deny-warnings src/compose_damage_test.lu -o "$root/target/native/compose-damage"
+step allocation-rows python3 -I tests/vt/allocation_rows.py --slot "$root/target/native/pane-slot-probe" \
+  --life "$root/target/native/compose-lifetime-probe" --compose "$root/target/native/compose-damage" \
+  --measure "$root/target/native/measure-child" --wolf "$WOLF" --lupin "$LUPIN"
 #   compose-damage-native: unchanged 12-round workload, both float/shadow variants;
 #   2026-12-05 old/new fresh-process takes are in tests/vt/compose_lifetime_takes.json.
 #   New maximum: Linux 42,209,280, macOS 43,220,992 bytes; four times the
