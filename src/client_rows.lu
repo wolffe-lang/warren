@@ -260,17 +260,6 @@ fn pump(mut r: Run, ms: int) {
                 r.status = st.trim().to_int() else 0 - 1
             }
         }
-        if false {
-            var seen = false
-            let c = process.poll() else |_| {
-                seen = true
-                return
-            }
-            if !seen && c.changed && c.child.slot == r.slot && !process.is_stopped(c.status) {
-                r.ended = true
-                r.status = c.status.value
-            }
-        }
         if now_ms() >= until { return }
     }
 }
@@ -351,43 +340,49 @@ fn stop_server() {
 }
 
 // Let the session leader go (the row has read what it needed) and reap it.
-fn release(r: Run) {
+fn release(mut r: Run) {
     fs.write_text(r.files + "-done", "1") else |_| {}
-    let t0 = now_ms()
-    let before = process.pid(process.Child { slot: r.slot }) else 0 - 1
-    let published = fs.exists(r.files + "-status")
-    print(
-        "MEASURE client-release files={r.files} leader={r.leader_pid} slot={r.slot} before-pid={before} cached={r.leader_collected} status-file={published} output-bytes={r.out.len}",
-    )
-    var first = true
-    while now_ms() - t0 < 5000 {
-        let c = process.poll() else {
-            print("MEASURE client-release poll=io elapsed-ms={now_ms() - t0}")
-            return
-        }
-        if first {
-            print(
-                "MEASURE client-release first-poll changed={c.changed} slot={c.child.slot} status={c.status.value} live={c.live}",
-            )
-            first = false
-        }
-        if c.changed && c.child.slot == r.slot {
-            print("MEASURE client-release collected={c.status.value} elapsed-ms={now_ms() - t0}")
-            return
-        }
-        if !c.changed { time.sleep(time.millis(10)) }
+    if r.leader_collected {
+        print("MEASURE client-release cached-status={r.leader_status} leader={r.leader_pid}")
+        return
     }
-    let after = process.pid(process.Child { slot: r.slot }) else 0 - 1
-    let published_after = fs.exists(r.files + "-status")
-    print(
-        "MEASURE client-release timeout-ms={now_ms() - t0} after-pid={after} status-file={published_after}",
-    )
+    let t0 = now_ms()
+    while now_ms() - t0 < 5000 {
+        // The client may still be completing its last terminal write, and
+        // on macOS even the leader's exit can wait behind undrained output.
+        // A status file describes the client, not collection of the leader.
+        pump(mut r, 10)
+        let c = process.poll() else { break }
+        if c.changed && c.child.slot == r.slot && !process.is_stopped(c.status) {
+            r.leader_collected = true
+            r.leader_status = c.status.value
+            print(
+                "MEASURE client-release collected={r.leader_status} elapsed-ms={now_ms() - t0} output-bytes={r.out.len}",
+            )
+            return
+        }
+        if !c.changed { time.sleep(time.millis(1)) }
+    }
+    // Preserve a row failure even on hosts with no /proc. Safety cleanup is
+    // never a successful timely release, and only targets this owned child.
+    fs.write_text(
+        "client-release-failure",
+        "leader {r.leader_pid} was not collected within the release bound",
+    ) else |_| {}
+    var child = process.Child { slot: r.slot }
+    process.kill(mut child) else |_| {}
+    let status = process.wait_status(take child) else 0 - 512
+    if status != 0 - 512 {
+        r.leader_collected = true
+        r.leader_status = status
+    }
 }
 
 fn close_quiet(r: Run) {
-    release(r)
-    fs.close(take copy r.master) else |_| {}
-    fs.close(take copy r.slave) else |_| {}
+    var owned = r
+    release(mut owned)
+    fs.close(take copy owned.master) else |_| {}
+    fs.close(take copy owned.slave) else |_| {}
 }
 
 fn close_run(r: Run) {
@@ -478,7 +473,7 @@ fn row_teardown_already_reaped(warren: str) -> str {
         return "fixture leader was not collected before release"
     }
     let t0 = now_ms()
-    release(r)
+    release(mut r)
     let elapsed = now_ms() - t0
     let still_owned = process.pid(process.Child { slot: r.slot }) else 0 - 1
     fs.close(take copy r.master) else |_| {}
@@ -495,7 +490,7 @@ fn row_teardown_already_reaped(warren: str) -> str {
 fn row_teardown_output_pending(warren: str) -> str {
     var r = teardown_fixture(warren, "teardown-output", true) else |e| { return "fixture: {e}" }
     let t0 = now_ms()
-    release(r)
+    release(mut r)
     let elapsed = now_ms() - t0
     let still_owned = process.pid(process.Child { slot: r.slot }) else 0 - 1
     let written = fs.read_text(r.files + "-writer-finished") else ""
@@ -516,6 +511,9 @@ fn row_teardown_output_pending(warren: str) -> str {
         return "release did not collect the controlled leader {still_owned}; took {elapsed} ms"
     }
     if written != "131072" { return "the controlled output was abandoned: '{written}'" }
+    if !r.leader_collected || r.leader_status != 23 {
+        return "the actual leader status was not retained: {r.leader_status}"
+    }
     if elapsed >= 1000 { return "release took {elapsed} ms, expected less than one second" }
     ""
 }
@@ -695,7 +693,7 @@ fn after_row() -> str {
         left = leftovers()
     }
     if left.len > 0 { return "left running after the row:" + left }
-    ""
+    fs.read_text("client-release-failure") else ""
 }
 
 fn row_kill_reported(warren: str) -> str {
@@ -727,7 +725,7 @@ fn row_terminal_gone(warren: str) -> str {
     }
     let trace = fs.read_text(r.files + "-trace") else ""
     let bound = fs.read_text(r.files + "-bound") else ""
-    release(r)
+    release(mut r)
     fs.close(take copy r.slave) else |_| {}
     stop_server()
     if status.len == 0 {
@@ -1051,7 +1049,7 @@ fn row_second_client(warren: str) -> str {
         status = fs.read_text(c.files + "-status") else ""
         if status.len == 0 { pump(mut a, 20) }
     }
-    release(c)
+    release(mut c)
     fs.close(take copy c.slave) else |_| {}
     if status.len == 0 {
         close_run(a)
@@ -1102,7 +1100,7 @@ fn row_server_outlives_client(warren: str) -> str {
         status = fs.read_text(a.files + "-status") else ""
         if status.len == 0 { time.sleep(time.millis(20)) }
     }
-    release(a)
+    release(mut a)
     fs.close(take copy a.slave) else |_| {}
     if status.len == 0 {
         stop_server()
@@ -2266,6 +2264,7 @@ fn main() -> int {
     }
     var failed = 0
     for name in rows {
+        fs.remove("client-release-failure") else |_| {}
         let t0 = now_ms()
         var why = run_row(args[0], name)
         // Nothing a row started may outlive it.
