@@ -25,6 +25,16 @@ class AllocationController(unittest.TestCase):
                            (1, 'FAIL pane-slot-single-owner\nFAIL unrelated\n')]:
             with self.assertRaises(ValueError): ROWS.check_observation(code, text, 'pane-slot-single-owner', negative=True)
 
+    def test_default_gate_executes_the_controller_and_its_real_programs(self):
+        text = (ROOT / 'tools/gate').read_text()
+        self.assertEqual(text.count('step allocation-rows python3 -I tests/vt/allocation_rows.py '), 1)
+        for required in ('step pane-slot-probe-build ', 'step compose-lifetime-probe-build ',
+                         '--slot "$root/target/native/pane-slot-probe"',
+                         '--life "$root/target/native/compose-lifetime-probe"',
+                         '--compose "$root/target/native/compose-damage"',
+                         '--measure "$root/target/native/measure-child"'):
+            self.assertIn(required, text)
+
     def observations(self, broken=False):
         rows = []
         for style, slope in [('plain', 200 if broken else 100), ('take', 100), ('copy', 200)]:
