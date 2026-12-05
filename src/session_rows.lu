@@ -3420,13 +3420,17 @@ fn start_with_stand_in(mut r: Rig, stand_in: str, pane_command: str) -> str {
 // The machine named `box.example.com`: a report naming `box` (the short
 // name for the long) is taken, then one naming `box.other.org` is not.
 fn row_host_name_stand_in(mut r: Rig) -> str {
+    host_name_positive(mut r, "echo box.example.com")
+}
+
+fn host_name_positive(mut r: Rig, stand_in: str) -> str {
     let told = beside(r, "told")
     let other = beside(r, "other")
     fs.create_dir_all(told) else |e| { return "mkdir: {e}" }
     fs.create_dir_all(other) else |e| { return "mkdir: {e}" }
     let script = beside(r, "osc7.sh")
     fs.write_text(script, osc7_report("box", told) + osc7_report("box.other.org", other) + "printf 'SENT\\n'; exec /bin/sh\n") else |e| { return "the script: {e}" }
-    let why = start_with_stand_in(mut r, "echo box.example.com", "/bin/sh " + script)
+    let why = start_with_stand_in(mut r, stand_in, "/bin/sh " + script)
     if why.len > 0 { return why }
     var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
     if !client.until_text(mut a, "SENT", 5000) { return "the pane printed nothing: " + client.screen_text(a) }
@@ -3439,6 +3443,10 @@ fn row_host_name_stand_in(mut r: Rig) -> str {
 // 4 s of starting, a report naming the machine is not taken (the server
 // has no name for it), and one naming `localhost` still is.
 fn host_name_fails(mut r: Rig, stand_in: str, label: str) -> str {
+    host_name_failure_control(mut r, stand_in, label, false)
+}
+
+fn host_name_failure_control(mut r: Rig, stand_in: str, label: str, leave_running: bool) -> str {
     let named = beside(r, "named")
     let loopback = beside(r, "loopback")
     fs.create_dir_all(named) else |e| { return "mkdir: {e}" }
@@ -3458,7 +3466,7 @@ fn host_name_fails(mut r: Rig, stand_in: str, label: str) -> str {
     let w = until_cwd(r, "p1", loopback + "|osc7")
     client.hang_up(mut a)
     if w.len > 0 { return "{label}: " + w }
-    let _s = stop_server(mut r)
+    if !leave_running { let _s = stop_server(mut r) }
     ""
 }
 
@@ -3469,6 +3477,61 @@ fn row_host_name_stand_in_fails(mut r: Rig) -> str {
     let fails = host_name_fails(mut r, "exit 3", "exits")
     if fails.len > 0 { return fails }
     host_name_fails(mut r, "exec sleep 30", "never-ends")
+}
+
+// A positive result must carry the exact learnt name and retained setup
+// timing, not merely a directory that happened to match.
+fn row_host_name_observed(mut r: Rig) -> str {
+    let trace = beside(r, "hostname-trace")
+    let timing = beside(r, "hostname-timing")
+    fs.remove(trace) else |_| {}
+    fs.remove(timing) else |_| {}
+    let why = host_name_positive(mut r, "echo box.example.com")
+    if why.len > 0 { return why }
+    let learnt = fs.read_text(trace) else ""
+    if !learnt.contains("host name 'box.example.com'") { return "hostname-setup expected observed stand-in name; retained trace: '{learnt}'" }
+    let measured = fs.read_text(timing) else ""
+    if !measured.contains("startup-ms=") || !measured.contains("helper-start-ms=") {
+        return "hostname-setup helper/startup timing was not retained: '{measured}'"
+    }
+    ""
+}
+
+// An injected missed deadline reproduces the wrong-directory branch, not
+// the historical flake's unobserved cause. It must be diagnosed before OSC7.
+fn row_host_name_setup_deadline(mut r: Rig) -> str {
+    fs.remove(beside(r, "hostname-trace")) else |_| {}
+    fs.remove(beside(r, "hostname-timing")) else |_| {}
+    let why = host_name_positive(mut r, "exec sleep 30")
+    print("MEASURE host-name-setup-deadline diagnosis='{why}'")
+    if !why.starts_with("hostname-setup") { return "missed hostname deadline was not a setup diagnosis: " + why }
+    let trace = fs.read_text(beside(r, "hostname-trace")) else ""
+    if !trace.contains("host name ''") { return "the timeout's empty learnt name was not retained: '{trace}'" }
+    if !why.contains("startup-ms=") || !why.contains("helper-start-ms=") { return "setup failure omitted helper/startup timing: " + why }
+    ""
+}
+
+// The pid is published by this row's helper before exec sleep: kill -0
+// must find neither a running helper nor its unreaped zombie after startup.
+fn row_host_name_timeout_fallback(mut r: Rig) -> str {
+    let pid_file = beside(r, "hostname-pid")
+    fs.remove(pid_file) else |_| {}
+    fs.remove(beside(r, "hostname-trace")) else |_| {}
+    let why = host_name_failure_control(mut r, "echo $$ > '" + pid_file + "'; exec sleep 30", "timeout-control", true)
+    if why.len > 0 { return why }
+    let text = fs.read_text(pid_file) else ""
+    let pid = text.trim().to_int() else 0
+    if pid <= 0 { return "hostname helper did not publish its actual pid" }
+    var probe = process.command("/bin/kill")
+    process.push_arg(mut probe, "-0")
+    process.push_arg(mut probe, "{pid}")
+    var child = process.start(probe) else |e| { return "helper existence probe: {e}" }
+    let status = process.wait_status(take child) else 0 - 1
+    if status == 0 { return "timed-out hostname helper {pid} is still running or unreaped" }
+    if status != 1 { return "helper existence probe ended {status}, not its absent-pid status" }
+    let trace = fs.read_text(beside(r, "hostname-trace")) else ""
+    if !trace.contains("host name ''") { return "hostname timeout fallback lacked retained empty-name trace" }
+    ""
 }
 
 // `-- CMD` runs CMD with its words as given: no shell joins and splits
@@ -4603,6 +4666,9 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "split-reported-file" { why = row_split_reported_file(mut r) }
     else if name == "host-name-this-host" { why = row_host_name_this_host(mut r) }
     else if name == "host-name-stand-in" { why = row_host_name_stand_in(mut r) }
+    else if name == "host-name-stand-in-observed" { why = row_host_name_observed(mut r) }
+    else if name == "host-name-setup-deadline" { why = row_host_name_setup_deadline(mut r) }
+    else if name == "host-name-timeout-fallback" { why = row_host_name_timeout_fallback(mut r) }
     else if name == "host-name-stand-in-fails" { why = row_host_name_stand_in_fails(mut r) }
     else if name == "runtime-dir-run-user" { why = row_runtime_dir_run_user(r) }
     else if name == "split-runs-command" { why = row_split_runs_command(mut r) }
@@ -4635,7 +4701,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big".split(" ") {
         (mut x).push(n)
     }
     x
