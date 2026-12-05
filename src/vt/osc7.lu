@@ -95,6 +95,9 @@ fn local_host_named(pane: Vt, from: int, to: int) -> bool {
     let local_label = local_label_end(pane)
     if label == to && local_label < n { return payload_is_local(pane, from, to, local_label) }
     if label < to && local_label == n { return payload_is_local(pane, from, label, n) }
+    if local_label == label - from {
+        return payload_is_local(pane, from, label, local_label)
+    }
     false
 }
 
