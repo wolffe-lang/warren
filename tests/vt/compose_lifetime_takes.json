@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "wolf_rev": "95e4053fc4cb818e18454057bc5557f75d5571c3",
+  "std_rev": "d58f9e1ce3af39b65a1502db21c7e6656b9f2b64",
+  "baseline_head": "b429861656bd252d20e1f49638cf873ef164ada3",
+  "repaired_head": "7a88d740ec4956f81131b79d1f7b93b99d8c7db8",
+  "rounds": 12,
+  "round_cap": 67108864,
+  "work_cap": 8388608,
+  "previous_gate_bound": 3817865216,
+  "counts": [
+    "MEASURE compose-damage streams=216 images=7001",
+    "MEASURE compose-floats-property streams=180 images=6135 float-ops=547 cells-read-after-ops=75235",
+    "MEASURE compose-floats-property with shadows streams=180 images=6135 float-ops=547 cells-read-after-ops=75502"
+  ],
+  "takes": {
+    "aarch64-apple-darwin": {
+      "old": [
+        1810743296,
+        1810726912,
+        1811234816
+      ],
+      "new": [
+        43204608,
+        43220992,
+        43204608
+      ],
+      "measurement_record_sha256": "12df121c94f796523128c6e7c912478e567185ccf6c75839d9f2c9a7e73a20af"
+    },
+    "x86_64-unknown-linux-gnu": {
+      "old": [
+        1729716224,
+        1729720320,
+        1729712128
+      ],
+      "new": [
+        42016768,
+        42094592,
+        42209280
+      ],
+      "measurement_record_sha256": "316f5b20d4d5908e90a671bfcf18d4e82b4d01b4220aadfe3fea9a9ef6f3eb89"
+    }
+  }
+}
