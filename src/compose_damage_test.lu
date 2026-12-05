@@ -449,6 +449,10 @@ fn damage_agrees(rounds: int, count: int) -> bool {
             }
             show_work("split", split_work, cols, rows, round)
             show_work("rescan", rescan_work, cols, rows, round)
+            var forgotten = List[byte]()
+            (mut forgotten).reserve(65536)
+            (mut forgotten).push(7 as byte)
+            assert(forgotten[0] == 7 as byte)
             round += 1
         }
         k += 2
