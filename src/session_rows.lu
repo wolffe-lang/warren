@@ -3475,6 +3475,7 @@ fn observed_hostname(r: Rig, expected: str) -> str {
     let text = fs.read_text(trace_path) else ""
     let timing = fs.read_text(beside(r, "hostname-timing")) else ""
     print("MEASURE hostname-setup expected='{expected}' {timing.trim()} trace={trace_path}")
+    print("MEASURE hostname-trace " + text.replace("\n", " | "))
     if !text.contains("host name '" + expected + "'") {
         return "hostname-setup expected '" +
             expected +
