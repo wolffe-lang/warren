@@ -342,6 +342,7 @@ fn stop_server() {
 // Let the session leader go (the row has read what it needed) and reap it.
 fn release(mut r: Run) {
     fs.write_text(r.files + "-done", "1") else |_| {}
+    if fs.exists(r.files + "-done") { return }
     if r.leader_collected {
         print("MEASURE client-release cached-status={r.leader_status} leader={r.leader_pid}")
         return
