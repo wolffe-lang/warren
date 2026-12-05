@@ -63,6 +63,29 @@ fn start_bounded(mut r: Rig, pane_command: str, lifetime_ms: int) -> str {
 /// As start_bounded; with a `trace` path, the server runs with WARREN_TRACE
 /// and its standard error goes to that file.
 fn start_traced(mut r: Rig, pane_command: str, lifetime_ms: int, trace: str) -> str {
+    start_observed(mut r, pane_command, lifetime_ms, trace, "")
+}
+
+// Marker observations are upper bounds at the startup loop's resolution,
+// not timestamps claimed to have been measured inside the shell helper.
+fn host_startup_record(path: str, startup: int, began: int, ended: int) {
+    if path.len == 0 { return }
+    fs.write_text(
+        path,
+        "startup-ms={startup} helper-start-ms={began} helper-end-ms={ended} observation-resolution-ms=10\n",
+    ) else |_| {}
+}
+
+fn start_observed(
+    mut r: Rig,
+    pane_command: str,
+    lifetime_ms: int,
+    trace: str,
+    observed: str,
+) -> str {
+    let startup = now_ms()
+    var helper_began = 0 - 1
+    var helper_ended = 0 - 1
     fs.remove_dir_all(r.dir) else |_| {}
     env.set("WARREN_RUNTIME_DIR", r.dir) else { return "env" }
     env.set("WARREN_LIFETIME_MS", "{lifetime_ms}") else { return "env" }
@@ -85,13 +108,27 @@ fn start_traced(mut r: Rig, pane_command: str, lifetime_ms: int, trace: str) -> 
     r.started = true
     let until = now_ms() + 5000
     while now_ms() < until {
+        if observed.len > 0 {
+            if helper_began < 0 && fs.exists(observed + ".started") {
+                helper_began = now_ms() - startup
+            }
+            if helper_ended < 0 && fs.exists(observed + ".finished") {
+                helper_ended = now_ms() - startup
+            }
+        }
         var s = unix.connect(socket(r)) else |_| {
             time.sleep(time.millis(10))
             continue
         }
         net.close(take s) else |_| {}
+        if observed.len > 0 {
+            if helper_began < 0 && fs.exists(observed + ".started") { helper_began = now_ms() - startup }
+            if helper_ended < 0 && fs.exists(observed + ".finished") { helper_ended = now_ms() - startup }
+        }
+        host_startup_record(observed, now_ms() - startup, helper_began, helper_ended)
         return ""
     }
+    host_startup_record(observed, now_ms() - startup, helper_began, helper_ended)
     "server-never-answered"
 }
 
@@ -3409,12 +3446,46 @@ fn row_host_name_this_host(mut r: Rig) -> str {
 // A server started with a stand-in for the host-name program.
 fn start_with_stand_in(mut r: Rig, stand_in: str, pane_command: str) -> str {
     let path = beside(r, "hostname.sh")
-    fs.write_text(path, "#!/bin/sh\n" + stand_in + "\n") else |e| { return "the stand-in: {e}" }
+    let trace = beside(r, "hostname-trace")
+    let timing = beside(r, "hostname-timing")
+    for suffix in ["", ".started", ".finished"] { fs.remove(timing + suffix) else |_| {} }
+    fs.remove(trace) else |_| {}
+    let wrapper = "#!/bin/sh\nprintf 'started\\n' > '" +
+        timing +
+        ".started'\n" +
+        stand_in +
+        "\nstatus=$?\nprintf 'finished\\n' > '" +
+        timing +
+        ".finished'\nexit \"$status\"\n"
+    fs.write_text(path, wrapper) else |e| { return "the stand-in: {e}" }
     fs.set_mode(path, 493) else |e| { return "the stand-in's mode: {e}" }
     env.set("WARREN_HOST_NAME_PROGRAM", path) else { return "env" }
-    let why = start_server(mut r, pane_command)
+    let why = start_observed(mut r, pane_command, 60000, trace, timing)
     env.unset("WARREN_HOST_NAME_PROGRAM") else |_| {}
-    why
+    if why.len > 0 { return why }
+    // The listening socket can be accepted before the trace write. A real
+    // reply is the ordering barrier: the trace precedes the server's turn.
+    let barrier = ask(r, "list --json", "")
+    if barrier.status != 0 { return "hostname-setup list barrier status {barrier.status}" }
+    ""
+}
+
+fn observed_hostname(r: Rig, expected: str) -> str {
+    let trace_path = beside(r, "hostname-trace")
+    let text = fs.read_text(trace_path) else ""
+    let timing = fs.read_text(beside(r, "hostname-timing")) else ""
+    print("MEASURE hostname-setup expected='{expected}' {timing.trim()} trace={trace_path}")
+    if !text.contains("host name '" + expected + "'") {
+        return "hostname-setup expected '" +
+            expected +
+            "'; " +
+            timing.trim() +
+            "; retained trace=" +
+            trace_path +
+            ": " +
+            text.replace("\n", " | ")
+    }
+    ""
 }
 
 // The machine named `box.example.com`: a report naming `box` (the short
@@ -3429,11 +3500,20 @@ fn host_name_positive(mut r: Rig, stand_in: str) -> str {
     fs.create_dir_all(told) else |e| { return "mkdir: {e}" }
     fs.create_dir_all(other) else |e| { return "mkdir: {e}" }
     let script = beside(r, "osc7.sh")
-    fs.write_text(script, osc7_report("box", told) + osc7_report("box.other.org", other) + "printf 'SENT\\n'; exec /bin/sh\n") else |e| { return "the script: {e}" }
+    fs.write_text(
+        script,
+        osc7_report("box", told) +
+            osc7_report("box.other.org", other) +
+            "printf 'SENT\\n'; exec /bin/sh\n",
+    ) else |e| { return "the script: {e}" }
     let why = start_with_stand_in(mut r, stand_in, "/bin/sh " + script)
     if why.len > 0 { return why }
+    let setup = observed_hostname(r, "box.example.com")
+    if setup.len > 0 { return setup }
     var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
-    if !client.until_text(mut a, "SENT", 5000) { return "the pane printed nothing: " + client.screen_text(a) }
+    if !client.until_text(mut a, "SENT", 5000) {
+        return "the pane printed nothing: " + client.screen_text(a)
+    }
     let w = until_cwd(r, "p1", told + "|osc7")
     client.hang_up(mut a)
     w
@@ -3452,17 +3532,26 @@ fn host_name_failure_control(mut r: Rig, stand_in: str, label: str, leave_runnin
     fs.create_dir_all(named) else |e| { return "mkdir: {e}" }
     fs.create_dir_all(loopback) else |e| { return "mkdir: {e}" }
     let script = beside(r, "osc7.sh")
-    fs.write_text(script, osc7_report("localhost", loopback) + osc7_report("box.example.com", named) + "printf 'SENT\\n'; exec /bin/sh\n") else |e| { return "the script: {e}" }
+    fs.write_text(
+        script,
+        osc7_report("localhost", loopback) +
+            osc7_report("box.example.com", named) +
+            "printf 'SENT\\n'; exec /bin/sh\n",
+    ) else |e| { return "the script: {e}" }
     let t0 = now_ms()
     let why = start_with_stand_in(mut r, stand_in, "/bin/sh " + script)
     if why.len > 0 { return "{label}: {why}" }
+    let setup = observed_hostname(r, "")
+    if setup.len > 0 { return "{label}: " + setup }
     let l = ask(r, "list --json", "")
     let t1 = now_ms()
     print("MEASURE host-name-stand-in-fails {label} start-to-answer-ms={t1 - t0}")
     if l.status != 0 { return "{label}: list --json: {l.status} '{l.err.trim()}'" }
     if t1 - t0 > 4000 { return "{label}: the server answered {t1 - t0} ms after it started" }
     var a = attach(r, 80, 24, "work", 1) else |e| { return "{label}: dial-{e}" }
-    if !client.until_text(mut a, "SENT", 5000) { return "{label}: the pane printed nothing: " + client.screen_text(a) }
+    if !client.until_text(mut a, "SENT", 5000) {
+        return "{label}: the pane printed nothing: " + client.screen_text(a)
+    }
     let w = until_cwd(r, "p1", loopback + "|osc7")
     client.hang_up(mut a)
     if w.len > 0 { return "{label}: " + w }
@@ -3489,7 +3578,9 @@ fn row_host_name_observed(mut r: Rig) -> str {
     let why = host_name_positive(mut r, "echo box.example.com")
     if why.len > 0 { return why }
     let learnt = fs.read_text(trace) else ""
-    if !learnt.contains("host name 'box.example.com'") { return "hostname-setup expected observed stand-in name; retained trace: '{learnt}'" }
+    if !learnt.contains("host name 'box.example.com'") {
+        return "hostname-setup expected observed stand-in name; retained trace: '{learnt}'"
+    }
     let measured = fs.read_text(timing) else ""
     if !measured.contains("startup-ms=") || !measured.contains("helper-start-ms=") {
         return "hostname-setup helper/startup timing was not retained: '{measured}'"
@@ -3504,10 +3595,16 @@ fn row_host_name_setup_deadline(mut r: Rig) -> str {
     fs.remove(beside(r, "hostname-timing")) else |_| {}
     let why = host_name_positive(mut r, "exec sleep 30")
     print("MEASURE host-name-setup-deadline diagnosis='{why}'")
-    if !why.starts_with("hostname-setup") { return "missed hostname deadline was not a setup diagnosis: " + why }
+    if !why.starts_with("hostname-setup") {
+        return "missed hostname deadline was not a setup diagnosis: " + why
+    }
     let trace = fs.read_text(beside(r, "hostname-trace")) else ""
-    if !trace.contains("host name ''") { return "the timeout's empty learnt name was not retained: '{trace}'" }
-    if !why.contains("startup-ms=") || !why.contains("helper-start-ms=") { return "setup failure omitted helper/startup timing: " + why }
+    if !trace.contains("host name ''") {
+        return "the timeout's empty learnt name was not retained: '{trace}'"
+    }
+    if !why.contains("startup-ms=") || !why.contains("helper-start-ms=") {
+        return "setup failure omitted helper/startup timing: " + why
+    }
     ""
 }
 
@@ -3517,7 +3614,12 @@ fn row_host_name_timeout_fallback(mut r: Rig) -> str {
     let pid_file = beside(r, "hostname-pid")
     fs.remove(pid_file) else |_| {}
     fs.remove(beside(r, "hostname-trace")) else |_| {}
-    let why = host_name_failure_control(mut r, "echo $$ > '" + pid_file + "'; exec sleep 30", "timeout-control", true)
+    let why = host_name_failure_control(
+        mut r,
+        "echo $$ > '" + pid_file + "'; exec sleep 30",
+        "timeout-control",
+        true,
+    )
     if why.len > 0 { return why }
     let text = fs.read_text(pid_file) else ""
     let pid = text.trim().to_int() else 0
@@ -3530,7 +3632,9 @@ fn row_host_name_timeout_fallback(mut r: Rig) -> str {
     if status == 0 { return "timed-out hostname helper {pid} is still running or unreaped" }
     if status != 1 { return "helper existence probe ended {status}, not its absent-pid status" }
     let trace = fs.read_text(beside(r, "hostname-trace")) else ""
-    if !trace.contains("host name ''") { return "hostname timeout fallback lacked retained empty-name trace" }
+    if !trace.contains("host name ''") {
+        return "hostname timeout fallback lacked retained empty-name trace"
+    }
     ""
 }
 
