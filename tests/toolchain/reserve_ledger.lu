@@ -1,0 +1,43 @@
+//! member: false
+//! Minimal checked-ledger reproducer; no warren modules or std imports.
+
+struct Slot { bytes: List[byte] }
+
+fn reserved() -> Slot {
+    var bytes = List[byte]()
+    (mut bytes).reserve(65536)
+    Slot { bytes: bytes }
+}
+
+fn observe(style: int) {
+    region r(cap: 1048576) {
+        var slots = List[Slot]()
+        if style == 0 {
+            (mut slots).push(reserved())
+        } else if style == 1 {
+            var slot = reserved()
+            (mut slots).push(take slot)
+        } else {
+            (mut slots).push(Slot { bytes: List[byte]() })
+            if style == 2 { (mut slots[0].bytes).reserve(65536) }
+        }
+        let before = region_bytes(r)
+        var i = 0
+        while i < 65536 { (mut slots[0].bytes).push((i % 251) as byte); i += 1 }
+        let after = region_bytes(r)
+        i = 0
+        while i < 65536 { assert(slots[0].bytes[i] as int == i % 251); i += 1 }
+        assert(slots[0].bytes.len == 65536)
+        print(
+            "style={style} before={before} after={after} fill-charge={after - before} verified-bytes=65536",
+        )
+    }
+}
+
+fn main() -> int {
+    observe(0) // reserved temporary
+    observe(1) // explicit take
+    observe(2) // reserve the stored list in place
+    observe(3) // no reserve
+    0
+}
