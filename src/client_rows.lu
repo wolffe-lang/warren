@@ -378,16 +378,15 @@ fn release(mut r: Run) {
     }
 }
 
-fn close_quiet(r: Run) {
-    var owned = r
-    release(mut owned)
-    fs.close(take copy owned.master) else |_| {}
-    fs.close(take copy owned.slave) else |_| {}
+fn close_quiet(mut r: Run) {
+    release(mut r)
+    fs.close(take copy r.master) else |_| {}
+    fs.close(take copy r.slave) else |_| {}
 }
 
-fn close_run(r: Run) {
+fn close_run(mut r: Run) {
     stop_server()
-    close_quiet(r)
+    close_quiet(mut r)
 }
 
 fn ends_with(mut r: Run, code: int, line: str) -> str {
@@ -534,17 +533,17 @@ fn row_detach_reattach(warren: str) -> str {
     type_text(mut r, "\u{0}d")
     let why = ends_with(mut r, 0, "[detached")
     if why.len > 0 {
-        close_run(r)
+        close_run(mut r)
         return "detach: " + why
     }
-    close_quiet(r)
+    close_quiet(mut r)
     var a = launch(warren, "detach", words("attach"), 80, 24) else |e| { return "relaunch: {e}" }
     if !until_screen(mut a, "hi-42", 10000) {
         return "the session's screen was not kept: " + screen_text(a.screen)
     }
     type_text(mut a, "exit\r")
     let why2 = ends_with(mut a, 0, "ended]")
-    close_run(a)
+    close_run(mut a)
     if why2.len > 0 { return "session end: " + why2 }
     ""
 }
@@ -554,7 +553,7 @@ fn row_server_stopping(warren: str) -> str {
     if !until_screen(mut r, "$", 10000) { return "no prompt" }
     stop_server()
     let why = ends_with(mut r, 0, "[the server stopped]")
-    close_run(r)
+    close_run(mut r)
     why
 }
 
@@ -563,7 +562,7 @@ fn row_too_small(warren: str) -> str {
     if !until_screen(mut r, "$", 10000) { return "no prompt" }
     term.set_size(r.slave, term.Size { rows: 4, columns: 10 }, 0, 0) else { return "resize" }
     let why = ends_with(mut r, 1, "too small")
-    close_run(r)
+    close_run(mut r)
     why
 }
 
@@ -574,8 +573,8 @@ fn row_refused(warren: str) -> str {
         return "launch: {e}"
     }
     let why = ends_with(mut r, 1, "refused")
-    close_quiet(r)
-    close_run(s)
+    close_quiet(mut r)
+    close_run(mut s)
     why
 }
 
@@ -609,7 +608,7 @@ fn fake(warren: str, name: str, bad: bool) -> str {
     net.close(take s) else |_| {}
     net.close_listener(take l) else |_| {}
     let why = ends_with(mut r, 1, if bad then "does not apply" else "closed the connection")
-    close_quiet(r)
+    close_quiet(mut r)
     why
 }
 
@@ -618,7 +617,7 @@ fn by_signal(warren: str, name: str, meaning: int) -> str {
     if !until_screen(mut r, "$", 10000) { return "no prompt" }
     signal.send(r.pid, meaning) else |e| { return "signal: {e}" }
     let why = ends_with(mut r, 1, "ended by a signal")
-    close_run(r)
+    close_run(mut r)
     why
 }
 
@@ -646,7 +645,7 @@ fn row_suspend_continue(warren: str) -> str {
     let drawn = until_screen(mut r, "back-55", 5000)
     type_text(mut r, "\u{0}d")
     let why = ends_with(mut r, 0, "[detached")
-    close_run(r)
+    close_run(mut r)
     if stopped != r.before {
         return "while suspended (state {state}) the mode was {stopped}, not the terminal's own {r.before}"
     }
@@ -706,7 +705,7 @@ fn row_kill_reported(warren: str) -> str {
         "MEASURE kill status={r.status} mode-restored={after == r.before} (KILL runs nothing; not promised)",
     )
     term.set_mode(r.slave, term.unpack(r.before)) else |_| {}
-    close_run(r)
+    close_run(mut r)
     if r.status != 137 { return "KILL did not end the client by its signal ({r.status})" }
     ""
 }
@@ -813,7 +812,7 @@ fn row_new_session(warren: str) -> str {
         return "launch: {e}"
     }
     let why = ends_plain(mut d, 0, "work")
-    close_quiet(d)
+    close_quiet(mut d)
     if why.len > 0 {
         stop_server()
         return "new -d -s work: " + why
@@ -822,7 +821,7 @@ fn row_new_session(warren: str) -> str {
         return "launch: {e}"
     }
     let why2 = ends_plain(mut again, 1, "already exists")
-    close_quiet(again)
+    close_quiet(mut again)
     if why2.len > 0 {
         stop_server()
         return "a second work: " + why2
@@ -830,7 +829,7 @@ fn row_new_session(warren: str) -> str {
     var n = launch_as(warren, "new", "d", words("new -d"), 80, 24) else |e| { return "launch: {e}" }
     let why3 = ends_plain(mut n, 0, "")
     let printed = output_text(n).trim()
-    close_quiet(n)
+    close_quiet(mut n)
     if why3.len > 0 || printed != "1" {
         stop_server()
         return "new -d with no name: " +
@@ -871,12 +870,12 @@ fn row_new_session(warren: str) -> str {
         return "launch: {e}"
     }
     if !until_screen(mut o, "$", 10000) {
-        close_run(o)
+        close_run(mut o)
         return "new -s other drew no prompt: " + screen_text(o.screen).trim()
     }
     type_text(mut o, "\u{0}d")
     let why4 = ends_with(mut o, 0, "[detached from other]")
-    close_quiet(o)
+    close_quiet(mut o)
     if why4.len > 0 {
         stop_server()
         return "new -s other: " + why4
@@ -885,12 +884,12 @@ fn row_new_session(warren: str) -> str {
         return "launch: {e}"
     }
     if !until_screen(mut w, "$", 10000) {
-        close_run(w)
+        close_run(mut w)
         return "attach -t work drew no prompt"
     }
     type_text(mut w, "exit\r")
     let why5 = ends_with(mut w, 0, "[work ended]")
-    close_run(w)
+    close_run(mut w)
     if why5.len > 0 { return "attach -t work: " + why5 }
     ""
 }
@@ -902,7 +901,7 @@ fn row_new_a_attaches(warren: str) -> str {
         return "launch: {e}"
     }
     let why = ends_plain(mut d, 0, "main")
-    close_quiet(d)
+    close_quiet(mut d)
     if why.len > 0 {
         stop_server()
         return "new -d -s main: " + why
@@ -911,14 +910,14 @@ fn row_new_a_attaches(warren: str) -> str {
         return "launch: {e}"
     }
     if !until_screen(mut a, "$", 10000) {
-        close_run(a)
+        close_run(mut a)
         stop_server()
         return "new -A -s main drew no prompt: " + output_text(a).trim()
     }
     let list = reply_out("list-sessions")
     type_text(mut a, "\u{0}d")
     let why2 = ends_with(mut a, 0, "[detached from main]")
-    close_quiet(a)
+    close_quiet(mut a)
     stop_server()
     let lines = list.trim().split("\n")
     if lines.len != 1 || !lines[0].contains("main: 80x24 (1 attached)") {
@@ -935,7 +934,7 @@ fn row_new_a_detached(warren: str) -> str {
         return "launch: {e}"
     }
     let why = ends_plain(mut d, 0, "main")
-    close_quiet(d)
+    close_quiet(mut d)
     if why.len > 0 {
         stop_server()
         return "new -d -s main: " + why
@@ -944,12 +943,12 @@ fn row_new_a_detached(warren: str) -> str {
         return "launch: {x}"
     }
     let why2 = ends_plain(mut e, 0, "main")
-    close_quiet(e)
+    close_quiet(mut e)
     var f = launch_as(warren, "new-a-detached", "f", words("new -A -d"), 80, 24) else |x| {
         return "launch: {x}"
     }
     let why3 = ends_plain(mut f, 2, "-A needs a session name")
-    close_quiet(f)
+    close_quiet(mut f)
     let list = reply_out("list-sessions")
     stop_server()
     if why2.len > 0 { return "new -A -d -s main: " + why2 }
@@ -968,7 +967,7 @@ fn row_second_client(warren: str) -> str {
     let me = self_path()
     var a = launch_as(warren, "second", "a", List[str](), 80, 24) else |e| { return "launch: {e}" }
     if !until_screen(mut a, "$", 10000) {
-        close_run(a)
+        close_run(mut a)
         return "no prompt in the first client"
     }
     // The server's resident size with one terminal client, then two at the
@@ -977,12 +976,12 @@ fn row_second_client(warren: str) -> str {
     if spid > 0 {
         let one = rss_kb(spid)
         var m = launch_as(warren, "second", "m", words("attach"), 80, 24) else |e| {
-            close_run(a)
+            close_run(mut a)
             return "launch: {e}"
         }
         if !until_screen(mut m, "$", 10000) {
-            close_quiet(m)
-            close_run(a)
+            close_quiet(mut m)
+            close_run(mut a)
             return "no prompt in the measuring client"
         }
         pump(mut a, 200)
@@ -992,20 +991,20 @@ fn row_second_client(warren: str) -> str {
         )
         type_text(mut m, "\u{0}d")
         let whym = ends_with(mut m, 0, "[detached")
-        close_quiet(m)
+        close_quiet(mut m)
         if whym.len > 0 {
-            close_run(a)
+            close_run(mut a)
             return "the measuring client's detach: " + whym
         }
     }
     var b = launch_as(warren, "second", "b", words("attach"), 60, 20) else |e| {
-        close_run(a)
+        close_run(mut a)
         return "launch: {e}"
     }
     if !until_screen(mut b, "$", 10000) {
         let list = reply_out("list-sessions").trim()
-        close_quiet(b)
-        close_run(a)
+        close_quiet(mut b)
+        close_run(mut a)
         return "no prompt in the second client (60x20 beside 80x24; the server lists '{list}')"
     }
     let t0 = now_ms()
@@ -1013,8 +1012,8 @@ fn row_second_client(warren: str) -> str {
     let both = until_both(mut a, mut b, "s1 18 60", 5000)
     let took = now_ms() - t0
     if !both {
-        close_quiet(b)
-        close_run(a)
+        close_quiet(mut b)
+        close_run(mut a)
         return "with a 60x20 client beside an 80x24 one the pane did not read 18 60 in both (two bar lines below it): " +
             screen_text(a.screen).trim().replace("\n", " | ")
     }
@@ -1022,24 +1021,24 @@ fn row_second_client(warren: str) -> str {
     // The second detaches: the pane returns to the first client's size.
     type_text(mut b, "\u{0}d")
     let why = ends_with(mut b, 0, "[detached")
-    close_quiet(b)
+    close_quiet(mut b)
     if why.len > 0 {
-        close_run(a)
+        close_run(mut a)
         return "the second client's detach: " + why
     }
     type_text(mut a, "{me} --print-size s2\r")
     if !until_screen(mut a, "s2 22 80", 5000) {
-        close_run(a)
+        close_run(mut a)
         return "after the second detached the pane did not read 22 80"
     }
     // A third client's terminal goes away: the first and the pane go on.
     var c = launch_as(warren, "second", "c", words("attach"), 60, 20) else |e| {
-        close_run(a)
+        close_run(mut a)
         return "launch: {e}"
     }
     if !until_screen(mut c, "$", 10000) {
-        close_quiet(c)
-        close_run(a)
+        close_quiet(mut c)
+        close_run(mut a)
         return "no prompt in the third client"
     }
     fs.close(take copy c.master) else |_| {}
@@ -1052,18 +1051,18 @@ fn row_second_client(warren: str) -> str {
     release(mut c)
     fs.close(take copy c.slave) else |_| {}
     if status.len == 0 {
-        close_run(a)
+        close_run(mut a)
         return "the third client did not end when its terminal went away"
     }
     type_text(mut a, "{me} --print-size s3\r")
     if !until_screen(mut a, "s3 22 80", 5000) {
-        close_run(a)
+        close_run(mut a)
         return "after a client's terminal went away the first did not go on: " +
             screen_text(a.screen).trim().replace("\n", " | ")
     }
     type_text(mut a, "\u{0}d")
     let why2 = ends_with(mut a, 0, "[detached")
-    close_quiet(a)
+    close_quiet(mut a)
     if why2.len > 0 {
         stop_server()
         return "the first client's detach: " + why2
@@ -1082,7 +1081,7 @@ fn row_server_outlives_client(warren: str) -> str {
     let t0 = now_ms()
     var a = launch(warren, "outlive", List[str](), 80, 24) else |e| { return "launch: {e}" }
     if !until_screen(mut a, "$", 10000) {
-        close_run(a)
+        close_run(mut a)
         return "no prompt"
     }
     print(
@@ -1090,7 +1089,7 @@ fn row_server_outlives_client(warren: str) -> str {
     )
     type_text(mut a, "echo kept-$((6*7))\r")
     if !until_screen(mut a, "kept-42", 5000) {
-        close_run(a)
+        close_run(mut a)
         return "the echo was not drawn"
     }
     fs.close(take copy a.master) else |_| {}
@@ -1118,13 +1117,13 @@ fn row_server_outlives_client(warren: str) -> str {
         return "relaunch: {e}"
     }
     if !until_screen(mut b, "kept-42", 10000) {
-        close_run(b)
+        close_run(mut b)
         return "a new client did not find the screen: " +
             screen_text(b.screen).trim().replace("\n", " | ")
     }
     type_text(mut b, "exit\r")
     let why = ends_with(mut b, 0, "ended]")
-    close_run(b)
+    close_run(mut b)
     why
 }
 
@@ -1133,7 +1132,7 @@ fn row_server_outlives_client(warren: str) -> str {
 fn row_session_names(warren: str) -> str {
     var r = launch(warren, "names", List[str](), 80, 24) else |e| { return "launch: {e}" }
     if !until_screen(mut r, "$", 10000) {
-        close_run(r)
+        close_run(mut r)
         return "no prompt"
     }
     var why = ""
@@ -1158,7 +1157,7 @@ fn row_session_names(warren: str) -> str {
         if why.len == 0 && reply.status != 0 { why = "new-session {name}: status {reply.status}" }
     }
     let list = reply_out("list-sessions")
-    close_run(r)
+    close_run(mut r)
     if why.len > 0 { return why }
     if !list.contains("Work: 80x24") || !list.contains("work: 80x24") {
         return "Work and work: " + list.replace("\n", " | ")
@@ -1251,14 +1250,14 @@ fn row_reply_slower_than_a_second(warren: str) -> str {
 fn row_unknown_verb(warren: str) -> str {
     var r = launch(warren, "verb", List[str](), 80, 24) else |e| { return "launch: {e}" }
     if !until_screen(mut r, "$", 10000) {
-        close_run(r)
+        close_run(mut r)
         return "no prompt"
     }
     let reply = client.command_reply(words("split-window -h"))
     let err = str_from_utf8(reply.err) else ""
     type_text(mut r, "echo still-$((3+4))\r")
     let alive = until_screen(mut r, "still-7", 5000)
-    close_run(r)
+    close_run(mut r)
     if reply.status != 2 {
         return "an unknown verb got status {reply.status}, not 2 (usage): " + err.trim()
     }
@@ -1392,23 +1391,23 @@ fn row_console_mouse(warren: str) -> str {
     var r = launch_window(warren, name, "", words("new -s cm"), 80, 24, 80, 24, extra) else |e| {
         return "launch: {e}"
     }
-    if !until_screen(mut r, "$", 10000) { close_run(r); return "no prompt" }
+    if !until_screen(mut r, "$", 10000) { close_run(mut r); return "no prompt" }
     let t = output_text(r)
     let enter = t.rfind("\u{1b}[?1049h") else 0 - 1
-    if enter < 0 { close_run(r); return "the client never took the terminal" }
+    if enter < 0 { close_run(mut r); return "the client never took the terminal" }
     let asked = t[enter..t.len]
     for m in ["1000h", "1003h", "2004h", "1004h"] {
         if asked.contains("\u{1b}[?" + m) {
-            close_run(r)
+            close_run(mut r)
             return "the console client asked for ?{m}"
         }
     }
     if asked.contains("\u{1b}[?1002h") && !asked.contains("\u{1b}[?1006h") {
-        close_run(r)
+        close_run(mut r)
         return "the console client asked for button-event tracking without the SGR encoding"
     }
     if !asked.contains("\u{1b}[?1002h\u{1b}[?1006h") {
-        close_run(r)
+        close_run(mut r)
         return "the console client asked for no mouse"
     }
     let bm = r.screen.mode_values[9]
@@ -1416,21 +1415,21 @@ fn row_console_mouse(warren: str) -> str {
     let am = r.screen.mode_values[10]
     let pr = r.screen.mode_values[8]
     if bm != 1 || sgr != 1 || am == 1 || pr == 1 {
-        close_run(r)
+        close_run(mut r)
         return "the modes after entry: button-motion {bm}, sgr {sgr}, any-motion {am}, press-release {pr}"
     }
     type_text(mut r, "\u{0}|")
-    if !until_border(mut r, 40, 22, 22, 5000) { close_run(r); return "no split" }
+    if !until_border(mut r, 40, 22, 22, 5000) { close_run(mut r); return "no split" }
     terminal_pointer(mut r, false, 0, 40, 3)
     terminal_pointer(mut r, false, 2, 46, 3)
     if !until_border(mut r, 46, 22, 22, 3000) {
-        close_run(r)
+        close_run(mut r)
         return "the drag did not move the border"
     }
     terminal_pointer(mut r, false, 1, 46, 3)
     pump(mut r, 100)
     type_text(mut r, "\u{0}d")
-    if !until_end(mut r, 10000) { close_run(r); return "the console client did not end" }
+    if !until_end(mut r, 10000) { close_run(mut r); return "the console client did not end" }
     pump(mut r, 100)
     let status = r.status
     let out = output_text(r)
@@ -1438,11 +1437,11 @@ fn row_console_mouse(warren: str) -> str {
     let off = out.rfind("\u{1b}[?1006l\u{1b}[?1002l") else 0 - 1
     let alt = out.rfind("\u{1b}[?1049l") else 0 - 1
     let after = term.pack(
-        term.mode(r.slave) else { close_run(r); return "the mode cannot be read" },
+        term.mode(r.slave) else { close_run(mut r); return "the mode cannot be read" },
     )
     let bm_end = r.screen.mode_values[9]
     let sgr_end = r.screen.mode_values[12]
-    close_run(r)
+    close_run(mut r)
     if status != 0 { return "the console client ended {status}" }
     if !out.contains("[detached") { return "no '[detached' after the end" }
     if off < last || alt < off {
@@ -1464,23 +1463,23 @@ fn clipboard_under(warren: str, name: str, words_in: List[str], console: bool) -
     var r = launch_window(warren, name, "", words("new -s c"), 80, 24, 80, 24, extra) else |e| {
         return "launch: {e}"
     }
-    if !until_screen(mut r, "$", 10000) { close_run(r); return "no prompt" }
+    if !until_screen(mut r, "$", 10000) { close_run(mut r); return "no prompt" }
     type_text(mut r, "printf 'S1 alpha\\nS2 beta\\n'\r")
-    if !until_screen(mut r, "S2 beta", 5000) { close_run(r); return "no rows" }
+    if !until_screen(mut r, "S2 beta", 5000) { close_run(mut r); return "no rows" }
     var at = 0
     var y = 1
     while y <= 22 {
         if cells_at(r.screen, y, 1, 8) == "S1 alpha" { at = y }
         y += 1
     }
-    if at == 0 { close_run(r); return "no S1 row:\n" + screen_text(r.screen) }
+    if at == 0 { close_run(mut r); return "no S1 row:\n" + screen_text(r.screen) }
     let _drop = vt.take_events(mut r.screen)
     terminal_pointer(mut r, false, 0, 1, at)
     terminal_pointer(mut r, false, 2, 4, at + 1)
     terminal_pointer(mut r, false, 2, 7, at + 1)
     terminal_pointer(mut r, false, 1, 7, at + 1)
     if !until_terminal_hint(mut r, "copied 16 bytes", 5000) {
-        close_run(r)
+        close_run(mut r)
         return "no copy: '" + cells_at(r.screen, 24, 1, 80).trim() + "'"
     }
     pump(mut r, 200)
@@ -1493,24 +1492,24 @@ fn clipboard_under(warren: str, name: str, words_in: List[str], console: bool) -
         }
     }
     if console {
-        if writes != 0 { close_run(r); return "the console client wrote OSC 52" }
+        if writes != 0 { close_run(mut r); return "the console client wrote OSC 52" }
     } else if writes != 1 || got != "S1 alpha\nS2 beta" {
-        close_run(r)
+        close_run(mut r)
         return "the terminal's clipboard writes: {writes} '{got}'"
     }
     type_text(mut r, "exit\r")
     if console {
         // The console takes the mouse alone, no paste or focus modes; its
         // leave bytes are console-mouse's to read.
-        if !until_end(mut r, 10000) { close_run(r); return "the console client did not end" }
+        if !until_end(mut r, 10000) { close_run(mut r); return "the console client did not end" }
         pump(mut r, 100)
         let status = r.status
-        close_run(r)
+        close_run(mut r)
         if status != 0 { return "the console client ended {status}" }
         return ""
     }
     let why = ends_with(mut r, 0, "ended]")
-    close_run(r)
+    close_run(mut r)
     if why.len > 0 { return "session end: " + why }
     ""
 }
@@ -1518,25 +1517,25 @@ fn clipboard_under(warren: str, name: str, words_in: List[str], console: bool) -
 fn row_mouse_e2e(warren: str, legacy: bool) -> str {
     let name = if legacy then "mouse-legacy" else "mouse-sgr"
     var r = launch(warren, name, words("new -s m"), 80, 24) else |e| { return "launch: {e}" }
-    if !until_screen(mut r, "$", 10000) { close_run(r); return "no prompt" }
+    if !until_screen(mut r, "$", 10000) { close_run(mut r); return "no prompt" }
     type_text(mut r, "\u{0}|")
-    if !until_border(mut r, 40, 22, 22, 5000) { close_run(r); return "no split" }
+    if !until_border(mut r, 40, 22, 22, 5000) { close_run(mut r); return "no split" }
     terminal_mouse(mut r, legacy, 5, 3)
     type_text(mut r, "echo M-$((2+2))\r")
     let end = now_ms() + 5000
     while !region_has(r.screen, "M-4", 1, 1, 39, 22) && now_ms() < end { pump(mut r, 50) }
     if !region_has(r.screen, "M-4", 1, 1, 39, 22) || region_has(r.screen, "M-4", 41, 1, 40, 22) {
-        close_run(r)
+        close_run(mut r)
         return "click did not direct typing to the left pane:\n" + screen_text(r.screen)
     }
     type_text(mut r, "\u{0}c")
     if !until_border(mut r, 40, 22, 0, 5000) {
-        close_run(r)
+        close_run(mut r)
         return "new tab did not hide the split"
     }
     terminal_mouse(mut r, legacy, 5, 23)
     if !until_border(mut r, 40, 22, 22, 5000) {
-        close_run(r)
+        close_run(mut r)
         return "tab click did not restore the split"
     }
     terminal_mouse(mut r, legacy, 40, 3)
@@ -1544,25 +1543,25 @@ fn row_mouse_e2e(warren: str, legacy: bool) -> str {
     let end2 = now_ms() + 5000
     while !region_has(r.screen, "B-6", 1, 1, 39, 22) && now_ms() < end2 { pump(mut r, 50) }
     if !region_has(r.screen, "B-6", 1, 1, 39, 22) {
-        close_run(r)
+        close_run(mut r)
         return "border click changed focus"
     }
-    if r.screen.mode_values[10] != 1 { close_run(r); return "outer all-motion not enabled" }
+    if r.screen.mode_values[10] != 1 { close_run(mut r); return "outer all-motion not enabled" }
     terminal_pointer(mut r, legacy, 0, 40, 3)
     terminal_pointer(mut r, legacy, 2, 46, 3)
     if !until_border(mut r, 46, 22, 22, 3000) {
-        close_run(r)
+        close_run(mut r)
         return "real-client border drag did not resize"
     }
     terminal_pointer(mut r, legacy, 1, 46, 24)
     pump(mut r, 100)
     if !until_border(mut r, 46, 22, 22, 1000) {
-        close_run(r)
+        close_run(mut r)
         return "release outside pane lost origin split"
     }
     type_text(mut r, "\u{0}d")
     let why = ends_with(mut r, 0, "[detached")
-    close_run(r)
+    close_run(mut r)
     why
 }
 
@@ -1575,55 +1574,55 @@ fn row_mouse_e2e(warren: str, legacy: bool) -> str {
 fn row_split_e2e(warren: str) -> str {
     var r = launch(warren, "e2e", List[str](), 80, 24) else |e| { return "launch: {e}" }
     if !until_screen(mut r, "$", 10000) {
-        close_run(r)
+        close_run(mut r)
         return "no prompt: " + screen_text(r.screen)
     }
     if !until_terminal_hint(mut r, "C-Space prefix", 3000) {
-        close_run(r)
+        close_run(mut r)
         return "idle hints: '" + cells_at(r.screen, 24, 1, 80) + "'"
     }
     type_text(mut r, "\u{0}")
     if !until_screen(mut r, "? keys", 3000) {
-        close_run(r)
+        close_run(mut r)
         return "the prefix did not reveal its hints"
     }
     type_text(mut r, "\u{1b}")
     if !until_terminal_hint(mut r, "C-Space prefix", 3000) {
-        close_run(r)
+        close_run(mut r)
         return "Escape did not hide the prefix hints"
     }
     type_text(mut r, "\u{0}|")
     if !until_border(mut r, 40, 22, 22, 5000) {
-        close_run(r)
+        close_run(mut r)
         return "no border down column 40:\n" + screen_text(r.screen)
     }
     let one = cells_at(r.screen, 23, 1, 80)
     if !one.starts_with(" ") ||
         cells_at(r.screen, 23, 66, 6) != "NORMAL" ||
         !clock_shape(cells_at(r.screen, 23, 74, 7)) {
-        close_run(r)
+        close_run(mut r)
         return "line one: '{one}'"
     }
     if !until_terminal_hint(mut r, "C-Space prefix", 3000) {
         let two = cells_at(r.screen, 24, 1, 80)
-        close_run(r)
+        close_run(mut r)
         return "the hint line: '{two}'"
     }
     type_text(mut r, "echo E-$((2+2))\r")
     let until = now_ms() + 5000
     while !region_has(r.screen, "E-4", 41, 1, 40, 22) && now_ms() < until { pump(mut r, 50) }
     if !region_has(r.screen, "E-4", 41, 1, 40, 22) || region_has(r.screen, "E-4", 1, 1, 39, 22) {
-        close_run(r)
+        close_run(mut r)
         return "the command did not land in the right pane alone:\n" + screen_text(r.screen)
     }
     type_text(mut r, "\u{0}xy")
     if !until_border(mut r, 40, 22, 0, 5000) {
-        close_run(r)
+        close_run(mut r)
         return "the close did not close:\n" + screen_text(r.screen)
     }
     type_text(mut r, "\u{0}d")
     let why = ends_with(mut r, 0, "[detached")
-    close_run(r)
+    close_run(mut r)
     why
 }
 
@@ -1716,15 +1715,15 @@ fn row_quick_late_output(warren: str, encoding: int) -> str {
     var r = launch_window(warren, name, "", words("new -s q"), 80, 24, 80, 24, extra) else |e| {
         return "launch: {e}"
     }
-    if !until_screen(mut r, "$", 10000) { close_run(r); return "no prompt" }
+    if !until_screen(mut r, "$", 10000) { close_run(mut r); return "no prompt" }
     quick_press(mut r, 92, encoding)
     if !until_border(mut r, 40, 22, 22, 5000) || !until_quick_region(mut r, 41, 1, 40, 22) {
-        close_run(r)
+        close_run(mut r)
         return "first split not ready"
     }
     quick_press(mut r, 124, encoding)
     if !until_horizontal(mut r, true) || !until_quick_region(mut r, 41, 12, 40, 11) {
-        close_run(r)
+        close_run(mut r)
         return "second split not ready"
     }
     type_text(
@@ -1733,39 +1732,39 @@ fn row_quick_late_output(warren: str, encoding: int) -> str {
             quick_bytes(116, encoding, 2) +
             quick_bytes(116, encoding, 3),
     )
-    if !quick_ui_barrier(mut r) { close_run(r); return "repeat/release barrier" }
+    if !quick_ui_barrier(mut r) { close_run(mut r); return "repeat/release barrier" }
     // Let both fresh helper prompts finish, then clear startup activity once.
     for tab in [2, 3, 1, 2, 3] {
         type_text(mut r, "\u{0}{tab}")
         if !quick_ui_barrier(mut r) || !until_screen(mut r, "$", 3000) {
-            close_run(r)
+            close_run(mut r)
             return "startup prompt barrier"
         }
     }
-    if quick_tab_count(r) > 3 { close_run(r); return "release created a fourth tab" }
+    if quick_tab_count(r) > 3 { close_run(mut r); return "release created a fourth tab" }
     if !until_quick_tabs(mut r, 3) {
-        close_run(r)
+        close_run(mut r)
         return "not exactly three tabs before controlled output"
     }
-    fs.write_text(gate, "go\n") else { close_run(r); return "cannot release controlled output" }
+    fs.write_text(gate, "go\n") else { close_run(mut r); return "cannot release controlled output" }
     let end = now_ms() + 5000
     while !cells_at(r.screen, 23, 1, 64).contains(" 2+ ") && now_ms() < end { pump(mut r, 50) }
     if !cells_at(r.screen, 23, 1, 64).contains(" 2+ ") {
-        close_run(r)
+        close_run(mut r)
         return "tab two did not emit after tab three existed"
     }
     if !until_quick_tabs(mut r, 3) {
         let bar = cells_at(r.screen, 23, 1, 64)
-        close_run(r)
+        close_run(mut r)
         return "marked bar rejected exactly three tabs: '" + bar + "'"
     }
     if quick_tab_count(r) > 3 {
-        close_run(r)
+        close_run(mut r)
         return "release created a fourth tab after late output"
     }
     type_text(mut r, "\u{0}d")
     let why = ends_with(mut r, 0, "[detached")
-    close_run(r)
+    close_run(mut r)
     why
 }
 
@@ -1793,14 +1792,14 @@ fn row_quick_e2e(warren: str, encoding: int) -> str {
     var r = launch(warren, "quick-{encoding}", words("new -s q"), 80, 24) else |e| {
         return "launch: {e}"
     }
-    if !until_screen(mut r, "$", 10000) { close_run(r); return "no prompt" }
+    if !until_screen(mut r, "$", 10000) { close_run(mut r); return "no prompt" }
     quick_press(mut r, 92, encoding)
     if !until_border(mut r, 40, 22, 22, 5000) {
-        close_run(r)
+        close_run(mut r)
         return "Alt-backslash did not split columns"
     }
     quick_press(mut r, 124, encoding)
-    if !until_horizontal(mut r, true) { close_run(r); return "Alt-pipe did not split rows" }
+    if !until_horizontal(mut r, true) { close_run(mut r); return "Alt-pipe did not split rows" }
     // One press plus one real repeat, followed by release, makes two tabs.
     type_text(
         mut r,
@@ -1808,17 +1807,17 @@ fn row_quick_e2e(warren: str, encoding: int) -> str {
             quick_bytes(116, encoding, 2) +
             quick_bytes(116, encoding, 3),
     )
-    if !quick_ui_barrier(mut r) { close_run(r); return "press/repeat/release UI barrier" }
-    if quick_tab_count(r) > 3 { close_run(r); return "release created a fourth tab" }
+    if !quick_ui_barrier(mut r) { close_run(mut r); return "press/repeat/release UI barrier" }
+    if quick_tab_count(r) > 3 { close_run(mut r); return "release created a fourth tab" }
     if !until_quick_tabs(mut r, 3) {
         let shown = cells_at(r.screen, 23, 1, 64)
-        close_run(r)
+        close_run(mut r)
         return "press/repeat did not create exactly two tabs: drawn='" + shown + "'"
     }
-    if quick_tab_count(r) > 3 { close_run(r); return "release created a fourth tab" }
+    if quick_tab_count(r) > 3 { close_run(mut r); return "release created a fourth tab" }
     quick_press(mut r, 119, encoding)
     if !quick_ui_barrier(mut r) || !until_quick_tabs(mut r, 2) {
-        close_run(r)
+        close_run(mut r)
         return "Alt-w did not close the last pane of tab three"
     }
     quick_press(mut r, 119, encoding)
@@ -1826,36 +1825,36 @@ fn row_quick_e2e(warren: str, encoding: int) -> str {
         !until_quick_tabs(mut r, 1) ||
         !until_border(mut r, 40, 22, 22, 5000) ||
         !until_horizontal(mut r, true) {
-        close_run(r)
+        close_run(mut r)
         return "Alt-w did not close tab two and restore tab one"
     }
     quick_press(mut r, 119, encoding)
     if !until_horizontal(mut r, false) {
-        close_run(r)
+        close_run(mut r)
         return "Alt-w did not close the bottom-right pane"
     }
     quick_press(mut r, 119, encoding)
     if !until_border(mut r, 40, 22, 0, 5000) {
-        close_run(r)
+        close_run(mut r)
         return "Alt-w did not close the right pane"
     }
     quick_press(mut r, 119, encoding)
     if !until_screen(mut r, "close last pane and end session?", 3000) {
-        close_run(r)
+        close_run(mut r)
         return "the last pane was not protected by confirmation"
     }
-    if r.ended { close_run(r); return "the final session ended before confirmation" }
+    if r.ended { close_run(mut r); return "the final session ended before confirmation" }
     type_text(mut r, "\u{1b}")
     let idle = now_ms() + 3000
     while cells_at(r.screen, 23, 66, 7).trim() != "NORMAL" && now_ms() < idle { pump(mut r, 50) }
     if cells_at(r.screen, 23, 66, 7).trim() != "NORMAL" {
-        close_run(r)
+        close_run(mut r)
         return "Escape did not cancel final close"
     }
     let f = r.files + "-ctrl-bytes"
     fs.remove(f) else |_| {}
     type_text(mut r, "{self_path()} --quick-probe {f} 2\r")
-    if !until_quick_file(mut r, f, "ready") { close_run(r); return "Ctrl probe not ready" }
+    if !until_quick_file(mut r, f, "ready") { close_run(mut r); return "Ctrl probe not ready" }
     type_text(
         mut r,
         if encoding == 0 {
@@ -1865,28 +1864,28 @@ fn row_quick_e2e(warren: str, encoding: int) -> str {
         },
     )
     if !until_quick_file(mut r, f, "bytes 14 17") {
-        close_run(r)
+        close_run(mut r)
         return "Ctrl-t/Ctrl-w were intercepted"
     }
     let f2 = r.files + "-escape-bytes"
     fs.remove(f2) else |_| {}
     type_text(mut r, "{self_path()} --quick-probe {f2} 2\r")
-    if !until_quick_file(mut r, f2, "ready") { close_run(r); return "Escape probe not ready" }
+    if !until_quick_file(mut r, f2, "ready") { close_run(mut r); return "Escape probe not ready" }
     type_text(mut r, "\u{1b}")
     pump(mut r, client.ESC_MS + 80)
     type_text(mut r, "w")
     if !until_quick_file(mut r, f2, "bytes 1b 77") {
-        close_run(r)
+        close_run(mut r)
         return "a bare Escape plus late w became Alt-w"
     }
     quick_press(mut r, 119, encoding)
     if !until_screen(mut r, "close last pane and end session?", 3000) {
-        close_run(r)
+        close_run(mut r)
         return "final close did not ask again"
     }
     type_text(mut r, "y")
     let why = ends_with(mut r, 0, "[q ended]")
-    close_run(r)
+    close_run(mut r)
     why
 }
 
@@ -1894,20 +1893,20 @@ fn row_quick_small(warren: str) -> str {
     var r = launch(warren, "quick-small", words("new -s q"), 20, 6) else |e| {
         return "launch: {e}"
     }
-    if !until_screen(mut r, "$", 10000) { close_run(r); return "no small prompt" }
+    if !until_screen(mut r, "$", 10000) { close_run(mut r); return "no small prompt" }
     quick_press(mut r, 119, 0)
     if !until_screen(mut r, "end session?", 3000) {
-        close_run(r)
+        close_run(mut r)
         return "the minimum-width confirmation hid the session warning"
     }
     type_text(mut r, "\u{1b}")
     if !until_terminal_hint(mut r, "C-Space prefix", 3000) {
-        close_run(r)
+        close_run(mut r)
         return "small close did not cancel"
     }
     type_text(mut r, "\u{0}d")
     let why = ends_with(mut r, 0, "[detached")
-    close_run(r)
+    close_run(mut r)
     why
 }
 
@@ -1981,7 +1980,7 @@ fn row_zero_window(warren: str) -> str {
         List[str](),
     ) else |e| { return "launch: {e}" }
     let why = zero_attached(mut r, "80x24")
-    close_run(r)
+    close_run(mut r)
     why
 }
 
@@ -2003,7 +2002,7 @@ fn row_zero_window_env(warren: str) -> str {
         extra,
     ) else |e| { return "launch: {e}" }
     let why = zero_attached(mut r, "100x30")
-    close_run(r)
+    close_run(mut r)
     why
 }
 
@@ -2022,7 +2021,7 @@ fn row_window_too_large(warren: str) -> str {
         List[str](),
     ) else |e| { return "launch: {e}" }
     if !until_end(mut r, 10000) {
-        close_run(r)
+        close_run(mut r)
         return "the client did not end"
     }
     pump(mut r, 100)
@@ -2039,9 +2038,9 @@ fn row_window_too_large(warren: str) -> str {
     // No server may have been started: stop one only if it was.
     if fs.exists(r.dir + "/default") {
         if why.len == 0 { why = "a server was started" }
-        close_run(r)
+        close_run(mut r)
     } else {
-        close_quiet(r)
+        close_quiet(mut r)
     }
     why
 }
@@ -2095,7 +2094,7 @@ fn count_renders(r: Run, mut c: Renders) {
 fn row_memory_bounded(warren: str) -> str {
     var r = launch(warren, "mem", List[str](), MEM_COLS, MEM_ROWS) else |e| { return "launch: {e}" }
     if !until_screen(mut r, "$", 10000) {
-        close_run(r)
+        close_run(mut r)
         return "no prompt: " + screen_text(r.screen)
     }
     var pad = ""
@@ -2151,7 +2150,7 @@ fn row_memory_bounded(warren: str) -> str {
     pump(mut r, 200)
     type_text(mut r, "\u{0}d")
     let left = ends_with(mut r, 0, "[detached")
-    close_run(r)
+    close_run(mut r)
     if why.len == 0 && left.len > 0 { why = "detach: " + left }
     why
 }
