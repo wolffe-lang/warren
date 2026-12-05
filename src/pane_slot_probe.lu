@@ -38,7 +38,18 @@ fn slots_charge(style: str, n: int, fill: bool) -> int {
             } else {
                 var pane = server.idle_pane(80, 24)
                 if style == "unreserved" { pane.input = List[byte]() }
-                (mut panes).push(take pane)
+                if style == "copy" {
+                    (mut panes).push(copy pane)
+                    panes[i].screen.primary.cells[0].base = 65
+                    assert(pane.screen.primary.cells[0].base == 32, "slot-copy-control-original")
+                    pane.screen.primary.cells[0].base = 66
+                    assert(
+                        panes[i].screen.primary.cells[0].base == 65,
+                        "slot-copy-control-independent",
+                    )
+                } else {
+                    (mut panes).push(take pane)
+                }
             }
             if style == "inplace" { (mut panes[i].input).reserve(server.INPUT_QUEUE) }
             assert(
@@ -94,7 +105,7 @@ fn main() -> int {
     let args = env.args()
     if args.len < 2 || args.len > 3 {
         eprint(
-            "usage: pane_slot_probe charge|input|owner|rss plain|take|inplace|unreserved [0..32]",
+            "usage: pane_slot_probe charge|input|input-bytes|owner|rss plain|take|inplace|unreserved|copy [0..32]",
         )
         return 2
     }
@@ -103,12 +114,22 @@ fn main() -> int {
     let n = if args.len == 3 then (args[2].to_int() else 0 - 1) else 1
     if n < 0 ||
         n > 32 ||
-        style != "plain" && style != "take" && style != "inplace" && style != "unreserved" {
+        style != "plain" &&
+            style != "take" &&
+            style != "inplace" &&
+            style != "unreserved" &&
+            style != "copy" {
         return 2
     }
-    if kind == "input" {
+    if kind == "input" || kind == "input-bytes" {
         if n == 0 { return 2 }
         let extra = slots_charge(style, n, true)
+        if kind == "input-bytes" {
+            print(
+                "PASS pane-slot-input-bytes style={style} panes={n} complete-content-verified allocation-property-unmeasured-on-this-tier",
+            )
+            return 0
+        }
         if extra != 0 {
             print(
                 "FAIL pane-slot-input-reserved style={style} panes={n} charged={extra} after complete verified queue fill",
