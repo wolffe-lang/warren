@@ -129,7 +129,7 @@ pub const ALL_MEANINGS: int = 1048575
 /// A free pane slot holding an emulator of a size, for reuse.
 pub fn idle_pane(cols: int, rows: int) -> Pane {
     var input = List[byte]()
-    (mut input).reserve(INPUT_QUEUE)
+    (mut input).reserve(0)
     Pane {
         live: false, id: 0, session: 0 - 1, session_gen: 0, gen: 0,
         master: 0 - 1, key: 0 - 1, child: 0 - 1, pid: 0 - 1, child_live: false, status: 0 - 1,
