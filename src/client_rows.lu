@@ -2162,13 +2162,15 @@ fn row_keyboard_mode_not_requested(warren: str) -> str {
     type_text(mut t, "\u{0}d")
     let why = ends_with(mut t, 0, "[detached")
     if why.len > 0 { close_run(mut t); return "the terminal client: " + why }
-    let fixture = keyboard_fixture(t.out)
-    if fixture.len > 0 { close_run(mut t); return fixture }
+    // The client's own bytes first: the fixture splices into them and so
+    // needs them free of a request.
     let asked = keyboard_request(t.out)
     if asked.len > 0 {
         close_run(mut t)
         return "the terminal client asked for a keyboard mode: " + asked
     }
+    let fixture = keyboard_fixture(t.out)
+    if fixture.len > 0 { close_run(mut t); return fixture }
     close_quiet(mut t)
     // The console policy, attached to the same session.
     var extra = List[str]()
