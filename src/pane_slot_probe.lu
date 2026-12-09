@@ -15,7 +15,8 @@ fn direct_charge() -> int {
         let before = budget.charged(direct)
         let pane = server.idle_pane(80, 24)
         charged = budget.charged(direct) - before
-        assert(pane.screen.primary.cells.len == 1920 && pane.screen.alternate.cells.len == 1920)
+        // An idle pane has not entered its alternate screen, so it holds none of its cells.
+        assert(pane.screen.primary.cells.len == 1920 && pane.screen.alternate.cells.len == 0)
         assert(pane.screen.history.used == 0)
     }
     charged
@@ -54,7 +55,7 @@ fn slots_charge(style: str, n: int, fill: bool) -> int {
             if style == "inplace" { (mut panes[i].input).reserve(server.INPUT_QUEUE) }
             assert(
                 panes[i].screen.primary.cells.len == 1920 &&
-                    panes[i].screen.alternate.cells.len == 1920,
+                    panes[i].screen.alternate.cells.len == 0,
             )
             assert(panes[i].screen.history.used == 0)
             i += 1
@@ -92,7 +93,7 @@ fn slots_charge(style: str, n: int, fill: bool) -> int {
             useful += panes[i].screen.primary.cells.len + panes[i].screen.alternate.cells.len
             i += 1
         }
-        assert(useful == n * 3840)
+        assert(useful == n * 1920)
     }
     print(
         "SLOT-MEASURE style={style} panes={n} construction-charged={construction} input-charged={input_charge} useful-input-bytes={checked} region-cap={SLOT_CAP}",
