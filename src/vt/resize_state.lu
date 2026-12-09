@@ -76,7 +76,7 @@ fn prepare_resize_storage(mut pane: Vt, cols: int, rows: int) {
     let cells = cols * rows
     let row_capacity = if rows > pane.rows { rows } else { pane.rows }
     ensure_screen_capacity(mut pane.primary, cells, row_capacity)
-    ensure_screen_capacity(mut pane.alternate, cells, row_capacity)
+    if alternate_made(pane) { ensure_screen_capacity(mut pane.alternate, cells, row_capacity) }
     let peak = pane.primary.cells.len
     ensure_screen_capacity(mut pane.resize_state.snapshot, peak, row_capacity)
     ensure_screen_capacity(mut pane.resize_state.output, peak, row_capacity)

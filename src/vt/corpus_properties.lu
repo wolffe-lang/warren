@@ -136,7 +136,7 @@ fn same_primary_view(a: Vt, b: Vt) {
 
 fn check_properties(pane: Vt) {
     corpus_screen_invariants(pane.primary, pane.cols, pane.rows)
-    corpus_screen_invariants(pane.alternate, pane.cols, pane.rows)
+    if alternate_made(pane) { corpus_screen_invariants(pane.alternate, pane.cols, pane.rows) }
     region same_size(cap: 33554432) {
         var same = copy pane
         let cols = same.cols
@@ -170,8 +170,8 @@ fn check_properties(pane: Vt) {
             same_primary_view(direct, via)
             corpus_screen_invariants(direct.primary, cols, bh[pair])
             corpus_screen_invariants(via.primary, cols, bh[pair])
-            corpus_screen_invariants(direct.alternate, cols, bh[pair])
-            corpus_screen_invariants(via.alternate, cols, bh[pair])
+            if alternate_made(direct) { corpus_screen_invariants(direct.alternate, cols, bh[pair]) }
+            if alternate_made(via) { corpus_screen_invariants(via.alternate, cols, bh[pair]) }
         }
         pair += 1
     }
