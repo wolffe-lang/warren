@@ -5,6 +5,11 @@
 //! equalities hold whatever its screens and fixed buffers cost), and its
 //! first line into history charges one reservation of the cap (a bare byte
 //! list's reserve).
+//! Memory PR M1 (warren#137): a pane holds no alternate screen until its first
+//! entry, which charges exactly one screen to the pane's own region, and its
+//! title, reported directory, answer queue and clipboard buffers reserve their
+//! 4,096 bytes at their first write. These rows print their own names, and a
+//! red one does not stop the next.
 use std.mem.budget
 use std.io
 
@@ -31,7 +36,99 @@ fn no_history_charge(cols: int, rows: int) -> int {
     got
 }
 
+// What one screen of this size charges, in a region of its own.
+fn screen_charge(cols: int, rows: int) -> int {
+    var got = 0
+    region bare(cap: 16777216) {
+        let before = budget.charged(bare)
+        let _screen = new_screen(cols, rows)
+        got = budget.charged(bare) - before
+    }
+    got
+}
+
+// A named row's line at column 0; 1 when it is red.
+fn verdict(name: str, why: str) -> int {
+    if why.len == 0 {
+        io.write_line("PASS {name}")
+        return 0
+    }
+    io.write_line("FAIL {name}: {why}")
+    1
+}
+
+// The alternate screen is made at its first entry, by any of 1049, 1047 and
+// 47, in the pane's own region though the entry is fed in a turn's region,
+// and once: leaving and entering again, and a reuse at the same size, charge
+// nothing; a resize before entry makes none. Only numbers leave a region;
+// each message is made after it.
+fn alternate_on_entry() -> str {
+    let one = screen_charge(80, 24)
+    for entry in [["1049", "\u{1b}[?1049h"], ["1047", "\u{1b}[?1047h"], ["47", "\u{1b}[?47h"]] {
+        var born = 0 - 1
+        var first = 0
+        var again = 0
+        var reused = 0
+        var entered = 0
+        region pane_region(cap: 8388608) {
+            var pane = new(80, 24, 0)
+            born = pane.alternate.cells.len
+            if born == 0 {
+                let before = budget.charged(pane_region)
+                region turn { feed(mut pane, entry[1].bytes()) }
+                first = budget.charged(pane_region) - before
+                region turn2 { feed(mut pane, "\u{1b}[?1049l\u{1b}[?1049h\u{1b}[?1049l".bytes()) }
+                again = budget.charged(pane_region) - before - first
+                entered = pane.alternate.cells.len
+                reuse(mut pane, 80, 24)
+                reused = budget.charged(pane_region) - before - first - again
+            }
+        }
+        let by = " (entry by {entry[0]})"
+        if born != 0 { return "a new 80x24 pane holds an alternate screen of {born} cells" + by }
+        if first != one { return "the first entry charged {first} bytes, not one screen's {one}" + by }
+        if entered != 1920 { return "the alternate screen entered holds {entered} cells" + by }
+        if again != 0 { return "leaving and entering again charged {again} bytes" + by }
+        if reused != 0 { return "a reuse at the same size charged {reused} bytes" + by }
+    }
+    var made = 0
+    region resized(cap: 8388608) {
+        var pane = new(80, 24, 0)
+        let _r = resize(mut pane, 81, 25)
+        made = pane.alternate.cells.len
+    }
+    if made != 0 { return "a resize before entry made an alternate screen of {made} cells" }
+    ""
+}
+
+// Each buffer reserves its 4,096 bytes at its first write, once, in the
+// pane's own region though the write is fed in a turn's region.
+fn buffers_on_first_use() -> str {
+    let one = reserve_charge(4096)
+    let writes = [["title", "\u{1b}]2;x\u{7}"], ["reported directory", "\u{1b}]7;file://localhost/tmp\u{7}"],
+        ["answer queue", "\u{1b}[c"], ["clipboard", "\u{1b}]52;c;aGk=\u{7}"]]
+    for w in writes {
+        var first = 0
+        var again = 0
+        region pane_region(cap: 8388608) {
+            var pane = new(80, 24, 0)
+            let before = budget.charged(pane_region)
+            region turn { feed(mut pane, w[1].bytes()) }
+            first = budget.charged(pane_region) - before
+            region turn2 { feed(mut pane, w[1].bytes()) }
+            again = budget.charged(pane_region) - before - first
+        }
+        if first != one { return "the {w[0]}'s first write charged {first} bytes, not one 4096-byte reservation's {one}" }
+        if again != 0 { return "the {w[0]}'s second write charged {again} bytes" }
+    }
+    ""
+}
+
 fn main() -> int {
+    var failed = 0
+    io.write_line("MEASURE pane-parts screen-80x24={screen_charge(80, 24)} screen-320x90={screen_charge(320, 90)} buffer-4096={reserve_charge(4096)}")
+    failed += verdict("pane-native-alternate-on-entry", alternate_on_entry())
+    failed += verdict("vt-buffers-on-first-use", buffers_on_first_use())
     let none_small = no_history_charge(80, 24)
     let none_large = no_history_charge(320, 90)
     region frame(cap: 16777216) {
@@ -39,7 +136,7 @@ fn main() -> int {
         let pane = new(80, 24, 8388608)
         let retained = budget.charged(frame) - before
         assert(pane.history.cap == 8388608 && pane.history.bytes.len == 0 && pane.history.used == 0)
-        assert(pane.primary.cells.len == 1920 && pane.alternate.cells.len == 1920)
+        assert(pane.primary.cells.len == 1920)
         assert(pane.primary.line_ids[0] == 0 && pane.primary.line_ids[23] == 23)
         assert(retained == none_small, "pane-native-default-history-budget")
         io.write_line("MEASURE pane-default cols=80 rows=24 history-cap=8388608 retained={retained}")
@@ -49,8 +146,10 @@ fn main() -> int {
         let pane = new(80, 24, 0)
         let retained = budget.charged(small) - before
         // wolf 0.2.42 charges this pane 274,032 bytes where 0.2.40 charged 274,912 (880 fewer). The release's
-        // native ABI (wolf-abi-3) drops the element size from a list's header.
-        assert(pane.history.bytes.len == 0 && retained == 274032, "pane-native-no-history-budget")
+        // native ABI (wolf-abi-3) drops the element size from a list's header. M1 makes neither the alternate
+        // screen (124,440 at 80x24) nor the four buffers (4 x 4,096) with the pane: 133,208.
+        assert(pane.history.bytes.len == 0)
+        failed += verdict("pane-native-no-history-budget", if retained == 133208 then "" else "{retained} bytes, not 133208")
         io.write_line("MEASURE pane-default cols=80 rows=24 history-cap=0 retained={retained}")
     }
     region small_history(cap: 1048576) {
@@ -65,8 +164,10 @@ fn main() -> int {
         let pane = new(320, 90, 0)
         let retained = budget.charged(large) - before
         // wolf 0.2.42 charges this pane 3,723,488 bytes where 0.2.40 charged 3,724,368: the same 880 fewer as the
-        // 80x24 pane, so the lists whose headers shrank do not grow in number with the rows.
-        assert(pane.primary.cells.len == 28800 && retained == 3723488, "pane-native-large-no-history-budget")
+        // 80x24 pane, so the lists whose headers shrank do not grow in number with the rows. M1 makes neither the
+        // alternate screen (28,800 x 64 + 90 x 65 = 1,849,050) nor the four buffers with the pane: 1,858,054.
+        assert(pane.primary.cells.len == 28800)
+        failed += verdict("pane-native-large-no-history-budget", if retained == 1858054 then "" else "{retained} bytes, not 1858054")
         io.write_line("MEASURE pane-default cols=320 rows=90 history-cap=0 retained={retained}")
     }
     region large_history(cap: 16777216) {
@@ -104,5 +205,6 @@ fn main() -> int {
         io.write_line("MEASURE pane-first-resize cols=81 rows=24 history-cap=8388608 history-used={pane.history.used} grown={grown}")
         assert(grown < 2097152, "pane-first-resize-keeps-the-ring")
     }
+    if failed > 0 { return 1 }
     0
 }
