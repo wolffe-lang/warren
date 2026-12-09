@@ -40,7 +40,23 @@ fn test_status_and_modes() {
     assert(wrap.pending_wrap && equal(vt.take_answers(mut wrap), "\u{1b}[1;2R"))
 }
 
+// What the answer queue's reservation charges, measured beside the row: a
+// byte list reserved to 4,096 and pushed full, as the pane's first answer does.
+fn answer_queue_charge() -> int {
+    var got = 0
+    region bare(cap: 1048576) {
+        var b = List[byte]()
+        let before = budget.charged(bare)
+        (mut b).reserve(4096)
+        var i = 0
+        while i < 4096 { (mut b).push(0 as byte); i += 1 }
+        got = budget.charged(bare) - before
+    }
+    got
+}
+
 fn test_overflow_and_allocation() {
+    let queue = answer_queue_charge()
     region frame(cap: 1048576) {
         var pane = vt.new(80, 24, 0)
         let status = "\u{1b}[5n".bytes()
@@ -55,7 +71,9 @@ fn test_overflow_and_allocation() {
         assert(pane.answer_length == 4096)
         i = 0
         while i < 1024 { vt.feed(mut pane, status); i += 1 }
-        assert(pane.answer_length == 4096 && budget.charged(frame) == stable, "answers-input-allocation")
+        // The queue is reserved at the first answer and never again: 2,047 more
+        // queries, kept or dropped, charge nothing.
+        assert(pane.answer_length == 4096 && budget.charged(frame) == stable + queue, "answers-input-allocation")
         let out = vt.take_answers(mut pane)
         assert(out.len == 4096 && pane.answer_length == 0)
         i = 0
