@@ -92,6 +92,7 @@ fn alternate_mode(mut pane: Vt, code: int, enabled: bool) {
         return
     }
     if enabled {
+        make_alternate(mut pane)
         if code == 1049 {
             clear_combine_anchor(mut pane)
             save_cursor(mut pane)
@@ -126,7 +127,7 @@ fn full_reset(mut pane: Vt) {
     clear_combine_anchor(mut pane)
     soft_reset(mut pane)
     clear_screen(mut pane.primary, pane.cols, pane.rows, 0 - 1)
-    clear_screen(mut pane.alternate, pane.cols, pane.rows, 0 - 1)
+    if alternate_made(pane) { clear_screen(mut pane.alternate, pane.cols, pane.rows, 0 - 1) }
     history_clear(mut pane.history)
     pane.line_coordinate.id = pane.primary.line_ids[0]
     pane.line_coordinate.offset = 0
