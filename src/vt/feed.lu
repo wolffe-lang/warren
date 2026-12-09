@@ -340,10 +340,14 @@ fn print_ascii_run(mut pane: Vt, data: List[byte], from: int, to: int) {
 /// Consume bytes with incremental parsing, width-aware screen operations,
 /// bounded final-state events and query answers. Primary upward scrolling
 /// retains whole encoded history fragments only for a region starting at
-/// row one; alternate scrolling never enters that history. Feeding mutates
-/// preallocated storage, not an input-sized event or answer log. A run of
-/// printable ASCII in ground state is written without the per-byte parser
-/// (print_ascii_run); the result equals `feed_reference`'s.
+/// row one; alternate scrolling never enters that history. Feeding writes
+/// into bounded storage, not an input-sized event or answer log. Storage a
+/// pane may never use is reserved the first time a feed needs it, in place
+/// and in the pane's own region: the alternate screen at its first entry, the
+/// title, directory, answer and clipboard buffers at their first write, and
+/// the history ring at its first record. A run of printable ASCII in ground
+/// state is written without the per-byte parser (print_ascii_run); the result
+/// equals `feed_reference`'s.
 pub fn feed(mut pane: Vt, data: List[byte]) {
     if data.len > 0 {
         pane.resize_state.active = false
