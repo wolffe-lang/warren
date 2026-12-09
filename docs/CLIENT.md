@@ -150,10 +150,13 @@ ASCII letters and the Shift+backslash quick key have a fallback when no
 shifted value is supplied. Caps/Num Lock do not create extra shortcut
 modifiers. Super/Hyper/Meta chords, unsupported functional key presses and malformed
 reports remain raw input rather than being mistaken for an Alt shortcut.
-Modifier-only reports for representable modifiers are consumed. This does
-not enable or negotiate a new terminal keyboard mode, and is not a claim of
-complete kitty functional-key support. A bare ESC is the Escape key at once
-(below).
+Modifier-only reports for representable modifiers are consumed. The prefix,
+pane mode and a prefix set in `warren.toml` take these reports as they take
+legacy keys. The client never asks the terminal for the kitty keyboard
+protocol: it writes no push, pop, query or set of the protocol's flags when
+it attaches or on any way out, so these reports reach it only from a terminal
+that sends them unasked. This is not a claim of complete kitty functional-key
+support. A bare ESC is the Escape key at once (below).
 
 
 What the terminal sends becomes protocol events: Unicode scalars and C0
@@ -257,7 +260,11 @@ detached, numbered, refused and attached; a second client at a smaller size
 beside the first, then gone; the server outliving the client that started it;
 a verb the server does not know; the names a session may hold; and a
 terminal whose window is 0x0 (attached at 80x24, or at `COLUMNS` by `LINES`) or
-larger than warren takes (refused before anything starts). At PAX's own
+larger than warren takes (refused before anything starts). They drive the
+prefix, pane mode and a configured prefix as kitty keyboard reports, with
+presses, repeats and releases, and they read every byte a client writes for a
+request of a keyboard mode (`keyboard-mode-not-requested`, and the shared end
+check through which most rows end a client). At PAX's own
 console under QEMU, `tests/pax/console_rows.py` holds the same session as root
 on the console's terminal, with keys from the emulated keyboard (MAP). On Linux,
 the first prompt after starting the server is drawn about 0.1 s after the
