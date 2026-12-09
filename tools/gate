@@ -107,6 +107,8 @@ step canonical-rig-rows python3 -I tests/vt/rig_rows.py
 step gate-peak-bound-rows python3 -I tests/vt/gate_peak_bound_rows.py
 step compose-peak-policy-rows python3 -I tests/vt/compose_peak_policy_rows.py
 step allocation-controller-rows python3 -I tests/vt/allocation_controller_rows.py
+# warren#132: a failed allocation observation names itself and shows its child's FAIL line.
+step allocation-rows-names python3 -I tests/vt/allocation_rows_names_rows.py
 step corpus-digests corpus_digests
 [ "$mode" != unit ] || exit 0
 case "$mode" in macos|linux) ;; *) echo 'FAIL gate-mode'; exit 2 ;; esac
