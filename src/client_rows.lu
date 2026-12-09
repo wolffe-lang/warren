@@ -11,7 +11,9 @@
 //! made by `new` (detached, a duplicate refused, attached), a second
 //! client at a smaller size, the server outliving the client that started
 //! it, and a verb the server does not know. End to end: the prefix and a
-//! split through the real client, its screen read back cell for cell. The
+//! split through the real client, its screen read back cell for cell; the
+//! prefix, pane mode and a configured prefix as kitty keyboard reports, a
+//! release acting on nothing and a repeat acting once. The
 //! window: a terminal reporting 0x0 attaches at the documented 80x24, or at
 //! COLUMNS x LINES when both are set; a window larger than the protocol
 //! carries is refused by name before anything starts. Memory: a client at
@@ -1677,12 +1679,18 @@ fn until_quick_file(mut r: Run, path: str, text: str) -> bool {
 // Ordered after every key in the preceding terminal input. HELP changes
 // no panes/tabs; returning to idle makes the final bar safe to count.
 fn quick_ui_barrier(mut r: Run) -> bool {
-    type_text(mut r, "\u{0}?")
+    prefix_barrier(mut r, "\u{0}", "C-Space prefix")
+}
+
+// The same barrier behind another prefix: its byte, and the idle hint that
+// names it.
+fn prefix_barrier(mut r: Run, prefix: str, hint: str) -> bool {
+    type_text(mut r, prefix + "?")
     let end = now_ms() + 3000
     while cells_at(r.screen, 23, 66, 6).trim() != "HELP" && now_ms() < end { pump(mut r, 50) }
     if cells_at(r.screen, 23, 66, 6).trim() != "HELP" { return false }
     type_text(mut r, "\u{1b}")
-    until_terminal_hint(mut r, "C-Space prefix", 3000)
+    until_terminal_hint(mut r, hint, 3000)
 }
 
 fn quick_tab_count(r: Run) -> int {
@@ -1905,6 +1913,179 @@ fn row_quick_small(warren: str) -> str {
         return "small close did not cancel"
     }
     type_text(mut r, "\u{0}d")
+    let why = ends_with(mut r, 0, "[detached")
+    close_run(mut r)
+    why
+}
+
+// ---------------- the prefix and pane mode as kitty keyboard reports ----------------
+
+// A kitty keyboard report, CSI code[:shifted] ; mods[:event] u: event 1 a
+// press, 2 a repeat, 3 a release; mods 1 + Shift 1 + Alt 2 + Ctrl 4. A
+// shifted value below 0 is left out.
+fn csi_u(code: int, shifted: int, mods: int, event: int) -> str {
+    let key = if shifted >= 0 then "{code}:{shifted}" else "{code}"
+    "\u{1b}[{key};{mods}:{event}u"
+}
+
+// A key pressed, then released.
+fn csi_u_tap(code: int, shifted: int, mods: int) -> str {
+    csi_u(code, shifted, mods, 1) + csi_u(code, shifted, mods, 3)
+}
+
+// The mode field on the bar's first line.
+fn mode_field(r: Run) -> str {
+    cells_at(r.screen, 23, 66, 7).trim()
+}
+
+fn until_mode(mut r: Run, mode: str, ms: int) -> bool {
+    let end = now_ms() + ms
+    while mode_field(r) != mode && now_ms() < end { pump(mut r, 50) }
+    mode_field(r) == mode
+}
+
+// The panes of the row's one session's one tab, from `list --json` against
+// the row's own server; -1 when the listing is not one session with one
+// tab.
+fn pane_count() -> int {
+    let j = reply_out("list --json")
+    if j.split("\"id\":\"s").len != 2 || j.split("\"id\":\"t").len != 2 { return 0 - 1 }
+    j.split("\"id\":\"p").len - 1
+}
+
+// Exactly `want` panes, with the mode field showing `mode`, within ms.
+fn until_panes(mut r: Run, want: int, mode: str, ms: int) -> bool {
+    let end = now_ms() + ms
+    while now_ms() < end {
+        if mode_field(r) == mode && pane_count() == want { return true }
+        pump(mut r, 50)
+    }
+    mode_field(r) == mode && pane_count() == want
+}
+
+fn panes_seen(r: Run) -> str {
+    "{pane_count()} panes in mode " + mode_field(r)
+}
+
+// The prefix and pane mode as kitty reports with event types and alternate
+// keys: Ctrl-Space, w and | each pressed then released make exactly one
+// split and leave pane mode on; a repeat of | makes a second one, only
+// because it is a repeat. The releases do nothing.
+fn row_prefix_csi_u(warren: str) -> str {
+    var r = launch(warren, "prefix-u", words("new -s q"), 80, 24) else |e| { return "launch: {e}" }
+    if !until_screen(mut r, "$", 10000) { close_run(mut r); return "no prompt" }
+    type_text(mut r, csi_u_tap(32, 0 - 1, 5) + csi_u_tap(119, 0 - 1, 1) + csi_u_tap(92, 124, 2))
+    if !until_panes(mut r, 2, "PANE", 5000) {
+        let seen = panes_seen(r)
+        close_run(mut r)
+        return "Ctrl-Space, w and | pressed and released: {seen}, not 2 panes in PANE"
+    }
+    type_text(mut r, csi_u(92, 124, 2, 2))
+    if !until_panes(mut r, 3, "PANE", 5000) {
+        let seen = panes_seen(r)
+        close_run(mut r)
+        return "a repeat of | in pane mode: {seen}, not 3 panes in PANE"
+    }
+    type_text(mut r, "\u{1b}")
+    if !until_mode(mut r, "NORMAL", 3000) || !quick_ui_barrier(mut r) {
+        close_run(mut r)
+        return "Escape and the HELP barrier"
+    }
+    let n = pane_count()
+    if n != 3 {
+        close_run(mut r)
+        return "{n} panes after the barrier, not 3"
+    }
+    type_text(mut r, "\u{0}d")
+    let why = ends_with(mut r, 0, "[detached")
+    close_run(mut r)
+    why
+}
+
+// Pane mode, entered by the legacy prefix so that a release which acts shows
+// as an extra pane; | as a kitty report without alternate keys (the base key
+// with Shift). A press and a repeat make two splits; the release, delivered
+// alone after both are drawn, makes none.
+fn row_pane_csi_u_repeat(warren: str) -> str {
+    var r = launch(warren, "repeat-u", words("new -s q"), 80, 24) else |e| { return "launch: {e}" }
+    if !until_screen(mut r, "$", 10000) { close_run(mut r); return "no prompt" }
+    type_text(mut r, "\u{0}w")
+    if !until_mode(mut r, "PANE", 3000) {
+        let seen = mode_field(r)
+        close_run(mut r)
+        return "the prefix and w left mode {seen}, not PANE"
+    }
+    type_text(mut r, csi_u(92, 0 - 1, 2, 1) + csi_u(92, 0 - 1, 2, 2))
+    if !until_panes(mut r, 3, "PANE", 5000) {
+        let seen = panes_seen(r)
+        close_run(mut r)
+        return "| pressed and repeated: {seen}, not 3 panes in PANE"
+    }
+    type_text(mut r, csi_u(92, 0 - 1, 2, 3))
+    pump(mut r, 200)
+    type_text(mut r, "\u{1b}")
+    if !until_mode(mut r, "NORMAL", 3000) || !quick_ui_barrier(mut r) {
+        close_run(mut r)
+        return "Escape and the HELP barrier"
+    }
+    let n = pane_count()
+    if n != 3 {
+        close_run(mut r)
+        return "{n} panes after a late release of |, not 3"
+    }
+    type_text(mut r, "\u{0}d")
+    let why = ends_with(mut r, 0, "[detached")
+    close_run(mut r)
+    why
+}
+
+// A prefix set in warren.toml (C-a) takes the same path as kitty reports;
+// Ctrl-Space, no longer the prefix, pressed and released reaches the pane's
+// program once.
+fn row_prefix_csi_u_configured(warren: str) -> str {
+    let name = "prefix-ca"
+    let config = row_dir(name) + "-config"
+    fs.remove_dir_all(config) else |_| {}
+    fs.create_dir_all(config + "/warren") else { return "cannot make the configuration directory" }
+    fs.write_text(config + "/warren/warren.toml", "[keys]\nprefix = \"C-a\"\n") else {
+        return "cannot write warren.toml"
+    }
+    var extra = List[str]()
+    (mut extra).push("XDG_CONFIG_HOME=" + config)
+    var r = launch_window(warren, name, "", words("new -s q"), 80, 24, 80, 24, extra) else |e| {
+        return "launch: {e}"
+    }
+    if !until_screen(mut r, "$", 10000) { close_run(mut r); return "no prompt" }
+    if !until_terminal_hint(mut r, "C-a prefix", 3000) {
+        let hint = cells_at(r.screen, 24, 1, 80).trim()
+        close_run(mut r)
+        return "the idle hint '{hint}' does not name C-a"
+    }
+    type_text(mut r, csi_u_tap(97, 0 - 1, 5) + csi_u_tap(119, 0 - 1, 1) + csi_u_tap(92, 124, 2))
+    if !until_panes(mut r, 2, "PANE", 5000) {
+        let seen = panes_seen(r)
+        close_run(mut r)
+        return "C-a, w and | pressed and released: {seen}, not 2 panes in PANE"
+    }
+    type_text(mut r, "\u{1b}")
+    if !until_mode(mut r, "NORMAL", 3000) || !prefix_barrier(mut r, "\u{1}", "C-a prefix") {
+        close_run(mut r)
+        return "Escape and the HELP barrier behind C-a"
+    }
+    let f = r.files + "-ctrl-space-bytes"
+    fs.remove(f) else |_| {}
+    type_text(mut r, "{self_path()} --quick-probe {f} 2\r")
+    if !until_quick_file(mut r, f, "ready") {
+        close_run(mut r)
+        return "Ctrl-Space probe not ready"
+    }
+    type_text(mut r, csi_u_tap(32, 0 - 1, 5) + csi_u_tap(120, 0 - 1, 1))
+    if !until_quick_file(mut r, f, "bytes 00 78") {
+        let got = (fs.read_text(f) else "").trim().replace("\n", " ")
+        close_run(mut r)
+        return "Ctrl-Space then x reached the pane as '{got}', not bytes 00 78"
+    }
+    type_text(mut r, "\u{1}d")
     let why = ends_with(mut r, 0, "[detached")
     close_run(mut r)
     why
@@ -2198,6 +2379,9 @@ fn run_row(warren: str, name: str) -> str {
     if name == "late-events" { return row_quick_late_output(warren, 1) }
     if name == "late-csi-u" { return row_quick_late_output(warren, 2) }
     if name == "quick-small" { return row_quick_small(warren) }
+    if name == "prefix-csi-u-press-release" { return row_prefix_csi_u(warren) }
+    if name == "pane-csi-u-repeat" { return row_pane_csi_u_repeat(warren) }
+    if name == "prefix-csi-u-configured" { return row_prefix_csi_u_configured(warren) }
     if name == "window-too-large" { return row_window_too_large(warren) }
     if name == "memory-bounded" { return row_memory_bounded(warren) }
     "no such row"
@@ -2260,6 +2444,9 @@ fn main() -> int {
         (mut rows).push("late-legacy")
         (mut rows).push("late-events")
         (mut rows).push("late-csi-u")
+        (mut rows).push("prefix-csi-u-press-release")
+        (mut rows).push("pane-csi-u-repeat")
+        (mut rows).push("prefix-csi-u-configured")
     }
     var failed = 0
     for name in rows {
