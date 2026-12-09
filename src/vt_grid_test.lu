@@ -5,11 +5,15 @@ use std.mem.budget
 use std.io
 
 fn test_rectangular() {
-    let pane = vt.new(5, 3, 0)
+    var pane = vt.new(5, 3, 0)
     assert(pane.primary.cells.len == 15, "grid-rectangular")
-    assert(pane.alternate.cells.len == 15, "grid-rectangular")
+    // The alternate screen is made at its first entry, not with the pane.
+    assert(pane.alternate.cells.len == 0 && pane.alternate.extents.len == 0, "grid-alternate-on-entry")
     assert(pane.primary.extents.len == 3 && pane.primary.wrapped.len == 3)
+    vt.feed(mut pane, "\u{1b}[?1049h\u{1b}[?1049l".bytes())
+    assert(pane.alternate.cells.len == 15, "grid-rectangular")
     assert(pane.alternate.extents.len == 3 && pane.alternate.wrapped.len == 3)
+    assert(pane.alternate.cells[14].base == 32 && pane.alternate.cells[14].width == 1)
     assert(pane.cursor_row == 1 && pane.cursor_col == 1 && !pane.pending_wrap)
     assert(pane.region_top == 1 && pane.region_bottom == 3)
     var i = 0
@@ -35,6 +39,8 @@ fn test_tabs_and_ownership() {
         assert(pane.tabs[i] == (i > 0 && i % 8 == 0), "grid-default-tabs")
         i += 1
     }
+    // Each screen owns its cells: the alternate, made by its first entry, does not see a primary edit.
+    vt.feed(mut pane, "\u{1b}[?1049h\u{1b}[?1049l".bytes())
     pane.primary.cells[0].base = 88
     pane.primary.extents[0] = 1
     assert(pane.alternate.cells[0].base == 32 && pane.alternate.extents[0] == 0, "grid-screen-ownership")
@@ -43,8 +49,10 @@ fn test_tabs_and_ownership() {
 }
 
 fn test_one_row() {
-    let pane = vt.new(1, 1, 0)
-    assert(pane.primary.cells.len == 1 && pane.alternate.cells.len == 1)
+    var pane = vt.new(1, 1, 0)
+    assert(pane.primary.cells.len == 1 && pane.alternate.cells.len == 0)
+    vt.feed(mut pane, "\u{1b}[?47h\u{1b}[?47l".bytes())
+    assert(pane.alternate.cells.len == 1 && pane.alternate.extents.len == 1, "grid-one-row-alternate")
     assert(pane.region_top == 1 && pane.region_bottom == 1, "grid-one-row-region")
     assert(pane.tabs.len == 1 && !pane.tabs[0])
 }
@@ -54,14 +62,14 @@ fn test_constructor_charge() {
         let before = budget.charged(small)
         let pane = vt.new(80, 24, 0)
         let charge = budget.charged(small) - before
-        assert(pane.primary.cells.len == 1920 && pane.alternate.cells.len == 1920)
+        assert(pane.primary.cells.len == 1920 && pane.alternate.cells.len == 0)
         io.write_line("MEASURE grid-constructor cols=80 rows=24 history-cap=0 charged={charge}")
     }
     region large(cap: 67108864) {
         let before = budget.charged(large)
         let pane = vt.new(320, 90, 0)
         let charge = budget.charged(large) - before
-        assert(pane.primary.cells.len == 28800 && pane.alternate.cells.len == 28800)
+        assert(pane.primary.cells.len == 28800 && pane.alternate.cells.len == 0)
         io.write_line("MEASURE grid-constructor cols=320 rows=90 history-cap=0 charged={charge}")
     }
 }
@@ -74,7 +82,8 @@ fn test_ascii_print_and_wrap() {
     vt.feed(mut pane, "X".bytes())
     assert(pane.primary.wrapped[0] && pane.primary.cells[4].base == 88)
     assert(pane.primary.extents[1] == 1 && pane.cursor_row == 2 && pane.cursor_col == 2 && !pane.pending_wrap)
-    assert(pane.alternate.cells[0].base == 32)
+    // Printing on the primary screen makes no alternate screen.
+    assert(pane.alternate.cells.len == 0)
 }
 
 fn test_ascii_controls() {
