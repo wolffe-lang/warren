@@ -54,7 +54,8 @@ pub struct Modes {
 /// byte, a narrow or dropped scalar, a mark and a resize end the run.
 /// `cwd_storage` holds the directory the program last reported with OSC 7
 /// (`cwd_length` 0: none), and `local_host` the name this machine answers
-/// to in that report (osc7.lu).
+/// to in that report (osc7.lu). The alternate screen is made at its first
+/// entry (`make_alternate`); until then its lists are empty.
 pub struct Vt {
     cols: int, rows: int,
     primary: Screen, alternate: Screen, active_alternate: bool,
@@ -124,6 +125,65 @@ fn new_screen(cols: int, rows: int) -> Screen {
         row_tick: row_tick, prior_tick: prior_tick, span_first: span_first, span_last: span_last }
 }
 
+// A screen not yet made: its ten lists are empty until make_alternate fills
+// them in place.
+fn unmade_screen(cols: int) -> Screen {
+    Screen { cells: List[Cell](), extents: List[int](), wrapped: List[bool](),
+        line_ids: List[int](), line_offsets: List[int](), overflow_ids: List[int](),
+        next_line_id: 0, damage_cols: cols, tick: 0,
+        row_tick: List[int](), prior_tick: List[int](), span_first: List[int](), span_last: List[int]() }
+}
+
+// Whether the alternate screen has been made: it is made at its first entry
+// and kept from then on.
+fn alternate_made(pane: Vt) -> bool {
+    pane.alternate.cells.len > 0
+}
+
+// Make the alternate screen at the pane's size, as new_screen would, the first
+// time it is entered. The storage is reserved in the lists the pane already
+// holds, so it lands in the pane's own region whatever region the entry is
+// fed in, and it holds whatever copied the pane before (natively a copy of a
+// list keeps only its length).
+fn make_alternate(mut pane: Vt) {
+    if alternate_made(pane) { return }
+    let cols = pane.cols
+    let rows = pane.rows
+    (mut pane.alternate.cells).reserve(cols * rows)
+    var i = 0
+    while i < cols * rows {
+        (mut pane.alternate.cells).push(Cell { base: 32, mark1: 0, mark2: 0, width: 1,
+            flags: 0, foreground: 0 - 1, background: 0 - 1, written: false })
+        i += 1
+    }
+    (mut pane.alternate.row_tick).reserve(rows)
+    (mut pane.alternate.prior_tick).reserve(rows)
+    (mut pane.alternate.span_first).reserve(rows)
+    (mut pane.alternate.span_last).reserve(rows)
+    (mut pane.alternate.extents).reserve(rows)
+    (mut pane.alternate.wrapped).reserve(rows)
+    (mut pane.alternate.line_ids).reserve(rows)
+    (mut pane.alternate.line_offsets).reserve(rows)
+    (mut pane.alternate.overflow_ids).reserve(rows)
+    let first_id = pane.alternate.next_line_id
+    i = 0
+    while i < rows {
+        (mut pane.alternate.extents).push(0)
+        (mut pane.alternate.wrapped).push(false)
+        (mut pane.alternate.line_ids).push(first_id + i)
+        (mut pane.alternate.line_offsets).push(0)
+        (mut pane.alternate.overflow_ids).push(0 - 1)
+        (mut pane.alternate.row_tick).push(0)
+        (mut pane.alternate.prior_tick).push(0)
+        (mut pane.alternate.span_first).push(0)
+        (mut pane.alternate.span_last).push(cols - 1)
+        i += 1
+    }
+    pane.alternate.next_line_id = first_id + rows
+    pane.alternate.damage_cols = cols
+    pane.alternate.tick = pane.tick
+}
+
 fn default_tabs(cols: int) -> List[bool] {
     var tabs = List[bool]()
     (mut tabs).reserve(cols)
@@ -138,7 +198,7 @@ pub fn new(cols: int, rows: int, scrollback_cap_bytes: int) -> Vt {
     assert(cols >= 1 && rows >= 1 && scrollback_cap_bytes >= 0)
     assert(valid_vt_size(cols, rows), "vt-size-area")
     Vt {
-        cols: cols, rows: rows, primary: new_screen(cols, rows), alternate: new_screen(cols, rows),
+        cols: cols, rows: rows, primary: new_screen(cols, rows), alternate: unmade_screen(cols),
         active_alternate: false, cursor_row: 1, cursor_col: 1, cursor_shape: 2, pending_wrap: false,
         region_top: 1, region_bottom: rows,
         tabs: default_tabs(cols), default_tabs: true,

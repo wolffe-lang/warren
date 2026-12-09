@@ -33,6 +33,23 @@ fn apply_primary_resize(mut pane: Vt, cols: int, rows: int) {
 }
 
 fn resize_alternate(mut pane: Vt, cols: int, rows: int) {
+    // A screen not yet entered has no cells to keep: it is made at the new
+    // size when it is first entered.
+    if alternate_made(pane) { resize_alternate_cells(mut pane, cols, rows) }
+    if pane.active_alternate {
+        pane.cursor_row = grid_clamp(pane.cursor_row, 1, rows)
+        pane.cursor_col = grid_clamp(pane.cursor_col, 1, cols)
+        if pane.combine_row > 0 {
+            pane.combine_row = grid_clamp(pane.combine_row, 1, rows)
+            pane.combine_col = grid_clamp(pane.combine_col, 1, cols)
+        }
+    }
+    pane.saved_alternate.row = grid_clamp(pane.saved_alternate.row, 1, rows)
+    pane.saved_alternate.col = grid_clamp(pane.saved_alternate.col, 1, cols)
+    pane.saved_alternate.pending_wrap = false
+}
+
+fn resize_alternate_cells(mut pane: Vt, cols: int, rows: int) {
     clear_resize_output(mut pane, cols, rows, true)
     let kept_rows = if rows < pane.rows { rows } else { pane.rows }
     let kept_cols = if cols < pane.cols { cols } else { pane.cols }
@@ -69,17 +86,6 @@ fn resize_alternate(mut pane: Vt, cols: int, rows: int) {
     if pane.alternate.next_line_id < pane.resize_state.output.next_line_id {
         pane.alternate.next_line_id = pane.resize_state.output.next_line_id
     }
-    if pane.active_alternate {
-        pane.cursor_row = grid_clamp(pane.cursor_row, 1, rows)
-        pane.cursor_col = grid_clamp(pane.cursor_col, 1, cols)
-        if pane.combine_row > 0 {
-            pane.combine_row = grid_clamp(pane.combine_row, 1, rows)
-            pane.combine_col = grid_clamp(pane.combine_col, 1, cols)
-        }
-    }
-    pane.saved_alternate.row = grid_clamp(pane.saved_alternate.row, 1, rows)
-    pane.saved_alternate.col = grid_clamp(pane.saved_alternate.col, 1, cols)
-    pane.saved_alternate.pending_wrap = false
 }
 
 fn resize_tabs(mut pane: Vt, cols: int) {
