@@ -47,6 +47,24 @@ fn screen_charge(cols: int, rows: int) -> int {
     got
 }
 
+// What a screen's ten lists charge while they are empty, in a region of its
+// own: what a pane keeps for an alternate screen it has not entered.
+fn empty_lists_charge() -> int {
+    var got = 0
+    region bare(cap: 65536) {
+        let before = budget.charged(bare)
+        let _cells = List[Cell]()
+        let _wrapped = List[bool]()
+        var ints = 0
+        while ints < 8 {
+            let _l = List[int]()
+            ints += 1
+        }
+        got = budget.charged(bare) - before
+    }
+    got
+}
+
 // A named row's line at column 0; 1 when it is red.
 fn verdict(name: str, why: str) -> int {
     if why.len == 0 {
@@ -58,12 +76,13 @@ fn verdict(name: str, why: str) -> int {
 }
 
 // The alternate screen is made at its first entry, by any of 1049, 1047 and
-// 47, in the pane's own region though the entry is fed in a turn's region,
-// and once: leaving and entering again, and a reuse at the same size, charge
-// nothing; a resize before entry makes none. Only numbers leave a region;
-// each message is made after it.
+// 47, in the pane's own region though the entry is fed in a turn's region:
+// the entry reserves a screen's storage in the lists the pane already holds
+// (one screen less its ten empty lists). It is made once: leaving and entering
+// again, and a reuse at the same size, charge nothing; a resize before entry
+// makes none. Only numbers leave a region; each message is made after it.
 fn alternate_on_entry() -> str {
-    let one = screen_charge(80, 24)
+    let one = screen_charge(80, 24) - empty_lists_charge()
     for entry in [["1049", "\u{1b}[?1049h"], ["1047", "\u{1b}[?1047h"], ["47", "\u{1b}[?47h"]] {
         var born = 0 - 1
         var first = 0
@@ -86,7 +105,7 @@ fn alternate_on_entry() -> str {
         }
         let by = " (entry by {entry[0]})"
         if born != 0 { return "a new 80x24 pane holds an alternate screen of {born} cells" + by }
-        if first != one { return "the first entry charged {first} bytes, not one screen's {one}" + by }
+        if first != one { return "the first entry charged {first} bytes, not one screen's storage, {one}" + by }
         if entered != 1920 { return "the alternate screen entered holds {entered} cells" + by }
         if again != 0 { return "leaving and entering again charged {again} bytes" + by }
         if reused != 0 { return "a reuse at the same size charged {reused} bytes" + by }
@@ -147,11 +166,12 @@ fn main() -> int {
         let retained = budget.charged(small) - before
         // wolf 0.2.42 charges this pane 274,032 bytes where 0.2.40 charged 274,912 (880 fewer). The release's
         // native ABI (wolf-abi-3) drops the element size from a list's header. M1 makes neither the alternate
-        // screen nor the four buffers (4 x 4,096) with the pane. A screen charges 64 bytes a cell, 64 a row, its
-        // bool list rounded up to 8 bytes and 320 for its ten list headers: 124,768 at 80x24, as the pane-parts
-        // line above measures it. So 274,032 - 124,768 - 16,384 = 132,880.
+        // screen's storage nor the four buffers' (4 x 4,096) with the pane. A screen charges 64 bytes a cell, 64 a
+        // row, its bool list rounded up to 8 bytes and 320 for its ten lists, which are charged when they are made
+        // and so stay with the pane while they are empty: 124,768 at 80x24, as the pane-parts line above measures
+        // it, of which 124,448 goes. So 274,032 - 124,448 - 16,384 = 133,200.
         assert(pane.history.bytes.len == 0)
-        failed += verdict("pane-native-no-history-budget", if retained == 132880 then "" else "{retained} bytes, not 132880")
+        failed += verdict("pane-native-no-history-budget", if retained == 133200 then "" else "{retained} bytes, not 133200")
         io.write_line("MEASURE pane-default cols=80 rows=24 history-cap=0 retained={retained}")
     }
     region small_history(cap: 1048576) {
@@ -167,10 +187,11 @@ fn main() -> int {
         let retained = budget.charged(large) - before
         // wolf 0.2.42 charges this pane 3,723,488 bytes where 0.2.40 charged 3,724,368: the same 880 fewer as the
         // 80x24 pane, so the lists whose headers shrank do not grow in number with the rows. M1 makes neither the
-        // alternate screen (28,800 x 64 + 90 x 64 + 96 + 320 = 1,849,376, as pane-parts measures it) nor the four
-        // buffers with the pane: 3,723,488 - 1,849,376 - 16,384 = 1,857,728.
+        // alternate screen's storage (28,800 x 64 + 90 x 64 + 96 = 1,849,056; its ten empty lists' 320 stay, of
+        // the 1,849,376 pane-parts measures) nor the four buffers' with the pane: 3,723,488 - 1,849,056 - 16,384 =
+        // 1,858,048.
         assert(pane.primary.cells.len == 28800)
-        failed += verdict("pane-native-large-no-history-budget", if retained == 1857728 then "" else "{retained} bytes, not 1857728")
+        failed += verdict("pane-native-large-no-history-budget", if retained == 1858048 then "" else "{retained} bytes, not 1858048")
         io.write_line("MEASURE pane-default cols=320 rows=90 history-cap=0 retained={retained}")
     }
     region large_history(cap: 16777216) {
