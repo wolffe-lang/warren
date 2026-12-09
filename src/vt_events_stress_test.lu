@@ -1,11 +1,29 @@
 //! member: false
 //! Native finite resource row. Its million controls exceed lupin's step budget;
 //! the smaller event entry runs the same semantics under the interpreter.
+//! E1 (the emulator contract, section 1.4): events never allocate per input
+//! sequence. The title's 4,096 bytes are reserved once, at its first write
+//! (memory PR M1), so the million titles and bells charge exactly that one
+//! reservation and nothing more.
 use vt
 use std.mem.budget
 use std.io
 
+// What reserving `size` bytes charges an empty byte list, in a region of its own.
+fn reserve_charge(size: int) -> int {
+    var got = 0
+    region bare(cap: 65536) {
+        var b = List[byte]()
+        let before = budget.charged(bare)
+        (mut b).reserve(size)
+        got = budget.charged(bare) - before
+    }
+    got
+}
+
 fn main() -> int {
+    let one = reserve_charge(4096)
+    var grown = 0
     region flat(cap: 65536) {
         var pane = vt.new(1, 1, 0)
         var pattern = "\u{1b}]2;0\u{7}\u{7}".bytes()
@@ -16,12 +34,16 @@ fn main() -> int {
             vt.feed(mut pane, pattern)
             i += 1
         }
-        let grown = budget.charged(flat) - stable
-        assert(grown == 0, "grid-events-flat-memory")
+        grown = budget.charged(flat) - stable
         let events = vt.take_events(mut pane)
         assert(events.len == 2 && events[0].kind == 1 && events[1].kind == 2)
         assert(events[1].value == 1000000 && pane.title_length == 1 && pane.title_storage[0] as int == 57)
-        io.write_line("PASS grid-events-flat-memory title-changes=1000000 bells=1000000 feed-charged={grown} region-cap=65536")
     }
+    io.write_line("MEASURE grid-events-flat-memory title-changes=1000000 bells=1000000 feed-charged={grown} reservation={one} region-cap=65536")
+    if grown != one {
+        io.write_line("FAIL grid-events-flat-memory: the million titles and bells charged {grown} bytes, not one 4096-byte reservation's {one}")
+        return 1
+    }
+    io.write_line("PASS grid-events-flat-memory")
     0
 }
