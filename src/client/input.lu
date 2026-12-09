@@ -515,7 +515,6 @@ fn keyboard_csi(p: Parser, mut out: List[Event], n: int) -> bool {
         }
     }
     if code == 0 && text.len == 0 { return false }
-    if event_type == 3 { return true }
     // Modifier-only key events have no v1 KEY representation or action.
     if code >= 57441 && code <= 57454 { return text.len == 0 }
     let mods = flags & 7
