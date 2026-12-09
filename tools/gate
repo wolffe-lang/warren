@@ -331,6 +331,10 @@ step fuzz-streams python3 -I tools/corpus/fuzz.py --digests 32 2048 --dir "$work
 step oracle-fuzz python3 -I tools/oracle/run.py digests "$work/fuzz" --out "$work/fuzz-out" --manifest tests/corpus/fuzz-screens.sha256
 step oracle-corpus python3 -I tools/oracle/run.py digests tests/corpus --out "$work/corpus-out" --manifest tests/corpus/recording-screens.sha256
 step tmux-rows python3 -I tools/session/tmux_rows.py --cases "$work/cases" --expected tests/vt/expected --out "$root/target/tmux"
+# An idle pane's cost to the server against the pinned tmux 3.4's, at 80x24 and 160x50, under the live-bytes
+# counter; its Linux bounds are provisional until a Linux baseline sets them.
+step pane-memory-vs-tmux python3 -I tools/session/pane_memory.py --warren "$root/target/native/warren" \
+  --live "$root/target/native/live-bytes.so" --out "$root/target/pane-memory"
 # warren's TOML subset against the image's Python tomllib (TOML 1.0), case by
 # case; warren's side of the same table runs on every host.
 step toml-table-oracle python3 -I tests/config/toml_table.py
