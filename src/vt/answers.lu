@@ -6,11 +6,13 @@ fn answer_room(pane: Vt, amount: int) -> bool {
 }
 
 fn answer_byte(mut pane: Vt, value: int) {
+    ready_byte_buffer(mut pane.answer_storage)
     pane.answer_storage[pane.answer_length] = value as byte
     pane.answer_length += 1
 }
 
 fn answer_text(mut pane: Vt, text: str) {
+    ready_byte_buffer(mut pane.answer_storage)
     // The consumed byte view is a lend, not a bound, materialized byte list.
     for b in text.bytes() {
         pane.answer_storage[pane.answer_length] = b
