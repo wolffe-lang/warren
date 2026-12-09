@@ -283,14 +283,15 @@ step session-rows session_rows
 # cell for cell.
 pane_rows() (
   # Every row in the pane rows' own default list, then the pane-count refusals
-  # (32 panes, tabs and floats, not in that list) and, on Linux, the rows that
-  # read /proc (the resident size at 1, 8 and 32 tabs, and with 31 floats,
-  # among them).
+  # (32 panes, tabs and floats, not in that list), the server's resident size a
+  # pane at 1, 8 and 32 tabs at 80x24 and 160x50 and with half the tabs split
+  # (on every host: /proc where there is one, else /bin/ps), and, on Linux, the
+  # rows that read /proc for more (31 floats among them).
   rm -rf target/prows && mkdir -p target/prows && cd target/prows
   rc=0
   "$root/target/native/pane-rows" "$root/target/native/warren" || rc=1
-  rows=(pane-limit float-pane-limit)
-  if [ "$mode" = linux ]; then rows+=(split-close-cycles pane-cost pane-cost-tabs float-rss-flat pane-cost-floats float-cost-bound float-live-bound); fi
+  rows=(pane-limit float-pane-limit pane-cost-tabs pane-cost-tabs-160x50 pane-memory-split)
+  if [ "$mode" = linux ]; then rows+=(split-close-cycles pane-cost float-rss-flat pane-cost-floats float-cost-bound float-live-bound); fi
   WARREN_LIVE_SO="$root/target/native/live-bytes.so" "$root/target/native/pane-rows" "$root/target/native/warren" "${rows[@]}" || rc=1
   exit "$rc"
 )
