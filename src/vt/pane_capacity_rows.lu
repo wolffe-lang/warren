@@ -147,9 +147,11 @@ fn main() -> int {
         let retained = budget.charged(small) - before
         // wolf 0.2.42 charges this pane 274,032 bytes where 0.2.40 charged 274,912 (880 fewer). The release's
         // native ABI (wolf-abi-3) drops the element size from a list's header. M1 makes neither the alternate
-        // screen (124,440 at 80x24) nor the four buffers (4 x 4,096) with the pane: 133,208.
+        // screen nor the four buffers (4 x 4,096) with the pane. A screen charges 64 bytes a cell, 64 a row, its
+        // bool list rounded up to 8 bytes and 320 for its ten list headers: 124,768 at 80x24, as the pane-parts
+        // line above measures it. So 274,032 - 124,768 - 16,384 = 132,880.
         assert(pane.history.bytes.len == 0)
-        failed += verdict("pane-native-no-history-budget", if retained == 133208 then "" else "{retained} bytes, not 133208")
+        failed += verdict("pane-native-no-history-budget", if retained == 132880 then "" else "{retained} bytes, not 132880")
         io.write_line("MEASURE pane-default cols=80 rows=24 history-cap=0 retained={retained}")
     }
     region small_history(cap: 1048576) {
@@ -165,9 +167,10 @@ fn main() -> int {
         let retained = budget.charged(large) - before
         // wolf 0.2.42 charges this pane 3,723,488 bytes where 0.2.40 charged 3,724,368: the same 880 fewer as the
         // 80x24 pane, so the lists whose headers shrank do not grow in number with the rows. M1 makes neither the
-        // alternate screen (28,800 x 64 + 90 x 65 = 1,849,050) nor the four buffers with the pane: 1,858,054.
+        // alternate screen (28,800 x 64 + 90 x 64 + 96 + 320 = 1,849,376, as pane-parts measures it) nor the four
+        // buffers with the pane: 3,723,488 - 1,849,376 - 16,384 = 1,857,728.
         assert(pane.primary.cells.len == 28800)
-        failed += verdict("pane-native-large-no-history-budget", if retained == 1858054 then "" else "{retained} bytes, not 1858054")
+        failed += verdict("pane-native-large-no-history-budget", if retained == 1857728 then "" else "{retained} bytes, not 1857728")
         io.write_line("MEASURE pane-default cols=320 rows=90 history-cap=0 retained={retained}")
     }
     region large_history(cap: 16777216) {
