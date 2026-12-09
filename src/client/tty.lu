@@ -14,7 +14,7 @@ use std.term
 /// all the server's gestures take, without the report for every pointer
 /// move that all-motion types into the console's input.
 pub fn enter_bytes(features: int, console: bool) -> List[byte] {
-    var t = "\u{1b}[?1049h\u{1b}[H\u{1b}[2J"
+    var t = "\u{1b}[?1049h\u{1b}[>1u\u{1b}[H\u{1b}[2J"
     if features & 1 != 0 { t = t + "\u{1b}[?2004h" }
     if features & 2 != 0 { t = t + "\u{1b}[?1004h" }
     if features & 4 != 0 {
