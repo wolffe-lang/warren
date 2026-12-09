@@ -19,6 +19,14 @@ def require(ok, why):
         raise ValueError(why)
 
 
+def named(name, check, *args, **kwargs):
+    """Run one observation's check, naming the observation in a failure."""
+    try:
+        return check(*args, **kwargs)
+    except ValueError as error:
+        raise ValueError('%s: %s' % (name, error)) from error
+
+
 def check_observation(code, text, row, negative=False):
     lines = text.splitlines()
     require(not any(line.lstrip().startswith('SKIP ') for line in lines), 'skipped observation')
@@ -58,9 +66,12 @@ def main():
     def observe(name, command, row, negative=False):
         result = subprocess.run(list(map(str, command)), cwd=ROOT, env=env, capture_output=True, text=True)
         (out / (name + '.log')).write_text(result.stdout + result.stderr)
-        check_observation(result.returncode, result.stdout, row, negative)
+        # The child's lines reach the console before they are checked, so a red
+        # observation's own FAIL line says what went wrong. A negative control's
+        # expected rejection is marked as one.
         for line in result.stdout.splitlines():
-            print(('CONTROL-REJECTED ' + line) if line.startswith('FAIL ') else line, flush=True)
+            print(('CONTROL-REJECTED ' + line) if negative and line.startswith('FAIL ') else line, flush=True)
+        named(name, check_observation, result.returncode, result.stdout, row, negative)
         if negative:
             print('PASS ' + name + ' exact-rejection=' + row, flush=True)
         return result.stdout
@@ -76,7 +87,7 @@ def main():
                 text = observe('rss-%s-%d-%d' % (style, count, take),
                                [args.measure, args.slot, 'rss', style, str(count)], 'pane-slot-baseline')
                 match = re.search(r'^MEASURE process exit=0 signal=0 wall-nanoseconds=(\d+) peak-rss-bytes=(\d+) child-before-exec-peak-rss-bytes=(\d+) parent-inherited-peak-rss-bytes=(\d+)', text, re.M)
-                require(match is not None, 'missing real child RSS observation')
+                require(match is not None, 'rss-%s-%d-%d: missing real child RSS observation' % (style, count, take))
                 wall, peak, floor, parent = map(int, match.groups())
                 rows.append(dict(style=style, panes=count, take=take, peak=peak, child_floor=floor, parent_floor=parent, wall_ns=wall))
     medians, growth = rss_relation(rows)
@@ -99,10 +110,10 @@ def main():
         result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
         (out / (name + '.json')).write_text(result.stdout)
         (out / (name + '.stderr')).write_text(result.stderr)
-        require(result.returncode == 0, 'checked observation command failed')
-        record = json.loads(result.stdout); checked.validate(record, pin)
-        check_observation(0, record['stdout_inline'], row)
+        require(result.returncode == 0, name + ': checked observation command failed')
+        record = json.loads(result.stdout); named(name, checked.validate, record, pin)
         print(record['stdout_inline'], end='', flush=True)
+        named(name, check_observation, 0, record['stdout_inline'], row)
         print('PASS ' + name + ' explicit-conform-run-checked', flush=True)
     print('NOTE checked-slot-allocation UNMEASURED on this tier; wolf-lang#1300', flush=True)
     observe('lupin-slot', [args.lupin, 'run', 'src/pane_slot_probe.lu', 'input', 'plain', '1'], 'pane-slot-input-reserved')
