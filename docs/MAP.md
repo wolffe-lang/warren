@@ -161,6 +161,23 @@ semantic counts for later closes, not fixed columns. `tab_labels_test` holds
 the pure predicate; `late-*` rows deliberately release output from inactive
 tab two after tab three exists in all three encodings.
 
+The prefix rows drive the same client with kitty keyboard reports and count
+panes from `list --json` after the HELP barrier. `prefix-csi-u-press-release`
+presses and releases Ctrl-Space, `w` and `|` and requires exactly one split
+with pane mode left on, then exactly one more for a repeat of `|`.
+`pane-csi-u-repeat` enters pane mode by the legacy prefix and sends `|`
+without alternate keys: a press and a repeat make two splits, and a release
+sent alone after them makes none. `prefix-csi-u-configured` takes the same
+path behind a prefix set to `C-a` in `warren.toml`, and requires Ctrl-Space,
+pressed and released, to reach the pane's program once.
+`keyboard-mode-not-requested` holds that a client under the terminal policy,
+one under the console policy and a refused one write no request for the kitty
+keyboard protocol, and checks its scanner against the first client's real
+transcript. The shared end checks, `restored` for a client that took the
+terminal and `ends_plain` for a command that took none, scan the same way, so
+each row that ends through them holds it too; the console-policy rows end
+through their own checks and are held by this row's console client.
+
 `focus-bytes` sends prefix/action in one batch; `focus-prefix-bytes` waits
 for the prefix image first. Both enforce zero unchanged emitted cells, and
 their byte bounds and arithmetic are in SERVER.md.
