@@ -106,7 +106,8 @@ fn test_content_and_path_independence() {
                 same_ints(logical_text(via), before)
                 assert(dump(direct) == dump(via), "resize-r3-path-independence")
                 screen_pairs(via.primary, via.cols, via.rows)
-                screen_pairs(via.alternate, via.cols, via.rows)
+                // A pane that never entered its alternate screen has none to check.
+                if alternate_made(via) { screen_pairs(via.alternate, via.cols, via.rows) }
             }
             b += 1
         }
