@@ -208,6 +208,9 @@ step annotation-frames-lupin python3 -I tests/vt/compare_annotations.py "$LUPIN"
 step erase-extent-frames-lupin python3 -I tests/vt/compare_erase_extents.py "$LUPIN" run src/warren.lu
 step d15-frames-lupin python3 -I tests/vt/compare_d15.py "$LUPIN" run src/warren.lu
 step census-lupin python3 -I tests/vt/compare_suite.py --suite census --observer-timeout 600 "$LUPIN" run src/warren.lu
+# E1: a million titles and bells charge exactly the title's one reservation (native only: past lupin's step budget).
+step vt-events-stress-build "$WOLF" build --deny-warnings src/vt_events_stress_test.lu -o "$root/target/native/vt-events-stress"
+step vt-events-stress-native "$root/target/native/vt-events-stress"
 step answer-build "$WOLF" build --deny-warnings src/vt_answers_test.lu -o "$root/target/native/vt-answers"
 step version-answer-native python3 -I tests/vt/version_answer.py "$root/target/native/vt-answers"
 step version-answer-lupin python3 -I tests/vt/version_answer.py "$LUPIN" run src/vt_answers_test.lu
