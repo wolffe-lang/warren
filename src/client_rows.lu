@@ -313,8 +313,9 @@ fn output_text(r: Run) -> str {
     str_from_utf8(r.out) else ""
 }
 
-// The mode after equals the mode before, and the bytes that leave what
-// the client turned on came after the last time it turned them on.
+// The mode after equals the mode before, the bytes that leave what the
+// client turned on came after the last time it turned them on, and the
+// client asked for no keyboard mode.
 fn restored(r: Run) -> str {
     let after = term.pack(term.mode(r.slave) else { return "the mode cannot be read" })
     if after != r.before { return "the mode was {after}, not {r.before} as before" }
@@ -327,6 +328,8 @@ fn restored(r: Run) -> str {
     if leave < enter || paste_off < enter || mouse_off < enter {
         return "the leave bytes were not all sent"
     }
+    let asked = keyboard_request(r.out)
+    if asked.len > 0 { return "the client asked for a keyboard mode: " + asked }
     ""
 }
 
@@ -790,7 +793,7 @@ fn until_both(mut a: Run, mut b: Run, text: str, ms: int) -> bool {
 }
 
 // A command that takes no terminal: it ends with `code`, prints `text`,
-// and leaves the terminal's mode as it was.
+// leaves the terminal's mode as it was, and asks for no keyboard mode.
 fn ends_plain(mut r: Run, code: int, text: str) -> str {
     if !until_end(mut r, 10000) { return "the command did not end" }
     pump(mut r, 100)
@@ -800,6 +803,8 @@ fn ends_plain(mut r: Run, code: int, text: str) -> str {
     }
     let after = term.pack(term.mode(r.slave) else { return "the mode cannot be read" })
     if after != r.before { return "the mode was {after}, not {r.before} as before" }
+    let asked = keyboard_request(r.out)
+    if asked.len > 0 { return "the command asked for a keyboard mode: " + asked }
     ""
 }
 
