@@ -99,7 +99,10 @@ fn alternate_on_entry() -> str {
                 region turn2 { feed(mut pane, "\u{1b}[?1049l\u{1b}[?1049h\u{1b}[?1049l".bytes()) }
                 again = budget.charged(pane_region) - before - first
                 entered = pane.alternate.cells.len
-                reuse(mut pane, 80, 24)
+                // reuse makes temporaries in the region it runs in (the RIS bytes, the
+                // answers and events it takes), so it runs in a turn, as a feed does; the
+                // pane's region then sees only what reuse does to the pane's own storage.
+                region turn3 { reuse(mut pane, 80, 24) }
                 reused = budget.charged(pane_region) - before - first - again
             }
         }
