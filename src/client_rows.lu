@@ -13,7 +13,8 @@
 //! it, and a verb the server does not know. End to end: the prefix and a
 //! split through the real client, its screen read back cell for cell; the
 //! prefix, pane mode and a configured prefix as kitty keyboard reports, a
-//! release acting on nothing and a repeat acting once. The
+//! release acting on nothing and a repeat acting once; and no request for
+//! a keyboard mode in what the client writes. The
 //! window: a terminal reporting 0x0 attaches at the documented 80x24, or at
 //! COLUMNS x LINES when both are set; a window larger than the protocol
 //! carries is refused by name before anything starts. Memory: a client at
@@ -2091,6 +2092,135 @@ fn row_prefix_csi_u_configured(warren: str) -> str {
     why
 }
 
+// ---------------- keyboard modes are never asked for ----------------
+
+// The first kitty keyboard protocol request in what a client wrote: a push
+// (CSI > N u), a pop (CSI < N u), a query (CSI ? u) or a set (CSI = N ; M u),
+// spelled with ESC and its offset; "" when there is none.
+fn keyboard_request(out: List[byte]) -> str {
+    var i = 0
+    while i + 3 < out.len {
+        let marker = out[i + 2] as int
+        if out[i] as int == 27 && out[i + 1] as int == 91 && marker >= 60 && marker <= 63 {
+            var k = i + 3
+            while k < out.len && out[k] as int >= 48 && out[k] as int <= 59 { k += 1 }
+            if k < out.len && out[k] as int == 117 {
+                var seq = List[byte]()
+                var j = i + 1
+                while j <= k {
+                    (mut seq).push(out[j])
+                    j += 1
+                }
+                return "ESC" + (str_from_utf8(seq) else "?") + " at byte {i}"
+            }
+        }
+        i += 1
+    }
+    ""
+}
+
+// The scanner against a real attach transcript: each request form spliced in
+// right after the client's CSI ? 1049 h is named, and each near miss spliced
+// in the same place is not. "" when both hold.
+fn keyboard_fixture(out: List[byte]) -> str {
+    let t = str_from_utf8(out) else { return "the attach transcript is not UTF-8" }
+    let enter = "\u{1b}[?1049h"
+    let at = t.find(enter) else 0 - 1
+    if at < 0 { return "no CSI ? 1049 h in the attach transcript" }
+    let head = t[0..at + enter.len]
+    let tail = t[at + enter.len..t.len]
+    for form in ["\u{1b}[>1u", "\u{1b}[<u", "\u{1b}[<1u", "\u{1b}[?u", "\u{1b}[=1;1u"] {
+        if keyboard_request((head + form + tail).bytes()).len == 0 {
+            return "the scanner missed " + form.replace("\u{1b}", "ESC")
+        }
+    }
+    for near in [
+        "\u{1b}[?1049h",
+        "\u{1b}[u",
+        "\u{1b}[0 q",
+        "\u{1b}[?2004l",
+        "\u{1b}[>0c",
+        "\u{1b}[1;5u",
+        "\u{1b}[?25l",
+        "\u{1b}[?2026h",
+    ] {
+        let named = keyboard_request((head + near + tail).bytes())
+        if named.len > 0 { return "the scanner took a near miss: " + named }
+    }
+    ""
+}
+
+// The client never asks the outer terminal for the kitty keyboard protocol.
+// The scanner is checked first against a real attach transcript; then a
+// client under the terminal policy and one under the console policy attach
+// and detach, and a refused client ends, each without a request in what it
+// wrote.
+fn row_keyboard_mode_not_requested(warren: str) -> str {
+    let name = "kbmode"
+    var t = launch(warren, name, words("new -s q"), 80, 24) else |e| { return "launch: {e}" }
+    if !until_screen(mut t, "$", 10000) { close_run(mut t); return "no prompt" }
+    type_text(mut t, "\u{0}d")
+    let why = ends_with(mut t, 0, "[detached")
+    if why.len > 0 { close_run(mut t); return "the terminal client: " + why }
+    let fixture = keyboard_fixture(t.out)
+    if fixture.len > 0 { close_run(mut t); return fixture }
+    let asked = keyboard_request(t.out)
+    if asked.len > 0 {
+        close_run(mut t)
+        return "the terminal client asked for a keyboard mode: " + asked
+    }
+    close_quiet(mut t)
+    // The console policy, attached to the same session.
+    var extra = List[str]()
+    (mut extra).push("WARREN_RENDER=console")
+    var c = launch_window(
+        warren,
+        name,
+        "console",
+        words("attach -t q"),
+        80,
+        24,
+        80,
+        24,
+        extra,
+    ) else |e| {
+        stop_server()
+        return "console launch: {e}"
+    }
+    if !until_screen(mut c, "$", 10000) { close_run(mut c); return "no prompt at the console" }
+    type_text(mut c, "\u{0}d")
+    if !until_end(mut c, 10000) { close_run(mut c); return "the console client did not end" }
+    pump(mut c, 100)
+    let status = c.status
+    let detached = output_text(c).contains("[detached")
+    let casked = keyboard_request(c.out)
+    let after = term.pack(
+        term.mode(c.slave) else { close_run(mut c); return "the mode cannot be read" },
+    )
+    let before = c.before
+    close_quiet(mut c)
+    if status != 0 || !detached { stop_server(); return "the console client ended {status}" }
+    if after != before {
+        stop_server()
+        return "the console client left the mode {after}, not {before}"
+    }
+    if casked.len > 0 {
+        stop_server()
+        return "the console client asked for a keyboard mode: " + casked
+    }
+    // A refusal from the same server.
+    var x = launch_as(warren, name, "refused", words("attach -t missing"), 80, 24) else |e| {
+        stop_server()
+        return "refusal launch: {e}"
+    }
+    let xwhy = ends_with(mut x, 1, "refused")
+    let xasked = keyboard_request(x.out)
+    close_run(mut x)
+    if xwhy.len > 0 { return "the refusal: " + xwhy }
+    if xasked.len > 0 { return "the refused client asked for a keyboard mode: " + xasked }
+    ""
+}
+
 fn quick_probe(path: str, count: int) -> int {
     let was = term.mode(fs.stdin()) else { return 1 }
     term.set_mode(fs.stdin(), term.raw_bytes(was)) else { return 1 }
@@ -2382,6 +2512,7 @@ fn run_row(warren: str, name: str) -> str {
     if name == "prefix-csi-u-press-release" { return row_prefix_csi_u(warren) }
     if name == "pane-csi-u-repeat" { return row_pane_csi_u_repeat(warren) }
     if name == "prefix-csi-u-configured" { return row_prefix_csi_u_configured(warren) }
+    if name == "keyboard-mode-not-requested" { return row_keyboard_mode_not_requested(warren) }
     if name == "window-too-large" { return row_window_too_large(warren) }
     if name == "memory-bounded" { return row_memory_bounded(warren) }
     "no such row"
@@ -2447,6 +2578,7 @@ fn main() -> int {
         (mut rows).push("prefix-csi-u-press-release")
         (mut rows).push("pane-csi-u-repeat")
         (mut rows).push("prefix-csi-u-configured")
+        (mut rows).push("keyboard-mode-not-requested")
     }
     var failed = 0
     for name in rows {
