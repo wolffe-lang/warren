@@ -48,7 +48,22 @@ fn test_alternate() {
     assert(action.primary.cells[20].base == 90 && !action.active_alternate)
 }
 
+// What the first entry into an 8x4 pane's alternate screen charges, measured
+// beside the row: the screen is made then, in the pane's region, once.
+fn first_entry_charge() -> int {
+    var got = 0
+    region control(cap: 1048576) {
+        var pane = vt.new(8, 4, 0)
+        let enter = "\u{1b}[?1049h".bytes()
+        let before = budget.charged(control)
+        vt.feed(mut pane, enter)
+        got = budget.charged(control) - before
+    }
+    got
+}
+
 fn test_soft_reset_and_allocation() {
+    let entry = first_entry_charge()
     region frame(cap: 1048576) {
         var pane = vt.new(8, 4, 0)
         vt.feed(mut pane, "ab\u{1b}[1;31m\u{1b}[2;4r\u{1b}[?6h\u{1b}[?25l\u{1b}[4h\u{1b}[!pZ".bytes())
@@ -59,7 +74,8 @@ fn test_soft_reset_and_allocation() {
         let stable = budget.charged(frame)
         var i = 0
         while i < 256 { vt.feed(mut pane, data); i += 1 }
-        assert(budget.charged(frame) == stable, "state-control-allocation")
+        // The first 1049 makes the alternate screen; the 255 turns after it charge nothing.
+        assert(budget.charged(frame) == stable + entry, "state-control-allocation")
     }
 }
 
