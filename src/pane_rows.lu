@@ -2059,8 +2059,27 @@ fn pane_cost_tabs(mut r: Rig, name: str, cols: int, rows: int, bound: int) -> st
     ""
 }
 
+// The host class pane-memory-split bounds by: Linux (by /proc), a hosted
+// macOS runner, or any other macOS host. Pages differ (4 and 16 KiB), and so
+// does what a hosted runner's server holds beside its panes.
+fn split_host() -> str {
+    if has_proc() { return "linux" }
+    if (env.get("GITHUB_ACTIONS") else "") == "true" { return "hosted-macos" }
+    "macos"
+}
+
+// Each bound is the host's predicted slope once a resized pane's resize cache
+// is written as it is reached, with 12% room, rounded up to 5 KiB; each sits
+// under that host's reading before (196, 193 and 217 KiB a pane).
+fn split_bound_kb(host: str) -> int {
+    if host == "linux" { return 170 }
+    if host == "hosted-macos" { return 175 }
+    210
+}
+
 // 16 tabs, each split once (a split resizes the pane it splits): the server's
-// resident size a pane from 2 to 32 panes, measured and not yet bounded.
+// resident size a pane from 2 to 32 panes, bounded by host class. Half the
+// panes are resized once, so a resized pane's cost shows at half weight.
 // That a first resize makes no alternate screen is the emulator's row
 // (pane-native-alternate-on-entry).
 fn row_pane_memory_split(mut r: Rig) -> str {
@@ -2091,8 +2110,14 @@ fn row_pane_memory_split(mut r: Rig) -> str {
     time.sleep(time.millis(300))
     let r32 = resident_kb(r, pid)
     if r2 < 1 || r16 < 1 || r32 < 1 { return "no resident size for the server ({r2} {r16} {r32})" }
-    print("MEASURE pane-memory-split server-rss-kb 2={r2} 16={r16} 32={r32} per-pane-kb 2-32={(r32 - r2) / 30} (80x{AREA}, 16 tabs each split once, /bin/cat)")
-    finish(mut r, mut p)
+    let per = (r32 - r2) / 30
+    let host = split_host()
+    let bound = split_bound_kb(host)
+    print("MEASURE pane-memory-split server-rss-kb 2={r2} 16={r16} 32={r32} per-pane-kb 2-32={per} host={host} bound-kb={bound} (80x{AREA}, 16 tabs each split once, /bin/cat)")
+    let end = finish(mut r, mut p)
+    if end.len > 0 { return end }
+    if per > bound { return "{per} KiB a pane from 2 to 32 panes, past {bound} KiB ({host})" }
+    ""
 }
 
 // Encode independent outer-terminal bytes, parse them, then send mouse events.
