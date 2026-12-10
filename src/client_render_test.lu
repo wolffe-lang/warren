@@ -54,12 +54,12 @@ fn differs(p: Pair, depth: int) -> int {
     while i < p.img.cols * p.img.rows {
         let c = outer_cell(p, i)
         let base = if p.img.base[i] == 0 then 32 else p.img.base[i]
-        if c.width != p.img.width[i] { return i }
+        if c.width as int != p.img.width[i] { return i }
         if p.img.width[i] != 0 {
-            if c.base != base || c.mark1 != p.img.mark1[i] || c.mark2 != p.img.mark2[i] { return i }
-            if c.flags != p.img.flags[i] { return i }
-            if c.foreground != wire_to_vt(client.downsample(p.img.fg[i], depth)) { return i }
-            if c.background != wire_to_vt(client.downsample(p.img.bg[i], depth)) { return i }
+            if c.base as int != base || c.mark1 as int != p.img.mark1[i] || c.mark2 as int != p.img.mark2[i] { return i }
+            if c.flags as int != p.img.flags[i] { return i }
+            if c.foreground as int != wire_to_vt(client.downsample(p.img.fg[i], depth)) { return i }
+            if c.background as int != wire_to_vt(client.downsample(p.img.bg[i], depth)) { return i }
         }
         i += 1
     }
