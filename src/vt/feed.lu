@@ -94,7 +94,7 @@ fn write_narrow(mut screen: Screen, cols: int, row: int, col: int, cp: int,
     screen.cells[at].mark2 = 0
     screen.cells[at].width = 1
     screen.cells[at].flags = flags as u16
-    screen.cells[at].foreground = foreground as i32
+    screen.cells[at].foreground = (foreground % 16777216) as i32
     screen.cells[at].background = background as i32
     screen.cells[at].written = true
     if screen.extents[row - 1] < col { screen.extents[row - 1] = col }
