@@ -20,6 +20,7 @@ RUN taskset -c "$BUILD_CPUS" sh -eu -c '\
     sed -i -e "s#http://archive.ubuntu.com/ubuntu/#https://snapshot.ubuntu.com/ubuntu/${SNAPSHOT}/#" \
            -e "s#http://security.ubuntu.com/ubuntu/#https://snapshot.ubuntu.com/ubuntu/${SNAPSHOT}/#" \
            /etc/apt/sources.list.d/ubuntu.sources; \
+    $apt update; \
     $apt install --no-download -y --no-install-recommends --allow-downgrades /pins/debs/*.deb; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /pins; \
     dpkg-query -W -f "\${Package}=\${Version}\n" | sort > /opt/oracle-packages.txt; \
