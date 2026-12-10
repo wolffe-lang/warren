@@ -107,15 +107,19 @@ class Witness(unittest.TestCase):
         self.assertIn('source_inputs(source)', (HERE / 'cold.py').read_text())
 
     def test_offline_recipe_order(self):
-        # The locked-inputs recipe copies the fetched files in and installs them with no download; it acquires
-        # nothing, so no acquisition comes before the source switch.
+        # The locked-inputs recipe copies the fetched files in and installs those files as local archives; it
+        # acquires nothing, so no acquisition comes before the source switch. Whether the install also says
+        # --no-download does not decide it: the files it names do.
         text = (HERE.parents[2] / 'ci/oracle.Containerfile').read_text()
-        order = COLD.recipe_order(text)
-        self.assertTrue(order['offline'])
-        self.assertLess(order['copy_line'], order['install_line'])
-        self.assertFalse(order['first_acquisition_before_switch'])
-        with self.assertRaises(ValueError):
-            COLD.recipe_order(text.replace('--no-download', '--download-only'))
+        for recipe in (text, text.replace('$apt install -y', '$apt install --no-download -y')):
+            order = COLD.recipe_order(recipe)
+            self.assertTrue(order['offline'])
+            self.assertLess(order['copy_line'], order['install_line'])
+            self.assertFalse(order['first_acquisition_before_switch'])
+        # An install that names a package as well as the files would fetch it: not the offline recipe.
+        for fetching in (text.replace('/pins/debs/*.deb', 'tmux'), text.replace('/pins/debs/*.deb', 'tmux /pins/debs/*.deb')):
+            with self.assertRaises(ValueError):
+                COLD.recipe_order(fetching)
 
     def test_only_build_has_network_and_only_inspection_runs_containers(self):
         real, work = pathlib.Path('/engine'), pathlib.Path('/work')
