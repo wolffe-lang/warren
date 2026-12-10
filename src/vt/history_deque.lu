@@ -101,9 +101,14 @@ fn ensure_history_capacity(mut history: History, needed: int) {
         // written as it is reached (history_extend), as the ring's is, so a
         // window is resident only as far as an epoch has used it. The
         // temporary copy of the records is reclaimed.
-        (mut history.bytes).reset()
-        (mut history.bytes).reserve(capacity)
-        for b in records { (mut history.bytes).push(b) }
+        let zeroes = "\u{0}".repeat(capacity)
+        var next = zeroes.bytes()
+        var to = 0
+        for b in records {
+            next[to] = b
+            to += 1
+        }
+        history.bytes = copy next
     }
     history.cap = capacity
     history.head = 0
