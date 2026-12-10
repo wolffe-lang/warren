@@ -215,6 +215,10 @@ step vt-events-stress-native "$root/target/native/vt-events-stress"
 step cell-ranges-build "$WOLF" build --deny-warnings src/cell_ranges_test.lu -o "$root/target/native/cell-ranges"
 step cell-ranges-native "$root/target/native/cell-ranges"
 step cell-ranges-lupin "$LUPIN" run src/cell_ranges_test.lu
+# M2: input no program should send stays in each narrow field's range, so no cast traps (native and lupin).
+step cell-hostile-build "$WOLF" build --deny-warnings src/cell_hostile_test.lu -o "$root/target/native/cell-hostile"
+step cell-hostile-native "$root/target/native/cell-hostile"
+step cell-hostile-lupin "$LUPIN" run src/cell_hostile_test.lu
 step answer-build "$WOLF" build --deny-warnings src/vt_answers_test.lu -o "$root/target/native/vt-answers"
 step version-answer-native python3 -I tests/vt/version_answer.py "$root/target/native/vt-answers"
 step version-answer-lupin python3 -I tests/vt/version_answer.py "$LUPIN" run src/vt_answers_test.lu
