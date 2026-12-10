@@ -2070,11 +2070,15 @@ fn split_host() -> str {
 
 // Each bound is the host's predicted slope once a resized pane's resize cache
 // is written as it is reached, with 12% room, rounded up to 5 KiB; each sits
-// under that host's reading before (196, 193 and 217 KiB a pane).
+// under that host's reading before (196, 193 and 224 KiB a pane). A first
+// resize then no longer leaves resident the window's unwritten pages (about
+// 40 KiB a pane at half weight with 16 KiB pages, 46 with 4 KiB) nor the
+// pages of the temporary zero-filled copies it was built from (about 64 KiB a
+// pane, measured on the record host). Losing either part reads past each bound.
 fn split_bound_kb(host: str) -> int {
-    if host == "linux" { return 170 }
-    if host == "hosted-macos" { return 175 }
-    210
+    if host == "linux" { return 110 }
+    if host == "hosted-macos" { return 120 }
+    140
 }
 
 // 16 tabs, each split once (a split resizes the pane it splits): the server's
