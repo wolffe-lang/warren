@@ -28,7 +28,6 @@ fn sgr_sub(p: Parser, index: int, sub: int) -> int {
 }
 
 fn rgb_colour(red: int, green: int, blue: int) -> int {
-    if red > 255 || green > 255 || blue > 255 { return 0 - 2 }
     16777216 + red * 65536 + green * 256 + blue
 }
 
