@@ -1,0 +1,83 @@
+//! member: false
+//! cell-ranges (M2): each value a cell holds at its extremes goes through a feed, the cell, the dump and the wire
+//! unchanged. The code points are the highest a cell takes:
+//! - a private-use scalar of plane 16 as the base;
+//! - two marks from plane 14's variation selectors.
+//! Underline and double underline exclude each other, so the highest rendition a cell can hold is every bit
+//! but single underline's: 503, with strike (256) the highest bit.
+//!
+//! The colour is the highest true colour (16,777,216 + 0xFFFFFF); every rendition bit is set; the default colour
+//! is -1; widths 0, 1 and 2 are all shown. Each check reads the dump's text or the wire image's int lists, never a
+//! cell field, so the row reads the same whatever width the cell's fields have. Native and lupin.
+use proto
+use server
+use vt
+use std.io
+
+// Every rendition bit, then the highest true colour on the foreground; the background stays default (-1).
+fn extremes() -> str {
+    "\u{1b}[1;2;3;4;21;5;7;8;9m\u{1b}[38;2;255;255;255m\u{10fffd}\u{e01ef}\u{e01ee}\u{1b}[0m\u{1b}[48;2;255;255;255m\u{3042}\u{1b}[0mx"
+}
+
+fn verdict(name: str, why: str) -> int {
+    if why.len == 0 {
+        io.write_line("PASS {name}")
+        return 0
+    }
+    io.write_line("FAIL {name}: {why}")
+    1
+}
+
+// The dump's line holding `needle`, to show what a failed check saw.
+fn dump_line_of(text: str, needle: str) -> str {
+    var line = List[byte]()
+    for b in text.bytes() {
+        if b as int == 10 {
+            let s = str_from_utf8(line) else ""
+            if s.contains(needle) { return s }
+            line = List[byte]()
+        } else {
+            (mut line).push(b)
+        }
+    }
+    "(no line holds {needle})"
+}
+
+fn through_dump() -> str {
+    var pane = vt.new(8, 2, 0)
+    vt.feed(mut pane, extremes().bytes())
+    let text = vt.dump(pane)
+    let all = "bold,dim,italic,double-underline,blink,inverse,invisible,strike"
+    let first = "1 1 U+10FFFD+U+E01EF+U+E01EE {all},fg=rgb:255:255:255"
+    if !text.contains(first) { return "the dump does not hold the first cell as {first}: {dump_line_of(text, "U+10FFFD")}" }
+    if !text.contains("2 2 U+3042 bg=rgb:255:255:255") { return "the dump does not hold the wide cell at width 2 with the highest background" }
+    if !text.contains("3 0 - bg=rgb:255:255:255") { return "the dump does not hold the wide cell's tail at width 0" }
+    if !text.contains("4 1 U+0078 -") { return "the dump does not hold the plain cell at width 1 with default colours" }
+    ""
+}
+
+fn through_wire() -> str {
+    var pane = vt.new(8, 2, 0)
+    vt.feed(mut pane, extremes().bytes())
+    var shadow = server.no_shadow()
+    var img = proto.image()
+    let payload = server.compose(mut shadow, pane, 1, true)
+    let code = proto.apply(mut img, payload)
+    if code != 0 { return "the applier refused the image: {code}" }
+    if img.base[0] != 1114109 || img.mark1[0] != 917999 || img.mark2[0] != 917998 { return "the first cell's code points changed on the wire" }
+    if img.flags[0] != 503 { return "the first cell's rendition is {img.flags[0]}, not 503" }
+    // The wire encodes a colour as 0 for the default, 16,777,216 + index, or 33,554,432 + RGB
+    // (`server.wire_colour`), so the cell's highest true colour, 16,777,216 + 0xFFFFFF, is 50,331,647 there.
+    if img.fg[0] != 50331647 { return "the first cell's foreground is {img.fg[0]} on the wire, not 50331647" }
+    if img.width[1] != 2 || img.width[2] != 0 || img.width[3] != 1 { return "widths 2, 0 and 1 did not survive the wire" }
+    if img.bg[1] != 50331647 || img.bg[3] != 0 { return "the backgrounds read {img.bg[1]} and {img.bg[3]} on the wire, not 50331647 and 0" }
+    ""
+}
+
+fn main() -> int {
+    var failed = 0
+    failed += verdict("cell-ranges-dump", through_dump())
+    failed += verdict("cell-ranges-wire", through_wire())
+    if failed > 0 { return 1 }
+    0
+}
