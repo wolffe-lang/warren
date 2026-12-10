@@ -5,3 +5,4 @@ __pycache__/
 .DS_Store
 .lu-cache/
 /src/vt/build_version.lu
+ci/inputs/

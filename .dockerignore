@@ -1,6 +1,6 @@
 *
 !ci/
 !ci/oracle.Containerfile
-!ci/apt-retry
-!ci/bootstrap/
-!ci/bootstrap/**
+!ci/inputs/
+!ci/inputs/debs/
+!ci/inputs/debs/**
