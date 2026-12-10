@@ -25,15 +25,16 @@ class FixedRig(unittest.TestCase):
             with self.assertRaises(ValueError):
                 FIXED.normalize_run(args)
 
-    def test_input_identity_includes_bootstrap_policy_and_pins(self):
+    def test_input_identity_includes_the_inputs_lock_policy_and_pins(self):
         with patch.dict(os.environ, COLD_SOURCE_HEAD='a' * 40, COLD_RIG=str(HERE)):
             value = FIXED.inputs(HERE.parents[2])
         names = {item['path'] for item in value['files']}
-        for name in ('.dockerignore', 'ci/build-network.py', 'ci/oracle-image', 'ci/bootstrap/unpack',
-                     'ci/bootstrap/SHA256SUMS', 'ci/packages.txt', 'ci/oracle-binaries.lock', 'wolf-toolchain.toml'):
+        for name in ('.dockerignore', 'ci/build-network.py', 'ci/oracle-image', 'ci/oracle.Containerfile',
+                     'ci/oracle-inputs', 'ci/oracle-inputs.lock', 'ci/packages.txt', 'ci/oracle-binaries.lock',
+                     'wolf-toolchain.toml'):
             self.assertIn(name, names)
-        archive = next(item for item in value['files'] if item['path'].endswith('.deb'))
-        self.assertEqual(archive['sha256'], 'f9fbacd417b515450b831032cc39d18059e9874e67525679a43c16071dabf9a0')
+        lock = next(item for item in value['files'] if item['path'] == 'ci/oracle-inputs.lock')
+        self.assertEqual(lock['sha256'], hashlib.sha256((HERE.parents[2] / 'ci/oracle-inputs.lock').read_bytes()).hexdigest())
 
     def test_measured_pin_failure_is_nonzero_not_infrastructure(self):
         with tempfile.TemporaryDirectory(prefix='fixed-pins-') as temp:
@@ -61,11 +62,20 @@ class FixedRig(unittest.TestCase):
                 with patch.object(FIXED.common(), 'capture', return_value=75), self.assertRaises(ValueError):
                     FIXED.inspect('cold-pins', work, work)
 
+    @staticmethod
+    def approved_inputs(producer):
+        # The recorded producer's inputs with only the approved acceptance pin changed: the one current
+        # tree its artifact may be reused for. The tests run against this, not against the live tree.
+        current = copy.deepcopy(producer['inputs'])
+        pin = next(item for item in current['files'] if item['path'] == 'ci/packages.txt')
+        pin['sha256'] = '897116d199d644d6f38b9beb5913920ca3573a2a9477b7c8ece242ce9d9a36a4'
+        return current
+
     def test_reused_producer_inputs_allow_only_the_approved_acceptance_pin(self):
         producer = json.loads((HERE / 'producer.json').read_text())
         prior = producer['inputs']
         with patch.dict(os.environ, COLD_SOURCE_HEAD='b' * 40, COLD_RIG=str(HERE)):
-            current = FIXED.inputs(HERE.parents[2])
+            current = self.approved_inputs(producer)
             FIXED.require_reuse_inputs(prior, current, producer)
             for name, field in [('ci/bootstrap/unpack', 'mode'), ('ci/build-network.py', 'sha256'),
                                 ('ci/oracle-binaries.lock', 'sha256'), ('ci/packages.txt', 'sha256')]:
@@ -76,6 +86,15 @@ class FixedRig(unittest.TestCase):
             for field in ('head', 'tag'):
                 wrong = dict(prior, **{field: 'different'})
                 with self.assertRaises(ValueError): FIXED.require_reuse_inputs(wrong, current, producer)
+
+    def test_the_live_tree_refuses_the_recorded_producer(self):
+        # The image is now built from locked inputs with no network: its recipe, builder and build context
+        # are not the producer's, so its artifact is never reused here and a fresh cold build is required.
+        producer = json.loads((HERE / 'producer.json').read_text())
+        with patch.dict(os.environ, COLD_SOURCE_HEAD='b' * 40, COLD_RIG=str(HERE)):
+            live = FIXED.inputs(HERE.parents[2])
+            with self.assertRaisesRegex(ValueError, 'fresh cold build required'):
+                FIXED.require_reuse_inputs(producer['inputs'], live, producer)
 
     def test_original_record_and_artifact_cannot_be_relabelled_or_changed(self):
         with tempfile.TemporaryDirectory(prefix='fixed-origin-') as temp:
@@ -100,7 +119,8 @@ class FixedRig(unittest.TestCase):
             (root / 'work/artifact.sha256').write_text(producer['artifact_sha256'] + '\n')
             with patch.dict(os.environ, COLD_SOURCE_HEAD='b' * 40, COLD_RIG=str(HERE)):
                 FIXED.common()
-            with patch.dict(os.environ, COLD_SOURCE_HEAD='b' * 40, COLD_RIG=str(HERE)), patch.object(FIXED, 'rig', return_value=root / 'rig'):
+            with patch.dict(os.environ, COLD_SOURCE_HEAD='b' * 40, COLD_RIG=str(HERE)), patch.object(FIXED, 'rig', return_value=root / 'rig'), \
+                    patch.object(FIXED, 'inputs', return_value=self.approved_inputs(producer)):
                 FIXED.verify_producer(HERE.parents[2], root / 'work')
                 for path, wrong in [(evidence / 'take.exit', b'0\n'),
                                     (evidence / 'fixed.record', b'fixture green record\n'),
