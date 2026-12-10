@@ -198,7 +198,7 @@ pub fn new(cols: int, rows: int, scrollback_cap_bytes: int) -> Vt {
     assert(cols >= 1 && rows >= 1 && scrollback_cap_bytes >= 0)
     assert(valid_vt_size(cols, rows), "vt-size-area")
     Vt {
-        cols: cols, rows: rows, primary: new_screen(cols, rows), alternate: unmade_screen(cols),
+        cols: cols, rows: rows, primary: new_screen(cols, rows), alternate: new_screen(cols, rows),
         active_alternate: false, cursor_row: 1, cursor_col: 1, cursor_shape: 2, pending_wrap: false,
         region_top: 1, region_bottom: rows,
         tabs: default_tabs(cols), default_tabs: true,
