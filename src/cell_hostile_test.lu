@@ -97,12 +97,15 @@ fn flag_bounds() -> str {
 
 fn history_bounds() -> str {
     var pane = vt.new(8, 2, 4096)
-    let seq = "\u{1b}[1;2;3;7;9;21m\u{1b}[38;2;255;255;255m\u{10fffd}\u{e01ef}x\u{1b}[0m\r\n\n\n"
+    // One line feed past the bottom row scrolls the hostile line, and only it, into history. As the newest record
+    // it is what a taller resize pulls back onto the screen; a second feed would make a blank line the newest.
+    let seq = "\u{1b}[1;2;3;7;9;21m\u{1b}[38;2;255;255;255m\u{10fffd}\u{e01ef}x\u{1b}[0m\r\n\n"
     vt.feed(mut pane, seq.bytes())
-    if pane.history.records == 0 { return "the hostile line did not scroll into history" }
+    if pane.history.records != 1 { return "the hostile line is not the one history record: records={pane.history.records}" }
     if vt.resize(mut pane, 4, 2) != "" || vt.resize(mut pane, 8, 3) != "" { return "a resize through history was refused" }
+    if pane.history.records != 0 { return "the taller resize left the record in history: records={pane.history.records}" }
     let text = vt.dump(pane)
-    if !text.contains("U+10FFFD+U+E01EF") { return "the history record did not bring the astral cell back: {line_of(text, "U+10FFFD")}" }
+    if !text.contains("U+10FFFD+U+E01EF") { return "the history record did not bring the astral cell back: {text}" }
     if !text.contains("fg=rgb:255:255:255") { return "the history record lost the true colour: {line_of(text, "U+10FFFD")}" }
     ""
 }
