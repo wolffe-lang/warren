@@ -211,6 +211,10 @@ step census-lupin python3 -I tests/vt/compare_suite.py --suite census --observer
 # E1: a million titles and bells charge exactly the title's one reservation (native only: past lupin's step budget).
 step vt-events-stress-build "$WOLF" build --deny-warnings src/vt_events_stress_test.lu -o "$root/target/native/vt-events-stress"
 step vt-events-stress-native "$root/target/native/vt-events-stress"
+# M2: each value a cell holds at its extremes goes through the dump and the wire unchanged (native and lupin).
+step cell-ranges-build "$WOLF" build --deny-warnings src/cell_ranges_test.lu -o "$root/target/native/cell-ranges"
+step cell-ranges-native "$root/target/native/cell-ranges"
+step cell-ranges-lupin "$LUPIN" run src/cell_ranges_test.lu
 step answer-build "$WOLF" build --deny-warnings src/vt_answers_test.lu -o "$root/target/native/vt-answers"
 step version-answer-native python3 -I tests/vt/version_answer.py "$root/target/native/vt-answers"
 step version-answer-lupin python3 -I tests/vt/version_answer.py "$LUPIN" run src/vt_answers_test.lu
