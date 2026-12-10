@@ -68,8 +68,8 @@ fn history_paint_end(screen: Screen, cols: int, row: int) -> int {
 }
 
 fn history_natural_width(screen: Screen, cols: int, at: int) -> int {
-    if cols == 1 && scalar_width(screen.cells[at].base) == 2 { return 2 }
-    screen.cells[at].width
+    if cols == 1 && scalar_width(screen.cells[at].base as int) == 2 { return 2 }
+    screen.cells[at].width as int
 }
 
 fn history_line_cells(screen: Screen, cols: int, first_row: int, last_row: int) -> int {
@@ -126,9 +126,9 @@ fn history_walk_line(mut history: History, screen: Screen, cols: int,
                 let selected = source_cell >= first_cell && (source_cell < last_cell ||
                     (kind == 1 && include_last_paint && source_cell == last_cell))
                 if !selected { col += 1; continue }
-                let flags = if kind == 1 { 0 } else { screen.cells[cell_at].flags }
-                let foreground = if kind == 1 { 0 - 1 } else { screen.cells[cell_at].foreground }
-                let background = screen.cells[cell_at].background
+                let flags = if kind == 1 { 0 } else { screen.cells[cell_at].flags as int }
+                let foreground = if kind == 1 { 0 - 1 } else { screen.cells[cell_at].foreground as int }
+                let background = screen.cells[cell_at].background as int
                 if kind != last_kind || flags != last_flags || foreground != last_foreground || background != last_background {
                     if record_at >= 0 && run_at >= 0 {
                         history_put_word(mut history, record_at, run_at, 4, position - run_at - 12)
@@ -147,18 +147,18 @@ fn history_walk_line(mut history: History, screen: Screen, cols: int,
                     last_background = background
                 }
                 let cp = if kind == 1 { 32 } else { screen.cells[cell_at].base }
-                if record_at >= 0 { position = history_encoded_scalar(mut history, record_at, position, cp) }
-                else { position += history_scalar_bytes(cp) }
+                if record_at >= 0 { position = history_encoded_scalar(mut history, record_at, position, cp as int) }
+                else { position += history_scalar_bytes(cp as int) }
                 if kind == 0 {
                     let mark1 = screen.cells[cell_at].mark1
                     let mark2 = screen.cells[cell_at].mark2
                     if mark1 != 0 {
-                        if record_at >= 0 { position = history_encoded_scalar(mut history, record_at, position, mark1) }
-                        else { position += history_scalar_bytes(mark1) }
+                        if record_at >= 0 { position = history_encoded_scalar(mut history, record_at, position, mark1 as int) }
+                        else { position += history_scalar_bytes(mark1 as int) }
                     }
                     if mark2 != 0 {
-                        if record_at >= 0 { position = history_encoded_scalar(mut history, record_at, position, mark2) }
-                        else { position += history_scalar_bytes(mark2) }
+                        if record_at >= 0 { position = history_encoded_scalar(mut history, record_at, position, mark2 as int) }
+                        else { position += history_scalar_bytes(mark2 as int) }
                     }
                 }
             }

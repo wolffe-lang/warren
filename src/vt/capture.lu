@@ -99,17 +99,17 @@ fn capture_row(screen: Screen, cols: int, row: int, escapes: bool, join: bool, j
     while col <= end {
         let c = copy screen.cells[base + col - 1]
         if c.width != 0 {
-            if escapes && (c.flags != pen.flags || c.foreground != pen.fg || c.background != pen.bg) {
-                capture_pen(mut out, c.flags, c.foreground, c.background)
-                pen.flags = c.flags
-                pen.fg = c.foreground
-                pen.bg = c.background
+            if escapes && (c.flags as int != pen.flags || c.foreground as int != pen.fg || c.background as int != pen.bg) {
+                capture_pen(mut out, c.flags as int, c.foreground as int, c.background as int)
+                pen.flags = c.flags as int
+                pen.fg = c.foreground as int
+                pen.bg = c.background as int
             }
             var cp = c.base
             if cp == 0 { cp = 32 }
-            let _a = marked_scalar(mut out, cp, true)
-            if c.mark1 != 0 { let _b = marked_scalar(mut out, c.mark1, true) }
-            if c.mark2 != 0 { let _c = marked_scalar(mut out, c.mark2, true) }
+            let _a = marked_scalar(mut out, cp as int, true)
+            if c.mark1 != 0 { let _b = marked_scalar(mut out, c.mark1 as int, true) }
+            if c.mark2 != 0 { let _c = marked_scalar(mut out, c.mark2 as int, true) }
         }
         col += 1
     }

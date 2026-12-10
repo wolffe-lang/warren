@@ -26,9 +26,9 @@ fn codepoint_text(cp: int) -> str {
 
 fn cell_text(cell: Cell) -> str {
     if cell.width == 0 { return "-" }
-    var text = codepoint_text(cell.base)
-    if cell.mark1 != 0 { text = "{text}+{codepoint_text(cell.mark1)}" }
-    if cell.mark2 != 0 { text = "{text}+{codepoint_text(cell.mark2)}" }
+    var text = codepoint_text(cell.base as int)
+    if cell.mark1 != 0 { text = "{text}+{codepoint_text(cell.mark1 as int)}" }
+    if cell.mark2 != 0 { text = "{text}+{codepoint_text(cell.mark2 as int)}" }
     text
 }
 
@@ -54,8 +54,8 @@ fn cell_attributes(cell: Cell) -> str {
     if cell.flags / 64 % 2 == 1 { text = join_attribute(text, "inverse") }
     if cell.flags / 128 % 2 == 1 { text = join_attribute(text, "invisible") }
     if cell.flags / 256 % 2 == 1 { text = join_attribute(text, "strike") }
-    if cell.foreground >= 0 { text = join_attribute(text, "fg={colour_text(cell.foreground)}") }
-    if cell.background >= 0 { text = join_attribute(text, "bg={colour_text(cell.background)}") }
+    if cell.foreground >= 0 { text = join_attribute(text, "fg={colour_text(cell.foreground as int)}") }
+    if cell.background >= 0 { text = join_attribute(text, "bg={colour_text(cell.background as int)}") }
     if text.len == 0 { return "-" }
     text
 }

@@ -100,9 +100,9 @@ fn test_history_colour_matrix_and_four_byte_scalars() {
     for flag in flags {
         for foreground in colours {
             for background in colours {
-                pane.primary.cells[0].flags = flag
-                pane.primary.cells[0].foreground = foreground
-                pane.primary.cells[0].background = background
+                pane.primary.cells[0].flags = flag as u16
+                pane.primary.cells[0].foreground = foreground as i32
+                pane.primary.cells[0].background = background as i32
                 assert(history_encode_line(mut history, pane.primary, 1, 1, 1, 0, 0))
                 assert(history.newest_length == 44)
                 let at = (history.tail - history.newest_length + 128) % 128

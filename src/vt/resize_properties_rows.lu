@@ -47,9 +47,9 @@ fn logical_text(pane: Vt) -> List[int] {
         while col < pane.primary.extents[row] {
             let cell_at = row * pane.cols + col
             if pane.primary.cells[cell_at].width != 0 {
-                (mut out).push(pane.primary.cells[cell_at].base)
-                if pane.primary.cells[cell_at].mark1 != 0 { (mut out).push(pane.primary.cells[cell_at].mark1) }
-                if pane.primary.cells[cell_at].mark2 != 0 { (mut out).push(pane.primary.cells[cell_at].mark2) }
+                (mut out).push(pane.primary.cells[cell_at].base as int)
+                if pane.primary.cells[cell_at].mark1 != 0 { (mut out).push(pane.primary.cells[cell_at].mark1 as int) }
+                if pane.primary.cells[cell_at].mark2 != 0 { (mut out).push(pane.primary.cells[cell_at].mark2 as int) }
             }
             col += 1
         }

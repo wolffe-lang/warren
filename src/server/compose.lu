@@ -17,7 +17,7 @@ pub fn blank_cell() -> vt.Cell {
 
 /// A border or bar cell: a scalar of width one with a rendition.
 pub fn chrome_cell(base: int, flags: int, fg: int) -> vt.Cell {
-    vt.Cell { base: base, mark1: 0, mark2: 0, width: 1, flags: flags, foreground: fg, background: 0 - 1, written: true }
+    vt.Cell { base: base as u32, mark1: 0, mark2: 0, width: 1, flags: flags as u16, foreground: fg as i32, background: 0 - 1, written: true }
 }
 
 /// The frame's cell at row-major index `i`. `bar` is the client's own
@@ -39,9 +39,9 @@ fn frame_cell(panes: List[Pane], ses: Session, bar: List[vt.Cell], view: vt.View
     if r0 >= ses.rows - BAR_LINES || r0 >= ses.rows - bar.len / ses.cols || i >= ses.shade.len || !ses.shade[i] {
         return cell
     }
-    let flags = if cell.flags & INVERSE != 0 then cell.flags - INVERSE else cell.flags
-    vt.Cell { base: cell.base, mark1: cell.mark1, mark2: cell.mark2, width: cell.width, flags: flags,
-        foreground: SHADOW_FG, background: SHADOW_BG, written: cell.written }
+    let flags = if cell.flags as int & INVERSE != 0 then cell.flags as int - INVERSE else cell.flags as int
+    vt.Cell { base: cell.base, mark1: cell.mark1, mark2: cell.mark2, width: cell.width, flags: flags as u16,
+        foreground: SHADOW_FG as i32, background: SHADOW_BG as i32, written: cell.written }
 }
 
 /// A shadow's foreground: palette 8, dark grey. With SHADOW_BG it is the
@@ -88,7 +88,8 @@ fn frame_cell_beneath(panes: List[Pane], ses: Session, bar: List[vt.Cell], view:
     let marked = viewed && vt.view_marked(view, pr + 1, pc + 1)
     var cell = if viewed then view.screen.cells[pr * pcols + pc] else active_cell(panes[o].screen, pr * pcols + pc)
     if marked {
-        cell.flags = if cell.flags & INVERSE != 0 then cell.flags - INVERSE else cell.flags + INVERSE
+        let f = cell.flags as int
+        cell.flags = if f & INVERSE != 0 then (f - INVERSE) as u16 else (f + INVERSE) as u16
     }
     if cell.width == 0 && (pc == 0 || (c0 > 0 && ses.owner[i - 1] != o)) {
         return vt.Cell { base: 32, mark1: 0, mark2: 0, width: 1, flags: cell.flags, foreground: cell.foreground,
@@ -143,10 +144,10 @@ fn emit_line(mut body: List[byte], line: List[vt.Cell], cols: int, row: int, a: 
             c = next
         }
         proto.put(mut body, row, 2)
-        proto.put(mut body, col, 2)
-        proto.put(mut body, lead.flags, 2)
-        proto.put(mut body, wire_colour(lead.foreground), 4)
-        proto.put(mut body, wire_colour(lead.background), 4)
+        proto.put(mut body, col as int, 2)
+        proto.put(mut body, lead.flags as int, 2)
+        proto.put(mut body, wire_colour(lead.foreground as int), 4)
+        proto.put(mut body, wire_colour(lead.background as int), 4)
         proto.put(mut body, covered, 2)
         proto.put(mut body, record_count, 2)
         for x in records { (mut body).push(x) }
@@ -548,9 +549,9 @@ fn put_text(mut line: List[vt.Cell], col: int, cols: int, text: str, flags: int)
         if w == 0 { continue }
         if c + w - 1 > cols { return c }
         if w == 2 {
-            line[c - 1] = vt.Cell { base: base, mark1: 0, mark2: 0, width: 2, flags: flags, foreground: 0 - 1,
+            line[c - 1] = vt.Cell { base: base as u32, mark1: 0, mark2: 0, width: 2, flags: flags as u16, foreground: 0 - 1,
                 background: 0 - 1, written: true }
-            line[c] = vt.Cell { base: 32, mark1: 0, mark2: 0, width: 0, flags: flags, foreground: 0 - 1,
+            line[c] = vt.Cell { base: 32, mark1: 0, mark2: 0, width: 0, flags: flags as u16, foreground: 0 - 1,
                 background: 0 - 1, written: true }
             c += 2
         } else {
@@ -717,9 +718,9 @@ fn edge_label(f: FloatPaint, panes: List[Pane], room: int, fg: int) -> List[vt.C
         if w <= 0 { continue }
         if out.len + w > room { return out }
         if w == 2 {
-            (mut out).push(vt.Cell { base: cp, mark1: 0, mark2: 0, width: 2, flags: 0, foreground: fg, background: 0 - 1,
+            (mut out).push(vt.Cell { base: cp as u32, mark1: 0, mark2: 0, width: 2, flags: 0, foreground: fg as i32, background: 0 - 1,
                 written: true })
-            (mut out).push(vt.Cell { base: 32, mark1: 0, mark2: 0, width: 0, flags: 0, foreground: fg, background: 0 - 1,
+            (mut out).push(vt.Cell { base: 32, mark1: 0, mark2: 0, width: 0, flags: 0, foreground: fg as i32, background: 0 - 1,
                 written: true })
         } else {
             (mut out).push(chrome_cell(cp, 0, fg))
@@ -766,12 +767,12 @@ fn paint_float(mut ses: Session, panes: List[Pane], f: FloatPaint, k: int, c0: i
                 if top && !left && !right {
                     let at = c - f.col - 2
                     if at >= 0 && at < label.len {
-                        base = label[at].base
+                        base = label[at].base as int
                         wide = label[at].width
                     }
                 }
                 ses.owner[i] = 0 - 2 - k
-                ses.border[i] = vt.Cell { base: base, mark1: 0, mark2: 0, width: wide, flags: 0, foreground: fg,
+                ses.border[i] = vt.Cell { base: base as u32, mark1: 0, mark2: 0, width: wide, flags: 0, foreground: fg as i32,
                     background: 0 - 1, written: true }
             } else {
                 ses.owner[i] = f.slot

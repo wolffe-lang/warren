@@ -975,7 +975,7 @@ fn put_hints(mut line: List[vt.Cell], col: int, cols: int, h: config.HintLine) {
         var x = h.keys[q]
         while x < h.keys[q + 1] {
             let at = col - 1 + x
-            if at >= 0 && at < line.len { line[at] = chrome_cell(line[at].base, INVERSE, 0 - 1) }
+            if at >= 0 && at < line.len { line[at] = chrome_cell(line[at].base as int, INVERSE, 0 - 1) }
             x += 1
         }
         q += 2
