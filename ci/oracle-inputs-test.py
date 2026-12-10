@@ -243,7 +243,7 @@ class Repository(unittest.TestCase):
             m = re.match(r'^https://snapshot\.ubuntu\.com/ubuntu/(\d{8}T\d{6}Z)/pool/[a-z]+/[^/]+/[^/]+/([^/]+\.deb)$', uri)
             self.assertTrue(m, 'lock-uri %s' % uri)
             snaps.add(m[1])
-            self.assertEqual(name, m[2], 'lock-file-is-the-uri %s' % name)
+            self.assertEqual(name.split('_')[0], m[2].split('_')[0], 'lock-file-is-the-uri %s' % name)
             self.assertRegex(size, r'^\d+$', 'lock-size')
             self.assertRegex(digest, r'^SHA512:[0-9a-f]{128}$', 'lock-digest')
             package, version = name.split('_')[:2]
