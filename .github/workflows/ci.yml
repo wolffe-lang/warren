@@ -65,20 +65,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tools/gate unit
-  # The oracle image, cached by its recipe (ci/oracle.Containerfile and the
-  # ci/apt-retry it copies in), in a job of its own: the Linux nightly's gate
-  # step alone takes 345 of a hosted job's 360 minutes, so a cold build's fetch
-  # ladder cannot share the linux job. The linux job restores what this job
-  # restored or built, and tools/in-container still holds it to the package
-  # and binary pins there. A package mirror that does not answer after the
-  # bounded retries ends this job with FETCH-FAILURE (exit 75), and the tier's
-  # verdict names it so: no gate step ran.
+  # The oracle image, cached by its recipe (ci/oracle-image --print-tag: the
+  # recipe, its inputs lock, the fetcher and the builder), in a job of its own:
+  # the Linux nightly's gate step alone takes 345 of a hosted job's 360 minutes,
+  # so a cold build cannot share the linux job. The linux job restores what this
+  # job restored or built, and tools/in-container still holds it to the package
+  # and binary pins there. A locked input no source gives ends this job with
+  # FETCH-FAILURE (exit 75), and the tier's verdict names it so: no gate step ran.
   image:
     needs: plan
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'linux') }}
     runs-on: ubuntu-24.04
-    # The image step's 180 minutes, plus 10 for the checkout and the cache.
-    timeout-minutes: 190
+    # The image step's 45 minutes, plus 10 for the checkout and the caches.
+    timeout-minutes: 55
     outputs:
       fetch: ${{ steps.image.outputs.fetch }}
     env:
@@ -97,14 +96,22 @@ jobs:
         with:
           path: ${{ runner.temp }}/oracle-image
           key: warren-oracle-image-${{ steps.oracle-key.outputs.tag }}
-      # Worst case of the fetch ladder in ci/oracle.Containerfile: 6,600 s
-      # (110 min), plus 12.5 min for the base image, the offline install, the
-      # layer export and the image save. The previous budget is retained so
-      # an exhausted ladder ends in its FETCH-FAILURE exit 75 first.
-      # ci/oracle-image-test.py holds the budget and ladder together.
-      - name: Restore or build the oracle image (package fetch)
+      # Only a build needs the inputs: every .deb the image installs, by the lock's
+      # digest, from this cache or else the archive's pool, Launchpad's librarian or
+      # the snapshot archive.
+      - name: Restore the oracle image's inputs
+        id: inputs-cache
+        if: ${{ steps.image-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ci/inputs
+          key: warren-oracle-inputs-${{ hashFiles('ci/oracle-inputs.lock') }}
+      # The inputs' fetch is bounded at 30 minutes (ci/oracle-inputs) and ends in
+      # FETCH-FAILURE, exit 75, when no source gives a file; the build after it has
+      # no network. 45 minutes covers both; ci/oracle-image-test.py holds them together.
+      - name: Restore or build the oracle image (its inputs fetched by digest, no network)
         id: image
-        timeout-minutes: 180
+        timeout-minutes: 45
         run: |
           status=0
           python3 -I ci/oracle-image --tag "$(python3 -I ci/oracle-image --print-tag)" --cache "$RUNNER_TEMP/oracle-image" || status=$?
@@ -116,14 +123,21 @@ jobs:
         with:
           path: ${{ runner.temp }}/oracle-image
           key: ${{ steps.image-cache.outputs.cache-primary-key }}
+      # A completed set (sources.txt is written only then) is kept even when the build
+      # that follows fails, so the next try fetches nothing.
+      - name: Save the oracle image's inputs for later runs
+        if: ${{ !cancelled() && steps.image-cache.outputs.cache-hit != 'true' && steps.inputs-cache.outputs.cache-hit != 'true' && hashFiles('ci/inputs/sources.txt') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ci/inputs
+          key: warren-oracle-inputs-${{ hashFiles('ci/oracle-inputs.lock') }}
   linux:
     needs: [plan, image]
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'linux') }}
     runs-on: ubuntu-24.04
     # The gate step's limit is ci/tiers.py's LIMITS, or NIGHTLY_LIMITS for the
     # nightly fuzz profile (sized there from measured runs); the job's is ten
-    # minutes more, for checkout and upload. The image's packages come from a
-    # snapshot archive that can be slow.
+    # minutes more, for checkout and upload.
     timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.profile == 'nightly') && 355 || 120 }}
     outputs:
       limit: ${{ steps.limit.outputs.limit }}
