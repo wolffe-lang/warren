@@ -1,0 +1,119 @@
+//! member: false
+//! cell-hostile-input (M2): bytes no program should send reach the emulator, and the pane takes each one without a
+//! trap. M2 stores a cell's fields narrow, and a narrowing cast traps out of range, so each bound that keeps input
+//! in range is held here by name:
+//! - UTF-8: overlong forms, surrogates, leads above U+10FFFF and stray bytes each print U+FFFD (the decoder,
+//!   parser.lu), so a code point never exceeds U+10FFFF.
+//! - SGR: a palette index above 255, an RGB component above 255 and parameters past the parser's 65,535 cap are
+//!   each ignored (rendition.lu), so a colour stays between -1 and 33,554,431.
+//! - Rendition: every set, reset and toggle, including a saved cursor's restore, keeps the flags a subset of nine bits.
+//! - A history record of the hostile line, scrolled into the ring and read back by a resize, keeps the same cells.
+//! Each check reads the dump's text, never a cell field. Native, lupin and the checked machine.
+use vt
+use std.io
+
+fn verdict(name: str, why: str) -> int {
+    if why.len == 0 {
+        io.write_line("PASS {name}")
+        return 0
+    }
+    io.write_line("FAIL {name}: {why}")
+    1
+}
+
+// The dump's line holding `needle`, to show what a failed check saw.
+fn line_of(text: str, needle: str) -> str {
+    var line = List[byte]()
+    for b in text.bytes() {
+        if b as int == 10 {
+            let s = str_from_utf8(line) else ""
+            if s.contains(needle) { return s }
+            line = List[byte]()
+        } else {
+            (mut line).push(b)
+        }
+    }
+    "(no line holds {needle})"
+}
+
+fn bytes_of(values: List[int]) -> List[byte] {
+    var out = List[byte]()
+    for v in values { (mut out).push(v as byte) }
+    out
+}
+
+fn utf8_bounds() -> str {
+    var pane = vt.new(16, 2, 0)
+    // Each sequence below is one malformed character between two letters.
+    let hostile: List[int] = [65, 192, 128, 66, 224, 128, 128, 67, 240, 128, 128, 128, 68, 237, 160, 128, 69,
+        244, 144, 128, 128, 70, 245, 128, 71, 255, 72]
+    vt.feed(mut pane, bytes_of(hostile))
+    let text = vt.dump(pane)
+    if text.contains("U+110000") || text.contains("U+D800") { return "a code point past U+10FFFF or a surrogate reached a cell" }
+    if !text.contains("U+FFFD") { return "no malformed sequence became U+FFFD: {line_of(text, "U+0041")}" }
+    if !text.contains("U+0048") { return "the pane stopped before the last letter: {line_of(text, "U+0047")}" }
+    ""
+}
+
+fn colour_bounds() -> str {
+    var pane = vt.new(16, 2, 0)
+    let seq = "\u{1b}[38;5;7m\u{1b}[38;5;999ma\u{1b}[38;2;999;999;999mb\u{1b}[48;2;256;0;0mc" +
+        "\u{1b}[38:2::999:0:0me\u{1b}[38;5;65535mf\u{1b}[48:5:300mg"
+    vt.feed(mut pane, seq.bytes())
+    let text = vt.dump(pane)
+    // Every letter keeps the palette colour 7 set first; no rejected colour reached the pen.
+    if text.contains("rgb:") { return "an out-of-range RGB colour reached a cell: {line_of(text, "rgb:")}" }
+    if text.contains("bg=") { return "a rejected background reached a cell: {line_of(text, "bg=")}" }
+    if !text.contains("fg=idx:7") { return "the palette colour did not survive the rejected ones: {line_of(text, "U+0061")}" }
+    if text.contains("idx:999") || text.contains("idx:65535") || text.contains("idx:300") { return "a palette index above 255 reached a cell" }
+    ""
+}
+
+// Parameters past the parser's cap: 65,535 in every component. Unclamped, that colour would be 16,777,216 +
+// 65,535 x 65,536 + ..., past an i32, and the cell's narrowing cast would trap; the clamp refuses it first.
+fn colour_cap_bounds() -> str {
+    var pane = vt.new(16, 2, 0)
+    let seq = "\u{1b}[38;5;7m\u{1b}[38;2;99999999999;99999999999;99999999999md\u{1b}[48:2::70000:70000:70000mh"
+    vt.feed(mut pane, seq.bytes())
+    let text = vt.dump(pane)
+    if text.contains("rgb:") || text.contains("bg=") { return "a colour past the parser's cap reached a cell: {line_of(text, "U+0064")}" }
+    if !text.contains("fg=idx:7") { return "the palette colour did not survive: {line_of(text, "U+0064")}" }
+    ""
+}
+
+fn flag_bounds() -> str {
+    var pane = vt.new(16, 2, 0)
+    // Set every bit, set each again, toggle underline styles, save, reset, restore, and print.
+    let seq = "\u{1b}[1;2;3;4;5;6;7;8;9;21m\u{1b}[1;2;3;4;5;6;7;8;9;21m\u{1b}[4:3m\u{1b}[4:0m\u{1b}[21m" +
+        "\u{1b}7\u{1b}[0m\u{1b}8x\u{1b}[22;23;24;25;27;28;29my\u{1b}[65535m\u{1b}[99999999999mz"
+    vt.feed(mut pane, seq.bytes())
+    let text = vt.dump(pane)
+    let all = "bold,dim,italic,double-underline,blink,inverse,invisible,strike"
+    if !text.contains("U+0078 {all}") { return "the restored rendition is not every bit once: {line_of(text, "U+0078")}" }
+    if !text.contains("U+0079 -") { return "the resets did not clear every bit: {line_of(text, "U+0079")}" }
+    if !text.contains("U+007A -") { return "an unknown huge code changed the rendition: {line_of(text, "U+007A")}" }
+    ""
+}
+
+fn history_bounds() -> str {
+    var pane = vt.new(8, 2, 4096)
+    let seq = "\u{1b}[1;2;3;7;9;21m\u{1b}[38;2;255;255;255m\u{10fffd}\u{e01ef}x\u{1b}[0m\r\n\n\n"
+    vt.feed(mut pane, seq.bytes())
+    if pane.history.records == 0 { return "the hostile line did not scroll into history" }
+    if vt.resize(mut pane, 4, 2) != "" || vt.resize(mut pane, 8, 3) != "" { return "a resize through history was refused" }
+    let text = vt.dump(pane)
+    if !text.contains("U+10FFFD+U+E01EF") { return "the history record did not bring the astral cell back: {line_of(text, "U+10FFFD")}" }
+    if !text.contains("fg=rgb:255:255:255") { return "the history record lost the true colour: {line_of(text, "U+10FFFD")}" }
+    ""
+}
+
+fn main() -> int {
+    var failed = 0
+    failed += verdict("cell-hostile-utf8", utf8_bounds())
+    failed += verdict("cell-hostile-colour", colour_bounds())
+    failed += verdict("cell-hostile-colour-cap", colour_cap_bounds())
+    failed += verdict("cell-hostile-rendition", flag_bounds())
+    failed += verdict("cell-hostile-history", history_bounds())
+    if failed > 0 { return 1 }
+    0
+}
