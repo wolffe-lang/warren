@@ -1,22 +1,31 @@
 //! member: false
-//! Native-only per-cell payload witness; all row/header terms cancel.
+//! Native-only per-cell payload witness; all row/header terms cancel. M2 holds the
+//! cell to 24 bytes: three u32 code points, two i32 colours, u16 flags, u8 width, bool.
 use std.mem.budget
 use std.io
 
-fn cell_payload_row() {
+fn cell_payload_row() -> int {
+    var payload = 0
+    var one_charge = 0
+    var two_charge = 0
     region frame(cap: 65536) {
         let first = budget.charged(frame)
         let one = new_screen(2, 1)
-        let one_charge = budget.charged(frame) - first
+        one_charge = budget.charged(frame) - first
         let second = budget.charged(frame)
         let two = new_screen(4, 1)
-        let two_charge = budget.charged(frame) - second
+        two_charge = budget.charged(frame) - second
         assert(one.cells.len == 2 && two.cells.len == 4)
         // Even cell counts cancel arena alignment, not just row/header terms.
-        let payload = (two_charge - one_charge) / 2
-        io.write_line("MEASURE native-cell-payload bytes={payload} screen-two={one_charge} screen-four={two_charge}")
-        assert(payload == 64, "cell-native-payload-64-bytes")
+        payload = (two_charge - one_charge) / 2
     }
+    io.write_line("MEASURE native-cell-payload bytes={payload} screen-two={one_charge} screen-four={two_charge}")
+    if payload == 24 {
+        io.write_line("PASS cell-native-payload-24-bytes")
+        return 0
+    }
+    io.write_line("FAIL cell-native-payload-24-bytes: a cell is {payload} bytes, not 24")
+    1
 }
 
-fn main() -> int { cell_payload_row(); 0 }
+fn main() -> int { cell_payload_row() }
