@@ -17,12 +17,25 @@ parent's own peak, the same take's `none` peak, and, where the host has
 /proc, the probe's last VmRSS and VmHWM. Nothing is subtracted without being
 printed. The quantity a row holds is printed beside its formula:
   new                          increment = peak(new, CAP) - peak(none)
-  resize, screenful, filled    increment = peak(STAGE, CAP) - peak(new, CAP)
+  resize, filled               increment = peak(STAGE, CAP) - peak(new, CAP)
+  screenful at cap 0           increment = peak(screenful, 0) - peak(none)
+  screenful at a cap above 0   increment = peak(screenful, CAP) - peak(screenful, 0)
   panes-KIND-N at cap 0        increment = peak(panes, 0) - peak(none)
   panes-KIND-N at the cap      increment = peak(panes, CAP) - peak(panes, 0)
 each within one take, and `ratio = increment / CAP` where CAP > 0. A `new`
 increment carries what the first pane in a fresh process pays once (the
 emulator's code paged in, the allocator's first chunk) as well as the pane.
+
+The screenful rows hold the ring's resident cost for a screenful above cap 0,
+and a screenful's whole cost at cap 0, each over a base that a cheaper pane
+cannot raise them over. A screenful over `new` (their form until warren M1)
+fell to the allocator: once a pane's alternate screen and buffers were made at
+first use, both peaks fell, `new`'s by two pages more than the screenful's, and
+that difference failed rows whose program had grown no dearer. Over the same
+take's screenful at cap 0, the pane and the feed are the same on both sides and
+only the ring is left; at cap 0 there is no ring, and the row holds the whole
+pane and screenful over `none`. A ring made whole at its first record is one
+cap at a screenful, so that row's room must be under one cap.
 
 A row holds one number from its takes: the least peak of its stage less the
 least peak of its base, the least on both sides of the subtraction. The
@@ -179,9 +192,22 @@ def run(measure_child, probe, stage, cap, n=None):
 
 
 def form(pairs):
-    """Each row's takes in the form its row holds, from their peaks: each
-    row's increments are recomputed from the same take's base."""
-    return pairs
+    """Each row's takes in the form its row holds, from their peaks: the
+    screenful rows' increments are recomputed from the same take's base
+    (`none` at cap 0, derived from `new` at cap 0; the screenful at cap 0 above
+    it), so takes recorded in either form are held alike."""
+    out = dict(pairs)
+    new0, s0 = pairs.get(key('new', 0)), pairs.get(key('screenful', 0))
+    if not new0 or not s0:
+        return out
+    nones = bases_of(new0['increments'], new0['peaks'])
+    out[key('screenful', 0)] = {'increments': [p - b for p, b in zip(s0['peaks'], nones)], 'peaks': list(s0['peaks'])}
+    for cap in CAPS[1:]:
+        s = pairs.get(key('screenful', cap))
+        if s:
+            out[key('screenful', cap)] = {'increments': [p - b for p, b in zip(s['peaks'], s0['peaks'])],
+                                          'peaks': list(s['peaks'])}
+    return out
 
 
 def held_increment(peaks, bases):
@@ -260,6 +286,8 @@ def too_loose(stage, cap, room):
         return 'room %d is not under one cap (%d): one more cap-sized buffer at the peak would pass' % (room, cap)
     if stage == 'filled' and room >= cap:
         return 'room %d is not under one cap (%d): a second copy of the filled ring would pass' % (room, cap)
+    if stage == 'screenful' and room >= cap:
+        return 'room %d is not under one cap (%d): a ring made whole at its first record would pass' % (room, cap)
     if stage == 'panes' and room >= cap:
         return 'room %d is not under one cap (%d): one pane\'s ring made whole would pass' % (room, cap)
     if stage != 'new' and room >= 2 * cap:
@@ -386,6 +414,14 @@ def self_test():
         got = held_increment(row['peaks'], bases_of(row['increments'], row['peaks']))
         check('screenful-lower-base cap=%d' % c, got <= limit and too_loose('screenful', c, room) is None,
               'held %d past bound %d (room %d)' % (got, limit, room))
+    # The same readings with the ring made whole at its first record (one cap
+    # more at the screenful at 2 MiB) fail the ring's row.
+    limit, _, _ = row_bound(form(hosted), 'screenful', cap, 16384)
+    whole = dict(lower)
+    whole[key('screenful', cap)] = {'increments': [442368 + cap] * 3, 'peaks': [2293760 + cap] * 3}
+    row = form(whole)[key('screenful', cap)]
+    got = held_increment(row['peaks'], bases_of(row['increments'], row['peaks']))
+    check('screenful-ring-whole', got > limit, 'held %d within bound %d' % (got, limit))
     if not fails:
         print('PASS ring-resident-self-test')
     return not fails
@@ -418,6 +454,7 @@ def main():
         print('MEASURE ring-resident host=%s stage=none cap=0 take=%d peak=%d floor=%d parent=%d vmrss-kb=%d vmhwm-kb=%d'
               % (host, take, none['peak'], none['floor'], none['parent'], none['vmrss'], none['vmhwm']))
         new = {}
+        screenful0 = None
         for stage, cap in pairs():
             got = run(args.measure_child, args.probe, stage, cap)
             if got is None:
@@ -425,6 +462,11 @@ def main():
             if stage == 'new':
                 new[cap] = got['peak']
                 base, formula = none['peak'], 'peak(new) - peak(none)'
+            elif stage == 'screenful' and cap == 0:
+                screenful0 = got['peak']
+                base, formula = none['peak'], 'peak(screenful, 0) - peak(none)'
+            elif stage == 'screenful':
+                base, formula = screenful0, 'peak(screenful, CAP) - peak(screenful, 0)'
             else:
                 base, formula = new[cap], 'peak(%s) - peak(new)' % stage
             increment = got['peak'] - base
