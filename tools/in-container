@@ -5,8 +5,8 @@
 #   WARREN_MEMORY       the container's memory limit (default 6g)
 #   WARREN_IMAGE_CACHE  a directory holding the image by its recipe (ci/oracle-image --cache);
 #                       unset, the image is built and nothing is saved
-# A package mirror that does not answer after the recipe's bounded retries ends
-# the oracle-image step with FETCH-FAILURE and exit 75: no gate step ran.
+# A locked input that no source gives (ci/oracle-inputs, before a build with no
+# network) ends the oracle-image step with FETCH-FAILURE and exit 75: no gate step ran.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 engine=${WARREN_ENGINE:-docker}
