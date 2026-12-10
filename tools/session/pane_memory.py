@@ -14,8 +14,8 @@ five rounds at 1 and 32 panes, at 80x24 and at 160x50. Three more rounds at 80x2
 pseudo-terminal of the row's own; tmux grows with an attached client and warren does not, so that ratio is printed and
 not held.
 
-The row holds, detached, warren's slope a pane, (median at 32 - median at 1) / 31, to at most 200 KiB at 80x24 and
-640 KiB at 160x50, and warren's resident size at 32 panes to at most 3.0 and 6.0 times tmux's. These Linux values are
+The row holds, detached, warren's slope a pane, (median at 32 - median at 1) / 31, to at most 112 KiB at 80x24 and
+288 KiB at 160x50, and warren's resident size at 32 panes to at most 2.5 and 3.5 times tmux's (M2). These Linux values are
 provisional until a baseline measured on Linux sets them; the bounds on the macOS rows (pane-cost-tabs and
 pane-cost-tabs-160x50) stand. A tmux of another version is a FAIL by name, never a comparison.
 
@@ -39,7 +39,7 @@ import termios
 import time
 
 ROUNDS, ATTACHED_ROUNDS, COUNTS, SETTLE = 5, 3, (1, 32), 1.5
-BOUNDS = {'80x24': (200, 3.0), '160x50': (640, 6.0)}
+BOUNDS = {'80x24': (112, 2.5), '160x50': (288, 3.5)}
 TOOLS = ('warren', 'tmux', 'tmux-again')
 
 

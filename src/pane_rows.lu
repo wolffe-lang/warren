@@ -5682,8 +5682,8 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "clock" { why = row_clock(mut r) }
     else if name == "clock-tick" { why = row_clock_tick(mut r) }
     else if name == "pane-cost" { why = row_pane_cost(mut r) }
-    else if name == "pane-cost-tabs" { why = pane_cost_tabs(mut r, "pane-cost-tabs", 80, 24, 200) }
-    else if name == "pane-cost-tabs-160x50" { why = pane_cost_tabs(mut r, "pane-cost-tabs-160x50", 160, 50, 640) }
+    else if name == "pane-cost-tabs" { why = pane_cost_tabs(mut r, "pane-cost-tabs", 80, 24, 112) }
+    else if name == "pane-cost-tabs-160x50" { why = pane_cost_tabs(mut r, "pane-cost-tabs-160x50", 160, 50, 288) }
     else if name == "pane-memory-split" { why = row_pane_memory_split(mut r) }
     if r.started { let _s = stop_server(mut r) }
     why

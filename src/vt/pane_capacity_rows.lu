@@ -146,8 +146,47 @@ fn buffers_on_first_use() -> str {
     ""
 }
 
+// A cell of M2's narrow fields, measured here so the exact charges below rest
+// on a stride measured beside them, not on arithmetic: the list stride of 512
+// more of them.
+struct NarrowCellParts {
+    base: u32, mark1: u32, mark2: u32, foreground: i32, background: i32,
+    flags: u16, width: u8, written: bool,
+}
+
+fn narrow_cell(base: int, fg: int, bg: int, flags: int, width: int) -> NarrowCellParts {
+    NarrowCellParts { base: base as u32, mark1: 0 as u32, mark2: 0 as u32, foreground: fg as i32, background: bg as i32,
+        flags: flags as u16, width: width as u8, written: false }
+}
+
+fn narrow_cell_stride() -> int {
+    var got = 0
+    var ok = false
+    region bare(cap: 4194304) {
+        let a0 = budget.charged(bare)
+        var a = List[NarrowCellParts]()
+        (mut a).reserve(512)
+        var i = 0
+        while i < 512 { (mut a).push(narrow_cell(32, 0 - 1, 0 - 1, 0, 1)); i += 1 }
+        let one = budget.charged(bare) - a0
+        let b0 = budget.charged(bare)
+        var b = List[NarrowCellParts]()
+        (mut b).reserve(1024)
+        i = 0
+        while i < 1024 { (mut b).push(narrow_cell(32, 0 - 1, 0 - 1, 0, 1)); i += 1 }
+        let two = budget.charged(bare) - b0
+        got = (two - one) / 512
+        let c = b[1023]
+        ok = c.base as int == 32 && c.mark1 as int == 0 && c.mark2 as int == 0 && c.foreground as int == 0 - 1 &&
+            c.background as int == 0 - 1 && c.flags as int == 0 && c.width as int == 1 && !c.written
+    }
+    assert(ok, "narrow-cell-parts-round-trip")
+    got
+}
+
 fn main() -> int {
     var failed = 0
+    io.write_line("MEASURE narrow-cell-parts stride={narrow_cell_stride()}")
     io.write_line("MEASURE pane-parts screen-80x24={screen_charge(80, 24)} screen-320x90={screen_charge(320, 90)} buffer-4096={reserve_charge(4096)}")
     failed += verdict("pane-native-alternate-on-entry", alternate_on_entry())
     failed += verdict("vt-buffers-on-first-use", buffers_on_first_use())
@@ -168,13 +207,11 @@ fn main() -> int {
         let pane = new(80, 24, 0)
         let retained = budget.charged(small) - before
         // wolf 0.2.42 charges this pane 274,032 bytes where 0.2.40 charged 274,912 (880 fewer). The release's
-        // native ABI (wolf-abi-3) drops the element size from a list's header. M1 makes neither the alternate
-        // screen's storage nor the four buffers' (4 x 4,096) with the pane. A screen charges 64 bytes a cell, 64 a
-        // row, its bool list rounded up to 8 bytes and 320 for its ten lists, which are charged when they are made
-        // and so stay with the pane while they are empty: 124,768 at 80x24, as the pane-parts line above measures
-        // it, of which 124,448 goes. So 274,032 - 124,448 - 16,384 = 133,200.
-        assert(pane.history.bytes.len == 0)
-        failed += verdict("pane-native-no-history-budget", if retained == 133200 then "" else "{retained} bytes, not 133200")
+        // native ABI (wolf-abi-3) drops the element size from a list's header. M1 (#139) made neither the
+        // alternate screen's storage nor the four buffers with the pane: 133,200. M2's cell is 24 bytes, not 64
+        // (the narrow-cell-parts line measures the stride): the primary's 1,920 cells and the resize snapshot's and
+        // output's one cell each charge 40 bytes less, so 133,200 - 1,922 x 40 = 56,320.
+        failed += verdict("pane-native-no-history-budget", if retained == 56320 then "" else "{retained} bytes, not 56320")
         io.write_line("MEASURE pane-default cols=80 rows=24 history-cap=0 retained={retained}")
     }
     region small_history(cap: 1048576) {
@@ -188,13 +225,11 @@ fn main() -> int {
         let before = budget.charged(large)
         let pane = new(320, 90, 0)
         let retained = budget.charged(large) - before
-        // wolf 0.2.42 charges this pane 3,723,488 bytes where 0.2.40 charged 3,724,368: the same 880 fewer as the
-        // 80x24 pane, so the lists whose headers shrank do not grow in number with the rows. M1 makes neither the
-        // alternate screen's storage (28,800 x 64 + 90 x 64 + 96 = 1,849,056; its ten empty lists' 320 stay, of
-        // the 1,849,376 pane-parts measures) nor the four buffers' with the pane: 3,723,488 - 1,849,056 - 16,384 =
-        // 1,858,048.
+        // M1 (#139): 1,858,048, the pane without its alternate screen's storage or the four buffers. M2's 24-byte
+        // cell: 28,802 cells (the primary's and the resize snapshot's and output's one each) at 40 bytes less, so
+        // 1,858,048 - 28,802 x 40 = 705,968.
         assert(pane.primary.cells.len == 28800)
-        failed += verdict("pane-native-large-no-history-budget", if retained == 1858048 then "" else "{retained} bytes, not 1858048")
+        failed += verdict("pane-native-large-no-history-budget", if retained == 705968 then "" else "{retained} bytes, not 705968")
         io.write_line("MEASURE pane-default cols=320 rows=90 history-cap=0 retained={retained}")
     }
     region large_history(cap: 16777216) {
