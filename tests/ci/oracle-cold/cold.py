@@ -77,11 +77,14 @@ def source_inputs(source):
 
 
 def recipe_order(text):
-    if '$apt install --no-download' in text:
-        # The locked-inputs recipe: the fetched files are copied in and installed with no download, so it acquires
-        # nothing, before or after the source switch.
+    # An install whose only arguments past its options are the copied files.
+    local = re.search(r'\$apt install(?: +-[\w-]+(?:=\S+)?)* +/pins/debs/\*\.deb *;', text)
+    if local:
+        # The locked-inputs recipe: the fetched files are copied in and the install names only those files, so apt
+        # reads them as local archives and acquires nothing, before or after the source switch (with or without
+        # --no-download).
         copy = text.find('COPY ci/inputs/debs/')
-        install = text.find('$apt install --no-download')
+        install = local.start()
         switch = text.find('sed -i ')
         require(copy >= 0 and switch >= 0 and copy < install, 'offline recipe: the inputs copy, the switch or the install not found')
         return dict(offline=True, copy_line=text[:copy].count('\n') + 1, install_line=text[:install].count('\n') + 1,
