@@ -1,6 +1,31 @@
 //! member: false
 //! Canonical-window deque ownership, wrapped copies and retained capacity.
+use std.io
 use std.mem.budget
+
+// resize-cache-written-as-reached: a pane's first resize reserves its
+// canonical window whole, what the ring holds plus 48 bytes a workspace cell,
+// but writes only what the epoch encodes; the rest is written as it is
+// reached, as the ring's is. Read from the window's fields, not from resident
+// memory. A printed verdict, counted, so a red here and a red assert below
+// both show in one run.
+fn resize_cache_case(name: str, history_cap: int) -> int {
+    var failed = 0
+    region first_resize(cap: 67108864) {
+        var pane = new(80, 22, history_cap)
+        feed(mut pane, "$ ".bytes())
+        assert(resize(mut pane, 40, 22) == "")
+        let cap = pane.resize_state.canonical.cap
+        let used = pane.resize_state.canonical.used
+        let written = pane.resize_state.canonical.bytes.len
+        let reserved = pane.history.used + 48 * pane.resize_state.output.cells.len
+        let ok = written == used && cap == reserved
+        let verdict = if ok then "PASS" else "FAIL"
+        io.write_line("{verdict} resize-cache-written-as-reached {name} 80x22-to-40x22 history-cap={history_cap} cap={cap} reserved={reserved} used={used} written={written}")
+        if !ok { failed = 1 }
+    }
+    failed
+}
 
 fn test_history_deque() {
     region frame(cap: 1048576) {
@@ -57,4 +82,10 @@ fn test_history_deque() {
     }
 }
 
-fn main() -> int { test_history_deque(); 0 }
+fn main() -> int {
+    var failed = resize_cache_case("no-history", 0)
+    failed += resize_cache_case("empty-ring", 8388608)
+    test_history_deque()
+    if failed > 0 { return 1 }
+    0
+}
