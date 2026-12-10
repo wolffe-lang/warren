@@ -19,31 +19,16 @@ fn reserve_charge(size: int) -> int {
     got
 }
 
-// What one screen of this size charges, in a region of its own.
-fn screen_charge(cols: int, rows: int) -> int {
+// What a first entry charges when it is fed in the pane's own region: the
+// whole screen on this tier, in one region.
+fn entry_in_own_region(enter: str) -> int {
     var got = 0
-    region bare(cap: 33554432) {
-        let before = budget.charged(bare)
-        let _screen = new_screen(cols, rows)
-        got = budget.charged(bare) - before
-    }
-    got
-}
-
-// What a screen's ten lists charge while they are empty, in a region of its
-// own: what a pane keeps for an alternate screen it has not entered.
-fn empty_lists_charge() -> int {
-    var got = 0
-    region bare(cap: 65536) {
-        let before = budget.charged(bare)
-        let _cells = List[Cell]()
-        let _wrapped = List[bool]()
-        var ints = 0
-        while ints < 8 {
-            let _l = List[int]()
-            ints += 1
-        }
-        got = budget.charged(bare) - before
+    region own(cap: 33554432) {
+        var pane = new(80, 24, 0)
+        let bytes = enter.bytes()
+        let before = budget.charged(own)
+        feed(mut pane, bytes)
+        got = budget.charged(own) - before
     }
     got
 }
@@ -59,14 +44,19 @@ fn verdict(name: str, why: str) -> int {
 }
 
 // The alternate screen is made at its first entry, by any of 1049, 1047 and
-// 47, in the pane's own region though the entry is fed in a turn's region:
-// the entry reserves a screen's storage in the lists the pane already holds
-// (one screen less its ten empty lists). It is made once: leaving and entering
-// again, and a reuse at the same size, charge nothing; a resize before entry
-// makes none. Only numbers leave a region; each message is made after it.
+// 47, though the entry is fed in a turn's region. This tier splits that charge
+// where the native tier does not: the lists' slots go to the pane's region,
+// which owns the lists, and each cell to the turn's, where the cell is made
+// (160 bytes a cell; natively the whole screen goes to the pane's region, and
+// pane_capacity_rows holds that). So here the pane's share must be above zero
+// and the two shares must add up to the same entry fed in the pane's own
+// region, measured beside it. It is made once: leaving and entering again, and
+// a reuse at the same size, charge the pane's region nothing; a resize before
+// entry makes none. Only numbers leave a region; each message is made after it.
 fn alternate_on_entry() -> str {
-    let one = screen_charge(80, 24) - empty_lists_charge()
     for entry in [["1049", "\u{1b}[?1049h"], ["1047", "\u{1b}[?1047h"], ["47", "\u{1b}[?47h"]] {
+        let own = entry_in_own_region(entry[1])
+        var turn_share = 0
         var born = 0 - 1
         var first = 0
         var again = 0
@@ -76,8 +66,12 @@ fn alternate_on_entry() -> str {
             var pane = new(80, 24, 0)
             born = pane.alternate.cells.len
             if born == 0 {
+                let enter = entry[1].bytes()
                 let before = budget.charged(pane_region)
-                region turn { feed(mut pane, entry[1].bytes()) }
+                region turn {
+                    feed(mut pane, enter)
+                    turn_share = budget.charged(turn)
+                }
                 first = budget.charged(pane_region) - before
                 region turn2 { feed(mut pane, "\u{1b}[?1049l\u{1b}[?1049h\u{1b}[?1049l".bytes()) }
                 again = budget.charged(pane_region) - before - first
@@ -91,7 +85,9 @@ fn alternate_on_entry() -> str {
         }
         let by = " (entry by {entry[0]})"
         if born != 0 { return "a new 80x24 pane holds an alternate screen of {born} cells" + by }
-        if first != one { return "the first entry charged {first} bytes, not one screen's storage, {one}" + by }
+        if first <= 0 || first + turn_share != own {
+            return "the first entry charged {first} bytes to the pane's region and {turn_share} to the turn's, not {own} in all with a share in the pane's" + by
+        }
         if entered != 1920 { return "the alternate screen entered holds {entered} cells" + by }
         if again != 0 { return "leaving and entering again charged {again} bytes" + by }
         if reused != 0 { return "a reuse at the same size charged {reused} bytes" + by }
