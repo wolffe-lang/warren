@@ -222,13 +222,51 @@ def build():
     policy = load_image(source).network_guard()
     for line in log.splitlines():
         policy.check_line(line)
-    package = common().first_package(log)
-    index = common().first_uri(log)
-    require(package['uri'].startswith('https://snapshot.ubuntu.com/') and index.startswith('https://snapshot.ubuntu.com/'),
-            'the first acquisition was not from the pinned snapshot')
-    (work / 'acquisition.json').write_text(json.dumps(dict(first_index=index, first_package=package), indent=2))
-    print('PASS oracle-fixed-cold-build snapshot-only no-cache-input', flush=True)
+    record = fetch_record(source, log)
+    (work / 'acquisition.json').write_text(json.dumps(record, indent=2))
+    print('PASS oracle-fixed-cold-build locked-inputs files=%d bytes=%d no-cache-input' % (record['files'], record['bytes']),
+          flush=True)
     return 0
+
+
+def fetch_record(source, log):
+    """The fetcher's record of the files an offline build installed, held to `ci/oracle-inputs.lock`: one `SET oracle`
+    line counting every locked file and byte, then `FETCH OK`; every locked file once in `ci/inputs/sources.txt`; and
+    each file's bytes the lock's size and digest. Any source may have given a file, since its bytes are the lock's."""
+    lines = log.splitlines()
+    sets = [i for i, line in enumerate(lines)
+            if re.fullmatch(r'SET oracle files=\d+ bytes=\d+ cache=\d+ librarian=\d+ snapshot=\d+ archive=\d+', line)]
+    require(len(sets) == 1, 'the build log has no single SET line from the fetcher')
+    require(sets[0] + 1 < len(lines) and lines[sets[0] + 1] == 'FETCH OK', 'the fetcher did not end FETCH OK')
+    counted = re.fullmatch(r'SET oracle files=(\d+) bytes=(\d+) cache=(\d+) librarian=(\d+) snapshot=(\d+) archive=(\d+)',
+                           lines[sets[0]])
+    locked = []
+    for line in (source / 'ci/oracle-inputs.lock').read_text().splitlines():
+        fields = line.split()
+        if len(fields) == 5 and fields[0] == 'oracle':
+            kind, _, hexd = fields[4].partition(':')
+            locked.append(dict(file=fields[1].rsplit('/', 1)[1], size=int(fields[3]), algo=kind.lower(), hex=hexd.lower()))
+    require(locked, 'the lock names no oracle files')
+    sources = {}
+    for line in (source / 'ci/inputs/sources.txt').read_text().splitlines():
+        fields = line.split()
+        require(len(fields) == 4 and fields[0] not in sources, 'a malformed or repeated sources.txt line')
+        sources[fields[0]] = dict(size=int(fields[1]), sha256=fields[2], url=fields[3])
+    require(sorted(sources) == sorted(row['file'] for row in locked), 'sources.txt does not name every locked file once')
+    for row in locked:
+        data = (source / 'ci/inputs/debs' / row['file']).read_bytes()
+        require(len(data) == row['size'] and hashlib.new(row['algo'], data).hexdigest() == row['hex'],
+                row['file'] + ': its bytes are not the lock\'s')
+        require(sources[row['file']]['size'] == len(data) and sources[row['file']]['sha256'] == hashlib.sha256(data).hexdigest(),
+                row['file'] + ': sources.txt does not record its bytes')
+    total = sum(row['size'] for row in locked)
+    require(int(counted[1]) == len(locked) and int(counted[2]) == total, 'the SET line does not count the lock')
+    hosts = {}
+    for item in sources.values():
+        host = item['url'].split('/')[2] if '://' in item['url'] else item['url']
+        hosts[host] = hosts.get(host, 0) + 1
+    return dict(files=len(locked), bytes=total, by_cache=int(counted[3]), by_librarian=int(counted[4]),
+                by_snapshot=int(counted[5]), by_archive=int(counted[6]), hosts=hosts)
 
 
 def inspect(phase, engine_work, primary):
