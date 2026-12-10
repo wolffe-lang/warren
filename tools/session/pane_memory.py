@@ -98,6 +98,9 @@ def scratch(base):
     shutil.rmtree(base, ignore_errors=True)
     for d in ('home', 'tmp', 'config', 'state', 'data', 'run'):
         (base / d).mkdir(parents=True)
+    # warren refuses a runtime directory with any group or other bit (runtime-dir-mode-open), and Path.mkdir
+    # leaves whatever the umask does not clear.
+    os.chmod(base / 'run', 0o700)
 
 
 def spawn_warren(warren, env, base):
