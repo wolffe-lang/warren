@@ -410,7 +410,7 @@ def check_gate_log(text, mode='linux'):
     require(active is None, 'unfinished inner gate step')
     require(ends and all(code == 0 for _, code in ends), 'nonzero inner gate END')
     require(len({name for name, _ in ends}) == len(ends), 'duplicate inner gate step')
-    required_leaves = ['reference-environment', 'reference-environment-rows', 'toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows', 'oracle-fixed-rig-rows', 'client-rows']
+    required_leaves = ['oracle-inputs-rows', 'reference-environment', 'reference-environment-rows', 'toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows', 'oracle-fixed-rig-rows', 'client-rows']
     if mode == 'linux':
         required_leaves += ['oracle-image', 'container-limits', 'fresh-fuzz-native']
     require(mode in ('linux', 'macos'), 'unknown gate mode')
@@ -418,8 +418,7 @@ def check_gate_log(text, mode='linux'):
         require((required, 0) in ends, 'missing inner gate leaf: ' + required)
     last = 'fresh-fuzz-wide-break' if mode == 'linux' else 'client-rows'
     require(ends[-1] == (last, 0), 'gate did not reach its last leaf')
-    for row in ('oracle-bootstrap-snapshot-only', 'oracle-snapshot-package-pin', 'oracle-no-live-archive', 'oracle-bootstrap-bad-digest',
-                'oracle-bootstrap-cache-key', 'oracle-image-pin-mismatch'):
+    for row in ('oracle-snapshot-package-pin', 'oracle-no-live-archive', 'oracle-inputs-cache-key', 'oracle-image-pin-mismatch'):
         require(any(line.strip() == 'PASS ' + row for line in text.splitlines()), 'missing executed row: ' + row)
     return ends
 
