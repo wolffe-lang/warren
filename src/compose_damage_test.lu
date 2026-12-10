@@ -991,9 +991,9 @@ fn float_shadow_cells() -> bool {
             let a = copy lit.r.sh.cells[i]
             let p = copy plain.r.sh.cells[i]
             if in_shadow(lit.b, col, row) {
-                let flags = if p.flags & server.INVERSE != 0 then p.flags - server.INVERSE else p.flags
-                if a.base != p.base || a.width != p.width || a.foreground != server.SHADOW_FG ||
-                        a.background != server.SHADOW_BG || a.flags != flags {
+                let flags = if p.flags as int & server.INVERSE != 0 then p.flags as int - server.INVERSE else p.flags as int
+                if a.base != p.base || a.width != p.width || a.foreground as int != server.SHADOW_FG ||
+                        a.background as int != server.SHADOW_BG || a.flags as int != flags {
                     print("FAIL float-shadow-cells 80x24: the shadow cell {col},{row} is U+{a.base} fg {a.foreground} bg {a.background} flags {a.flags}, not U+{p.base} fg {server.SHADOW_FG} bg {server.SHADOW_BG} flags {flags}")
                     return false
                 }

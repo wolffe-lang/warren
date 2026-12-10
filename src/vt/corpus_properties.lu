@@ -59,12 +59,12 @@ fn logical_content(pane: Vt) -> List[int] {
         while col < pane.primary.extents[row] {
             let cell = row * pane.cols + col
             if pane.primary.cells[cell].width != 0 {
-                content_scalar(mut out, pane.primary.cells[cell].base, pane.primary.cells[cell].flags,
-                    pane.primary.cells[cell].foreground, pane.primary.cells[cell].background)
-                if pane.primary.cells[cell].mark1 != 0 { content_scalar(mut out, pane.primary.cells[cell].mark1,
-                    pane.primary.cells[cell].flags, pane.primary.cells[cell].foreground, pane.primary.cells[cell].background) }
-                if pane.primary.cells[cell].mark2 != 0 { content_scalar(mut out, pane.primary.cells[cell].mark2,
-                    pane.primary.cells[cell].flags, pane.primary.cells[cell].foreground, pane.primary.cells[cell].background) }
+                content_scalar(mut out, pane.primary.cells[cell].base as int, pane.primary.cells[cell].flags as int,
+                    pane.primary.cells[cell].foreground as int, pane.primary.cells[cell].background as int)
+                if pane.primary.cells[cell].mark1 != 0 { content_scalar(mut out, pane.primary.cells[cell].mark1 as int,
+                    pane.primary.cells[cell].flags as int, pane.primary.cells[cell].foreground as int, pane.primary.cells[cell].background as int) }
+                if pane.primary.cells[cell].mark2 != 0 { content_scalar(mut out, pane.primary.cells[cell].mark2 as int,
+                    pane.primary.cells[cell].flags as int, pane.primary.cells[cell].foreground as int, pane.primary.cells[cell].background as int) }
             }
             col += 1
         }

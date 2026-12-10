@@ -12,10 +12,10 @@ use std.io
 
 fn at(pane: vt.Vt, row: int, col: int) -> int { (row - 1) * pane.cols + col - 1 }
 
-fn cell_base(pane: vt.Vt, row: int, col: int) -> int { pane.primary.cells[at(pane, row, col)].base }
+fn cell_base(pane: vt.Vt, row: int, col: int) -> int { pane.primary.cells[at(pane, row, col)].base as int }
 
 fn cell_width(pane: vt.Vt, row: int, col: int) -> int {
-    pane.primary.cells[at(pane, row, col)].width
+    pane.primary.cells[at(pane, row, col)].width as int
 }
 
 // Eight columns by three rows, autowrap off, then the text.

@@ -12,7 +12,7 @@ fn test_dec_graphics() {
         0x252c, 0x2502, 0x2264, 0x2265, 0x3c0, 0x2260, 0xa3, 0xb7]
     var i = 0
     while i < expected.len {
-        assert(pane.primary.cells[i].base == expected[i] && pane.primary.cells[i].width == 1, "graphics-mapping")
+        assert(pane.primary.cells[i].base as int == expected[i] && pane.primary.cells[i].width == 1, "graphics-mapping")
         i += 1
     }
     var shift = vt.new(8, 2, 0)

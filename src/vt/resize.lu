@@ -68,7 +68,7 @@ fn resize_alternate_cells(mut pane: Vt, cols: int, rows: int) {
         if cols == 1 && pane.resize_state.output.cells[row].width == 2 {
             pane.resize_state.output.cells[row].width = 1
         } else if pane.cols == 1 && cols > 1 && pane.resize_state.output.extents[row] > 0 &&
-                scalar_width(pane.resize_state.output.cells[row * cols].base) == 2 {
+                scalar_width(pane.resize_state.output.cells[row * cols].base as int) == 2 {
             let at = row * cols
             pane.resize_state.output.cells[at].width = 2
             pane.resize_state.output.cells[at + 1].width = 0

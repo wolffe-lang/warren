@@ -245,9 +245,9 @@ fn marked_pass(view: View, mut out: List[byte], emit: bool) -> int {
             let at = base + col - 1
             if view.screen.cells[at].width != 0 {
                 let cp = if view.screen.cells[at].base == 0 { 32 } else { view.screen.cells[at].base }
-                bytes += marked_scalar(mut out, cp, emit)
-                if view.screen.cells[at].mark1 != 0 { bytes += marked_scalar(mut out, view.screen.cells[at].mark1, emit) }
-                if view.screen.cells[at].mark2 != 0 { bytes += marked_scalar(mut out, view.screen.cells[at].mark2, emit) }
+                bytes += marked_scalar(mut out, cp as int, emit)
+                if view.screen.cells[at].mark1 != 0 { bytes += marked_scalar(mut out, view.screen.cells[at].mark1 as int, emit) }
+                if view.screen.cells[at].mark2 != 0 { bytes += marked_scalar(mut out, view.screen.cells[at].mark2 as int, emit) }
             }
             col += 1
         }

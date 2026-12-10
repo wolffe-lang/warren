@@ -203,10 +203,10 @@ pub fn view_find(mut view: View, pane: Vt, needle: List[byte], older: bool, back
             let at = (row - 1) * cols + col
             if pane.primary.cells[at].width != 0 {
                 let w = history_natural_width(pane.primary, cols, at)
-                find_scalar(mut view, needle, pane.primary.cells[at].base, offset, w)
+                find_scalar(mut view, needle, pane.primary.cells[at].base as int, offset, w)
                 offset += w
-                if pane.primary.cells[at].mark1 != 0 { find_scalar(mut view, needle, pane.primary.cells[at].mark1, offset, 0) }
-                if pane.primary.cells[at].mark2 != 0 { find_scalar(mut view, needle, pane.primary.cells[at].mark2, offset, 0) }
+                if pane.primary.cells[at].mark1 != 0 { find_scalar(mut view, needle, pane.primary.cells[at].mark1 as int, offset, 0) }
+                if pane.primary.cells[at].mark2 != 0 { find_scalar(mut view, needle, pane.primary.cells[at].mark2 as int, offset, 0) }
             }
             col += 1
         }

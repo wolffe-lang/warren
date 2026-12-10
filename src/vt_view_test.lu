@@ -8,7 +8,7 @@ fn text_of(view: vt.View, row: int) -> str {
     var out = List[byte]()
     var col = 0
     while col < view.cols {
-        let base = view.screen.cells[(row - 1) * view.cols + col].base
+        let base = view.screen.cells[(row - 1) * view.cols + col].base as int
         if view.screen.cells[(row - 1) * view.cols + col].width != 0 {
             (mut out).push((if base >= 32 && base < 127 then base else 63) as byte)
         }

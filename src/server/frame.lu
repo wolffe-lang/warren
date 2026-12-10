@@ -90,9 +90,9 @@ fn put_record(mut body: List[byte], c: vt.Cell, width: int, times: int, orphan: 
         return
     }
     proto.put(mut body, scalars_of(c), 1)
-    proto.put(mut body, c.base, 4)
-    if c.mark1 != 0 { proto.put(mut body, c.mark1, 4) }
-    if c.mark2 != 0 { proto.put(mut body, c.mark2, 4) }
+    proto.put(mut body, c.base as int, 4)
+    if c.mark1 != 0 { proto.put(mut body, c.mark1 as int, 4) }
+    if c.mark2 != 0 { proto.put(mut body, c.mark2 as int, 4) }
 }
 
 // Emit the runs covering columns a..b (1-based, inclusive) of one row.
@@ -129,9 +129,9 @@ fn emit_span(mut body: List[byte], pane: vt.Vt, row: int, a: int, b: int) -> int
         }
         proto.put(mut body, row, 2)
         proto.put(mut body, col, 2)
-        proto.put(mut body, lead.flags, 2)
-        proto.put(mut body, wire_colour(lead.foreground), 4)
-        proto.put(mut body, wire_colour(lead.background), 4)
+        proto.put(mut body, lead.flags as int, 2)
+        proto.put(mut body, wire_colour(lead.foreground as int), 4)
+        proto.put(mut body, wire_colour(lead.background as int), 4)
         proto.put(mut body, covered, 2)
         proto.put(mut body, record_count, 2)
         for x in records { (mut body).push(x) }

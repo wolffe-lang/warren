@@ -78,8 +78,8 @@ fn reflow_select_row(state: ReflowState, mut output: Screen, first: int, last: i
 fn reflow_mark(state: ReflowState, mut output: Screen, cols: int, first: int, last: int, cp: int, emit: bool) {
     if !emit || state.last_row < first || state.last_row > last { return }
     let at = (state.last_row - first) * cols + state.last_col - 1
-    if output.cells[at].mark1 == 0 { output.cells[at].mark1 = cp }
-    else if output.cells[at].mark2 == 0 { output.cells[at].mark2 = cp }
+    if output.cells[at].mark1 == 0 { output.cells[at].mark1 = cp as u32 }
+    else if output.cells[at].mark2 == 0 { output.cells[at].mark2 = cp as u32 }
 }
 
 fn reflow_scalar(mut state: ReflowState, mut output: Screen, cols: int,
