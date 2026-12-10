@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""The oracle image comes from its recipe's cache when it can, is built and
-saved when it cannot, and a package-mirror failure during the build is a
-fetch failure (status 75), never a gate verdict, through the tier's verdict
-too. Every network fetch in the recipe is bounded and retried, and the image
-job's budget outlasts the whole ladder. Adapted from howl's (trunk 19060c2)."""
+"""The oracle image comes from its recipe's cache when it can, and is built and
+saved when it cannot: its inputs first (ci/oracle-inputs, every .deb by the
+lock's digest), then the build, with no network. An inputs fetch that fails is
+a fetch failure (status 75), never a gate verdict, through the tier's verdict
+too, and no build starts; a build that fails is never called a fetch failure,
+since it fetches nothing. The image step outlasts the inputs' fetch budget and
+the build. Adapted from howl's (trunk 19060c2)."""
+import hashlib
 import json
 import os
 import pathlib
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -33,6 +37,12 @@ exit 2
 '''
 
 
+DEB = 'x_1.0-1_amd64.deb'
+DEB_BYTES = b'a stand-in package\n'
+# A source no row may reach: every fetch here is the cache or refused at once.
+NOWHERE = 'http://127.0.0.1:9/'
+
+
 class OracleImage(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -44,13 +54,24 @@ class OracleImage(unittest.TestCase):
         self.engine.chmod(0o755)
         self.cache = self.dir / 'cache'
         self.log = self.dir / 'calls'
+        # A scratch checkout: the builder, the fetcher, the guard and the recipe as they are here, one
+        # locked input already in place.
+        self.root = self.dir / 'root'
+        (self.root / 'ci/inputs/debs').mkdir(parents=True)
+        for name in ('oracle-image', 'oracle-inputs', 'build-network.py', 'oracle.Containerfile'):
+            if (ROOT / 'ci' / name).is_file():
+                shutil.copy2(ROOT / 'ci' / name, self.root / 'ci' / name)
+        (self.root / 'ci/oracle-inputs.lock').write_text('oracle %subuntu/20261101T000000Z/pool/main/x/x/%s %s %d SHA512:%s\n' % (
+            NOWHERE, DEB, DEB, len(DEB_BYTES), hashlib.sha512(DEB_BYTES).hexdigest()))
+        (self.root / 'ci/inputs/debs' / DEB).write_bytes(DEB_BYTES)
 
     def run_image(self, mode='ok', cache=True, extra=()):
         env = dict(PATH='/usr/bin:/bin', FAKE_LOG=str(self.log), FAKE_MODE=mode, WARREN_ENGINE=str(self.engine),
-                   WARREN_CPUS='3', WARREN_MEMORY='5g')
-        argv = ['python3', '-I', str(ROOT / 'ci/oracle-image'), '--tag', 'wr00-oracle:test']
+                   WARREN_CPUS='3', WARREN_MEMORY='5g', ORACLE_INPUTS_LIBRARIAN=NOWHERE,
+                   ORACLE_INPUTS_ARCHIVE=NOWHERE, ORACLE_INPUTS_PAUSE='0', ORACLE_INPUTS_BUDGET='30')
+        argv = ['python3', '-I', str(self.root / 'ci/oracle-image'), '--tag', 'wr00-oracle:test']
         argv += ['--cache', str(self.cache)] if cache else []
-        p = subprocess.run(argv + list(extra), cwd=ROOT, env=env, capture_output=True, text=True)
+        p = subprocess.run(argv + list(extra), cwd=self.root, env=env, capture_output=True, text=True)
         lines = self.log.read_text().splitlines() if self.log.exists() else []
         return p, [line.split()[0] for line in lines], lines
 
@@ -61,32 +82,40 @@ class OracleImage(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn('load', calls)
         self.assertNotIn('build', calls)
+        self.assertNotIn('FETCH OK', p.stdout, 'a restored image fetches nothing')
 
-    def test_missing_cache_builds_and_saves(self):
-        p, calls, _ = self.run_image()
+    def test_missing_cache_fetches_then_builds_offline_and_saves(self):
+        p, calls, lines = self.run_image()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual([c for c in calls if c in ('build', 'save')], ['build', 'save'])
         self.assertTrue((self.cache / 'oracle-image.tar').is_file())
+        self.assertIn('FETCH OK', p.stdout, 'the inputs are fetched before the build')
+        build = next(line for line in lines if line.startswith('build '))
+        self.assertIn('--network=none', build, 'the build has no network')
 
     def test_without_a_cache_it_builds_and_saves_nothing(self):
         p, calls, _ = self.run_image(cache=False)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual([c for c in calls if c in ('load', 'build', 'save')], ['build'])
 
-    def test_mirror_failure_is_a_fetch_failure(self):
-        p, calls, _ = self.run_image('fetch')
-        self.assertEqual(p.returncode, 75)
+    def test_inputs_fetch_failure_ends_before_a_build(self):
+        (self.root / 'ci/inputs/debs' / DEB).unlink()
+        p, calls, _ = self.run_image()
+        self.assertEqual(p.returncode, 75, p.stdout + p.stderr)
+        self.assertIn('FETCH-FAILURE oracle-inputs: ' + DEB, p.stdout)
         self.assertIn('FETCH-FAILURE oracle image', p.stdout)
-        self.assertIn('::error title=Package mirror fetch failure::', p.stdout)
+        self.assertIn('::error title=Oracle input fetch failure::', p.stdout)
         self.assertIn('not a gate verdict', p.stdout)
+        self.assertNotIn('build', calls, 'no build starts')
         self.assertNotIn('save', calls)
         self.assertFalse((self.cache / 'oracle-image.tar').exists())
 
-    def test_other_build_failure_is_not_called_a_fetch(self):
-        p, calls, _ = self.run_image('broken')
-        self.assertEqual(p.returncode, 1)
-        self.assertIn('FAIL oracle-image', p.stdout)
-        self.assertNotIn('FETCH-FAILURE oracle image', p.stdout)
+    def test_a_build_is_never_called_a_fetch_failure(self):
+        for mode in ('broken', 'fetch'):
+            p, calls, _ = self.run_image(mode)
+            self.assertEqual(p.returncode, 1, mode)
+            self.assertIn('FAIL oracle-image', p.stdout, mode)
+            self.assertNotIn('FETCH-FAILURE oracle image', p.stdout, mode)
 
     def test_unreadable_cache_falls_back_to_a_build(self):
         self.cache.mkdir()
@@ -99,26 +128,26 @@ class OracleImage(unittest.TestCase):
         p, _, lines = self.run_image(cache=False)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         build = next(line for line in lines if line.startswith('build '))
-        for word in ('--memory 5g', '--memory-swap 5g', '--build-arg BUILD_CPUS=3', '-f ci/oracle.Containerfile',
-                     '-t wr00-oracle:test'):
+        for word in ('--network=none', '--memory 5g', '--memory-swap 5g', '--build-arg BUILD_CPUS=3',
+                     '-f ci/oracle.Containerfile', '-t wr00-oracle:test'):
             self.assertIn(word, build)
 
-    def test_build_blocks_live_archive_in_every_run(self):
-        p, _, lines = self.run_image(cache=False)
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        build = next(line for line in lines if line.startswith('build '))
-        for host in ('archive.ubuntu.com', 'security.ubuntu.com'):
-            for address in ('127.0.0.1', '::1'):
-                self.assertIn('--add-host %s:%s' % (host, address), build)
+    def test_the_recipe_and_the_build_output_are_still_guarded(self):
+        recipe = self.root / 'ci/oracle.Containerfile'
+        recipe.write_text(recipe.read_text() + "RUN apt-get update\n")
+        recipe.write_text("RUN printf 'deb http://archive.ubuntu.com/ubuntu noble main' > /etc/apt/sources.list\n" + recipe.read_text())
+        p, calls, _ = self.run_image(cache=False)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn('FAIL oracle-no-live-archive', p.stdout)
+        self.assertNotIn('build', calls)
 
     def test_the_tag_is_keyed_by_the_recipe(self):
         p = subprocess.run(['python3', '-I', str(ROOT / 'ci/oracle-image'), '--print-tag'], cwd=ROOT,
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
-        import hashlib
         h = hashlib.sha256()
-        names = ('.dockerignore', 'ci/oracle.Containerfile', 'ci/apt-retry', 'ci/oracle-image', 'ci/build-network.py')
-        names += tuple(sorted(str(path.relative_to(ROOT)) for path in (ROOT / 'ci/bootstrap').rglob('*') if path.is_file()))
+        names = ('.dockerignore', 'ci/oracle.Containerfile', 'ci/oracle-inputs', 'ci/oracle-inputs.lock',
+                 'ci/oracle-image', 'ci/build-network.py')
         for name in names:
             path = ROOT / name
             mode = format(stat.S_IMODE(path.stat().st_mode), '04o')
@@ -127,39 +156,16 @@ class OracleImage(unittest.TestCase):
         self.assertIn('python3 -I "$root/ci/oracle-image" --print-tag', (ROOT / 'tools/in-container').read_text())
 
 
-# Time the image step needs beyond the fetch ladder: the base image, the local
-# install from already fetched archives, the layer export and the cache save.
+# The inputs' whole-set bound (ci/oracle-inputs --budget, and ORACLE_INPUTS_BUDGET's default).
+FETCH_BUDGET = 1800
+# Time the image step needs beyond the fetch: the base image, the local install,
+# the layer export and the image save.
 BUILD_ALLOWANCE = 750
 # Time the image job needs beyond the image step: the checkout and the cache
-# restore and save.
+# restores and saves.
 REST_ALLOWANCE_MINUTES = 10
 # A hosted job may run at most six hours.
 HOSTED_JOB_MINUTES = 360
-
-
-def recipe():
-    return (ROOT / 'ci/oracle.Containerfile').read_text()
-
-
-def fetches(text):
-    """Each network fetch in the recipe: (attempts, kill, limit), the limit None when unbounded."""
-    found = []
-    for m in re.finditer(r'apt-retry (\d+) (timeout --kill-after=(\d+) (\d+) )?\$apt (?:-o \S+ )*'
-                         r'(update|install --download-only)', text):
-        found.append((int(m.group(1)), int(m.group(3) or 0), int(m.group(4)) if m.group(4) else None))
-    return found
-
-
-def ladder_worst_case():
-    """Seconds the recipe's fetch ladder can take before it gives up; None when a fetch is unbounded."""
-    retry = (ROOT / 'ci/apt-retry').read_text()
-    delay = int(re.search(r'delay=\$\{APT_RETRY_DELAY:-(\d+)\}', retry).group(1))
-    total = 0
-    for attempts, kill, limit in fetches(recipe()):
-        if limit is None:
-            return None
-        total += attempts * (limit + kill) + delay * attempts * (attempts - 1) // 2
-    return total
 
 
 def workflow():
@@ -180,31 +186,18 @@ def minutes(lines):
 
 
 class FetchBudget(unittest.TestCase):
-    def test_every_fetch_is_bounded(self):
-        text = recipe()
-        found = fetches(text)
-        self.assertEqual(len(found), 2, 'snapshot index and package fetch, each through apt-retry')
-        for attempts, kill, limit in found:
-            self.assertIsNotNone(limit, 'every fetch attempt is bounded by timeout')
-            self.assertGreater(kill, 0)
-            self.assertGreaterEqual(attempts, 2)
-        uses = re.findall(r'\$apt (?:-o \S+ )*([a-z-]+(?: --[a-z-]+)?)', text)
-        offline = [u for u in uses if u == 'install --no-download']
-        self.assertEqual(len(offline), 1, 'the package set is installed from its fetched archives only')
-        self.assertEqual(len(uses), len(found) + len(offline), 'no other apt-get call reaches the network')
-        self.assertNotIn('apt-get install', text.replace('apt="apt-get', ''))
-
-    def test_step_budget_covers_the_ladder(self):
-        total = ladder_worst_case()
-        self.assertIsNotNone(total, 'an unbounded fetch has no worst case, so no step budget covers it')
+    def test_step_budget_covers_the_fetch(self):
+        fetcher = (ROOT / 'ci/oracle-inputs').read_text()
+        self.assertIn("os.environ.get('ORACLE_INPUTS_BUDGET', '%d')" % FETCH_BUDGET, fetcher,
+                      'the fetch budget is the one counted here')
         lines = workflow()
         image = job_block(lines, 'image')
         run = next(i for i, l in enumerate(image) if 'python3 -I ci/oracle-image --tag' in l)
         start = max(i for i in range(run) if image[i].startswith('      - '))
         step = minutes(image[start:run + 1])
         self.assertIsNotNone(step, 'the image step has its own timeout-minutes')
-        self.assertGreaterEqual(step * 60, total + BUILD_ALLOWANCE,
-                                'the image step outlasts the ladder, so the ladder ends by its fetch failure')
+        self.assertGreaterEqual(step * 60, FETCH_BUDGET + BUILD_ALLOWANCE,
+                                'the image step outlasts the fetch budget, so a fetch ends by its own failure')
         job = minutes(image[:image.index('    steps:')])
         self.assertGreaterEqual(job, step + REST_ALLOWANCE_MINUTES)
         self.assertLessEqual(job, HOSTED_JOB_MINUTES)
