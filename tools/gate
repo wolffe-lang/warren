@@ -92,7 +92,7 @@ step reuse-fields python3 -I tests/vt/reuse_fields.py
 step print-parse-rows python3 -I tests/vt/print_parse_rows.py
 step wide-pending-trace-rows python3 -I tests/vt/wide_pending_trace_rows.py
 step tier-planner python3 -I ci/tiers-test.py
-step apt-retry-rows python3 -I ci/apt-retry-test.py
+step oracle-inputs-rows python3 -I ci/oracle-inputs-test.py
 step oracle-image-rows python3 -I ci/oracle-image-test.py
 step oracle-bootstrap-rows python3 -I ci/oracle-bootstrap-test.py
 step oracle-witness-rows python3 -I tests/ci/oracle-cold/selftest.py
