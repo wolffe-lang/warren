@@ -92,6 +92,31 @@ class Witness(unittest.TestCase):
         with self.assertRaises(ValueError):
             COLD.first_package('RUN echo ca-certificates 20261130ubuntu0.24.04.1\n')
 
+    def test_source_names_the_offline_recipe_inputs(self):
+        # A tree with the locked-inputs recipe holds its fetcher and lock by digest, not ci/apt-retry, which it no
+        # longer has; a tree with the snapshot recipe (the historical target) keeps apt-retry.
+        with tempfile.TemporaryDirectory(prefix='cold-inputs-') as temp:
+            tree = pathlib.Path(temp)
+            (tree / 'ci').mkdir()
+            (tree / 'ci/oracle-inputs.lock').write_text('')
+            self.assertEqual(COLD.source_inputs(tree),
+                             ('ci/oracle.Containerfile', 'ci/oracle-inputs', 'ci/oracle-inputs.lock', 'ci/packages.txt',
+                              'ci/oracle-binaries.lock', 'ci/oracle-image', 'tools/in-container'))
+            (tree / 'ci/oracle-inputs.lock').unlink()
+            self.assertIn('ci/apt-retry', COLD.source_inputs(tree))
+        self.assertIn('source_inputs(source)', (HERE / 'cold.py').read_text())
+
+    def test_offline_recipe_order(self):
+        # The locked-inputs recipe copies the fetched files in and installs them with no download; it acquires
+        # nothing, so no acquisition comes before the source switch.
+        text = (HERE.parents[2] / 'ci/oracle.Containerfile').read_text()
+        order = COLD.recipe_order(text)
+        self.assertTrue(order['offline'])
+        self.assertLess(order['copy_line'], order['install_line'])
+        self.assertFalse(order['first_acquisition_before_switch'])
+        with self.assertRaises(ValueError):
+            COLD.recipe_order(text.replace('--no-download', '--download-only'))
+
     def test_only_build_has_network_and_only_inspection_runs_containers(self):
         real, work = pathlib.Path('/engine'), pathlib.Path('/work')
         network = 'pasta:--ipv4-only,--outbound-if4,test0'
