@@ -63,12 +63,29 @@ def check_source(source):
     require(git(source, 'rev-parse', 'HEAD') == TARGET, 'wrong source head')
     require(git(source, 'status', '--porcelain') == '', 'source checkout is dirty')
     require(git(source, 'remote', 'get-url', 'origin') == ORIGIN, 'origin is not the GitHub repository')
-    return {name: digest(source / name) for name in
-            ('ci/oracle.Containerfile', 'ci/apt-retry', 'ci/packages.txt', 'ci/oracle-binaries.lock',
-             'ci/oracle-image', 'tools/in-container')}
+    return {name: digest(source / name) for name in source_inputs(source)}
+
+
+def source_inputs(source):
+    """The files a take holds by digest: the recipe, how it gets its packages, the pins, and the runner. A tree with
+    the locked-inputs recipe gets them from its fetcher and lock (`ci/oracle-inputs`, `ci/oracle-inputs.lock`); a tree
+    with the snapshot recipe, as the historical target has, from `ci/apt-retry`."""
+    acquire = (('ci/oracle-inputs', 'ci/oracle-inputs.lock') if (source / 'ci/oracle-inputs.lock').exists()
+               else ('ci/apt-retry',))
+    return (('ci/oracle.Containerfile',) + acquire +
+            ('ci/packages.txt', 'ci/oracle-binaries.lock', 'ci/oracle-image', 'tools/in-container'))
 
 
 def recipe_order(text):
+    if '$apt install --no-download' in text:
+        # The locked-inputs recipe: the fetched files are copied in and installed with no download, so it acquires
+        # nothing, before or after the source switch.
+        copy = text.find('COPY ci/inputs/debs/')
+        install = text.find('$apt install --no-download')
+        switch = text.find('sed -i ')
+        require(copy >= 0 and switch >= 0 and copy < install, 'offline recipe: the inputs copy, the switch or the install not found')
+        return dict(offline=True, copy_line=text[:copy].count('\n') + 1, install_line=text[:install].count('\n') + 1,
+                    switch_line=text[:switch].count('\n') + 1, first_acquisition_before_switch=False)
     index = text.find('sh /pins/apt-retry ')
     acquire = text.find('$apt install --download-only')
     switch = text.find('sed -i ')
