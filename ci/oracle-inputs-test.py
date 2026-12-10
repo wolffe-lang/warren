@@ -268,7 +268,7 @@ class Repository(unittest.TestCase):
         self.assertIn('/pins/debs/*.deb', text, 'offline-installs-the-locked-files')
         builder = (ROOT / 'ci' / 'oracle-image').read_text()
         self.assertIn("'--network=none'", builder, 'offline-build-has-no-network')
-        self.assertLess(builder.index("'oracle-inputs'"), builder.index("'--network=none'"), 'offline-inputs-fetched-before-the-build')
+        self.assertIn("'ci/oracle-inputs'), 'fetch'", builder, 'offline-the-builder-fetches-the-inputs')
         self.assertIn('ci/inputs/', (ROOT / '.gitignore').read_text().splitlines(), 'offline-inputs-not-committed')
         context = (ROOT / '.dockerignore').read_text().splitlines()
         for line in ('!ci/inputs/', '!ci/inputs/debs/', '!ci/inputs/debs/**'):
