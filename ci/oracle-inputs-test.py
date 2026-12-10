@@ -266,6 +266,7 @@ class Repository(unittest.TestCase):
         self.assertNotRegex(text, r'(\$apt|apt-get)\s+(-o\s+\S+\s+)*update', 'offline-recipe-fetches-nothing (update)')
         self.assertIn('COPY ci/inputs/debs/ /pins/debs/', text, 'offline-copies-the-locked-files')
         self.assertIn('/pins/debs/*.deb', text, 'offline-installs-the-locked-files')
+        self.assertNotIn('--no-download', text, 'offline-installs-them-as-local-archives (--no-download leaves their paths unset)')
         builder = (ROOT / 'ci' / 'oracle-image').read_text()
         self.assertIn("'--network=none'", builder, 'offline-build-has-no-network')
         self.assertIn("'ci/oracle-inputs'), 'fetch'", builder, 'offline-the-builder-fetches-the-inputs')
