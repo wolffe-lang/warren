@@ -68,7 +68,7 @@ class OracleImage(unittest.TestCase):
     def run_image(self, mode='ok', cache=True, extra=()):
         env = dict(PATH='/usr/bin:/bin', FAKE_LOG=str(self.log), FAKE_MODE=mode, WARREN_ENGINE=str(self.engine),
                    WARREN_CPUS='3', WARREN_MEMORY='5g', ORACLE_INPUTS_LIBRARIAN=NOWHERE,
-                   ORACLE_INPUTS_ARCHIVE=NOWHERE, ORACLE_INPUTS_PAUSE='0', ORACLE_INPUTS_BUDGET='30')
+                   ORACLE_INPUTS_ARCHIVE=NOWHERE, ORACLE_INPUTS_PAUSE='0', ORACLE_INPUTS_BUDGET='30', ORACLE_INPUTS_FILE_SECONDS='2')
         argv = ['python3', '-I', str(self.root / 'ci/oracle-image'), '--tag', 'wr00-oracle:test']
         argv += ['--cache', str(self.cache)] if cache else []
         p = subprocess.run(argv + list(extra), cwd=self.root, env=env, capture_output=True, text=True)
