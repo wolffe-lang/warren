@@ -223,8 +223,9 @@ fn main() -> int {
         // native ABI (wolf-abi-3) drops the element size from a list's header. M1 (#139) made neither the
         // alternate screen's storage nor the four buffers with the pane: 133,200. M2's cell is 24 bytes, not 64
         // (the narrow-cell-parts line measures the stride): the primary's 1,920 cells and the resize snapshot's and
-        // output's one cell each charge 40 bytes less, so 133,200 - 1,922 x 40 = 56,320.
-        failed += verdict("pane-native-no-history-budget", if retained == 56320 then "" else "{retained} bytes, not 56320")
+        // output's one cell each charge less: the 1,920 cells 40 bytes each, and each one-cell list 32 bytes, not
+        // 64 (one-cell-list in the parts line; m2-g1 measured it). So 133,200 - 1,920 x 40 - 2 x 32 = 56,336.
+        failed += verdict("pane-native-no-history-budget", if retained == 56336 then "" else "{retained} bytes, not 56336")
         io.write_line("MEASURE pane-default cols=80 rows=24 history-cap=0 retained={retained}")
     }
     region small_history(cap: 1048576) {
@@ -239,10 +240,10 @@ fn main() -> int {
         let pane = new(320, 90, 0)
         let retained = budget.charged(large) - before
         // M1 (#139): 1,858,048, the pane without its alternate screen's storage or the four buffers. M2's 24-byte
-        // cell: 28,802 cells (the primary's and the resize snapshot's and output's one each) at 40 bytes less, so
-        // 1,858,048 - 28,802 x 40 = 705,968.
+        // cell: the primary's 28,800 cells at 40 bytes less, and the resize snapshot's and output's one-cell lists at
+        // 32 bytes less each (one-cell-list in the parts line), so 1,858,048 - 28,800 x 40 - 2 x 32 = 705,984.
         assert(pane.primary.cells.len == 28800)
-        failed += verdict("pane-native-large-no-history-budget", if retained == 705968 then "" else "{retained} bytes, not 705968")
+        failed += verdict("pane-native-large-no-history-budget", if retained == 705984 then "" else "{retained} bytes, not 705984")
         io.write_line("MEASURE pane-default cols=320 rows=90 history-cap=0 retained={retained}")
     }
     region large_history(cap: 16777216) {
