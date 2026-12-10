@@ -308,6 +308,10 @@ step client-spans-build "$WOLF" build --deny-warnings src/client_spans_test.lu -
 step client-spans-native python3 -I tools/vt/peak_bound.py --name client-spans-native --bound 17825792 -- "$root/target/native/measure-child" "$root/target/native/client-spans"
 step client-build "$WOLF" build --deny-warnings src/client_rows.lu -o "$root/target/native/client-rows"
 step client-rows client_rows
+# The start of pane-memory-vs-tmux's warren runs, on every host: one server in that row's own scratch layout must
+# make its socket and stop on kill-server (the measured row itself runs only on Linux, below).
+step pane-memory-start python3 -I tools/session/pane_memory.py --warren "$root/target/native/warren" \
+  --out "$root/target/pane-memory-start" --start-check
 [ "$mode" = linux ] || exit 0
 # The oracle rows. No step here skips: without the pinned binaries it is red.
 oracle_identity() {

@@ -2,6 +2,7 @@
 """pane-memory-vs-tmux: an idle pane's cost to warren's server against the pinned tmux 3.4's (Linux, the oracle image).
 
   pane_memory.py --warren WARREN --live LIVE_SO --out DIR
+  pane_memory.py --warren WARREN --out DIR --start-check
 
 Each run is a fresh server in a scratch HOME (SHELL=/bin/sh, PATH /usr/bin:/bin, no configuration), its panes one a
 tab, each running /bin/sh. The run is detached, settles 1.5 s, then reads the server's VmRSS from /proc and ends with
@@ -17,6 +18,10 @@ The row holds, detached, warren's slope a pane, (median at 32 - median at 1) / 3
 640 KiB at 160x50, and warren's resident size at 32 panes to at most 3.0 and 6.0 times tmux's. These Linux values are
 provisional until a baseline measured on Linux sets them; the bounds on the macOS rows (pane-cost-tabs and
 pane-cost-tabs-160x50) stand. A tmux of another version is a FAIL by name, never a comparison.
+
+--start-check (pane-memory-start, on every host): one warren server, started in the scratch layout a measured run
+uses, must make its socket within 5 s and be gone within 8 s of kill-server. A server that does not start is named
+by its own stderr, here and in a measured run's status.
 """
 import argparse
 import fcntl
@@ -88,27 +93,43 @@ def drain(master):
         pass
 
 
-def one(args, tool, size, n, attached, tag):
-    cols, rows = (int(x) for x in size.split('x'))
-    base = args.out / 'scratch' / tag
+def scratch(base):
+    """A run's fresh scratch directories."""
     shutil.rmtree(base, ignore_errors=True)
     for d in ('home', 'tmp', 'config', 'state', 'data', 'run'):
         (base / d).mkdir(parents=True)
+
+
+def spawn_warren(warren, env, base):
+    """warren's server in the foreground, its stderr kept in base/server.err."""
+    with open(base / 'server.err', 'wb') as err:
+        return subprocess.Popen([warren, 'server'], env=env, cwd=base, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=err)
+
+
+def wait_socket(server, base):
+    """Until the server's socket is made, at most 5 s; a server that ended or never made it is named by its stderr."""
+    until = time.time() + 5
+    while not (base / 'run' / 'default').exists():
+        if time.time() > until or server.poll() is not None:
+            said = ' '.join((base / 'server.err').read_text(errors='replace').split())[:160]
+            raise RuntimeError('the server never made its socket' + (' (%s)' % said if said else ''))
+        time.sleep(0.01)
+
+
+def one(args, tool, size, n, attached, tag):
+    cols, rows = (int(x) for x in size.split('x'))
+    base = args.out / 'scratch' / tag
+    scratch(base)
     env = env_for(base, cols, rows)
     server = client = master = pid = None
     result = {'tool': tool, 'size': size, 'n': n, 'attached': attached}
     try:
         if tool == 'warren':
             counter = base / 'live'
-            server = subprocess.Popen([args.warren, 'server'], env=dict(env, LD_PRELOAD=args.live,
-                                      WARREN_LIVE_FILE=str(counter)), cwd=base, stdin=subprocess.DEVNULL,
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            server = spawn_warren(args.warren, dict(env, LD_PRELOAD=args.live, WARREN_LIVE_FILE=str(counter)), base)
             pid = server.pid
-            until = time.time() + 5
-            while not (base / 'run' / 'default').exists():
-                if time.time() > until or server.poll() is not None:
-                    raise RuntimeError('the server never made its socket')
-                time.sleep(0.01)
+            wait_socket(server, base)
             run([args.warren, 'new', '-d', '-s', 's'], env, base)
             for _ in range(n - 1):
                 run([args.warren, 'new-tab', '-t', 's', '--', '/bin/sh'], env, base)
@@ -175,13 +196,48 @@ def median(runs, tool, size, n, attached, key='rss_kb'):
     return statistics.median(values) if values else None
 
 
+def start_check(args):
+    """pane-memory-start: one server started as a measured run starts it, without the preload; on every host."""
+    base = args.out / 'scratch' / 'start-check'
+    scratch(base)
+    env = env_for(base, 80, 24)
+    server, why = None, ''
+    try:
+        server = spawn_warren(args.warren, env, base)
+        wait_socket(server, base)
+    except (RuntimeError, OSError) as error:
+        why = ' '.join(str(error).split())[:200]
+    finally:
+        if server is not None:
+            try:
+                subprocess.run([args.warren, 'kill-server'], env=env, cwd=base, capture_output=True, timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            try:
+                server.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                server.send_signal(signal.SIGTERM)
+                server.wait(timeout=8)
+                why = why or 'the server outlived kill-server by 8 s'
+    if why:
+        print('FAIL pane-memory-start: ' + why, flush=True)
+        return 1
+    print('PASS pane-memory-start', flush=True)
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--warren', required=True)
-    parser.add_argument('--live', required=True)
+    parser.add_argument('--live')
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--start-check', action='store_true')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.start_check:
+        return start_check(args)
+    if not args.live:
+        parser.error('--live is required for the measured runs')
     version = subprocess.run(['tmux', '-V'], capture_output=True, text=True).stdout.strip()
     if version != 'tmux 3.4':
         print('FAIL pane-memory-vs-tmux: tmux is %r, not the pinned tmux 3.4' % version, flush=True)
