@@ -132,7 +132,7 @@ in panes may write the clipboard too; by default they may not. `vt-dump` is a di
 | Standard library | wolf-std at commit `d58f9e1c`, the one the wolf archive bundles |
 | Reference emulator | xterm 390 (Ubuntu `390-1ubuntu3`), binary SHA-256 pinned; run headless under Xvfb |
 | Second black box | tmux 3.4 (Ubuntu `3.4-1ubuntu0.2`), binary SHA-256 pinned |
-| Oracle image | Ubuntu 24.04 by digest, packages from the Ubuntu snapshot archive at `20261101T000000Z` |
+| Oracle image | Ubuntu 24.04 by digest, packages as the Ubuntu snapshot archive held them at `20261101T000000Z`, each locked by size and SHA512 |
 
 `wolf-toolchain.toml` pins the archive bytes and the standard library's
 commit and tree. `tools/fetch-toolchain.py` stages them into `.wolf-bin/`,
@@ -151,20 +151,22 @@ bash tools/in-container    # Linux: builds the oracle image, holds it to its pin
                            # `tools/gate linux` inside (WARREN_ENGINE=podman also works)
 ```
 
-The oracle image's recipe takes every package from the pinned snapshot.
-TLS trust for its first request comes from a committed certificate archive,
-verified twice before extraction (`ci/bootstrap/SOURCE.txt`); no live package
-or index is fetched to obtain it. The archive is not installed: apt installs
-ca-certificates and its dependencies from the snapshot with the other packages.
-Every fetch has the bounded `ci/apt-retry` ladder. Archives are fetched first
-and installed offline, so retries keep earlier downloads. A mirror that never
-answers ends with `FETCH-FAILURE` and exit 75, not a gate verdict.
+The oracle image is built with no network. Every package it installs is a
+file of `ci/oracle-inputs.lock`, named by its size and SHA512 from Ubuntu's
+signed package indexes: the live archive's for versions still current, the
+snapshot's at `20261101T000000Z` for the rest. Before a build, `ci/oracle-inputs`
+fetches each file from the first source that gives exactly those bytes: the
+Actions cache, the archive's pool, Launchpad's librarian, then the snapshot
+archive. The pool goes first because it stayed fast and whole through the
+snapshot archive's outage of December 2026. A file no source gives ends with
+`FETCH-FAILURE` and exit 75, not a gate verdict, and no build starts. With the
+base image's own packages, the locked files are `ci/packages.txt` exactly.
 
 `ci/build-network.py` checks every build instruction and the build output for
-live archive acquisition. The build also maps archive.ubuntu.com and
-security.ubuntu.com to container loopback in IPv4 and IPv6 for every RUN.
-CI caches by the same mode-aware input identity the builder uses, including
-the bootstrap archive, its guard and the build policy. A restored image is
+live archive acquisition. The recipe still points the image's apt sources at
+the snapshot, which fetches nothing. CI caches by the same mode-aware input
+identity the builder uses: the recipe, its inputs lock, the fetcher, the
+builder, the build context and the build policy. A restored image is
 still held to the complete package and binary pins (`ci/oracle-image`,
 `WARREN_IMAGE_CACHE`); a cache hit is not pin evidence by itself.
 
