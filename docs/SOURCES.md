@@ -349,7 +349,9 @@ and `sniff-oracle.toml` (`b2239e476640182443d219ee1ce5f962688e0850d8793222e1f27e
 provided the local certificate-data bootstrap precedent and archive origin.
 The committed archive was fetched twice and matched its pinned digest; its
 copyright file was inspected as archive data. `ci/bootstrap/SOURCE.txt`
-records the archive URL and digest. No package script was executed locally.
+recorded the archive URL and digest. No package script was executed locally.
+Both left the tree in December 2026, when the image moved to locked inputs
+installed with no network, which need no TLS bootstrap.
 
 Published documentation, not engine or network-helper implementation source:
 - Podman build manual, https://docs.podman.io/en/latest/markdown/podman-build.1.html,
