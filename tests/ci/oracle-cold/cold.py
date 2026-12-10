@@ -70,8 +70,7 @@ def source_inputs(source):
     """The files a take holds by digest: the recipe, how it gets its packages, the pins, and the runner. A tree with
     the locked-inputs recipe gets them from its fetcher and lock (`ci/oracle-inputs`, `ci/oracle-inputs.lock`); a tree
     with the snapshot recipe, as the historical target has, from `ci/apt-retry`."""
-    acquire = (('ci/oracle-inputs', 'ci/oracle-inputs.lock') if (source / 'ci/oracle-inputs.lock').exists()
-               else ('ci/apt-retry',))
+    acquire = ('ci/apt-retry',)
     return (('ci/oracle.Containerfile',) + acquire +
             ('ci/packages.txt', 'ci/oracle-binaries.lock', 'ci/oracle-image', 'tools/in-container'))
 
