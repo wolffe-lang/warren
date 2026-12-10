@@ -140,15 +140,14 @@ class FixedRig(unittest.TestCase):
             self.assertEqual(FIXED.primary_pin_name(work), 'imported-pins')
 
     def test_every_inner_gate_verdict_and_new_row_is_required(self):
-        names = ['oracle-image', 'container-limits', 'reference-environment', 'reference-environment-rows',
+        names = ['oracle-inputs-rows', 'oracle-image', 'container-limits', 'reference-environment', 'reference-environment-rows',
                  'toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows',
                  'oracle-fixed-rig-rows', 'client-rows', 'fresh-fuzz-native', 'fresh-fuzz-wide-break']
-        rows = ['oracle-bootstrap-snapshot-only', 'oracle-snapshot-package-pin', 'oracle-no-live-archive', 'oracle-bootstrap-bad-digest',
-                'oracle-bootstrap-cache-key', 'oracle-image-pin-mismatch']
+        rows = ['oracle-snapshot-package-pin', 'oracle-no-live-archive', 'oracle-inputs-cache-key', 'oracle-image-pin-mismatch']
         text = ''.join('START %s\nEND %s exit=0 secs=1\n' % (name, name) for name in names)
         text += ''.join('  PASS %s\n' % row for row in rows)
         self.assertEqual(len(FIXED.check_gate_log(text)), len(names))
-        native_names = ['reference-environment', 'reference-environment-rows', 'toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows', 'oracle-fixed-rig-rows', 'client-rows']
+        native_names = ['oracle-inputs-rows', 'reference-environment', 'reference-environment-rows', 'toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows', 'oracle-fixed-rig-rows', 'client-rows']
         native = ''.join('START %s\nEND %s exit=0 secs=1\n' % (name, name) for name in native_names)
         native += ''.join('  PASS %s\n' % row for row in rows)
         self.assertEqual(len(FIXED.check_gate_log(native, 'macos')), len(native_names))
@@ -164,6 +163,71 @@ class FixedRig(unittest.TestCase):
                 FIXED.check_gate_log(text.replace(before, after))
         with self.assertRaises(ValueError):
             FIXED.check_gate_log(text + 'FAIL hidden-row\n')
+
+
+    def fetched_tree(self, temp):
+        """A source tree holding a two-file lock, the files the fetcher wrote, its sources.txt, and its log."""
+        tree = pathlib.Path(temp)
+        (tree / 'ci/inputs/debs').mkdir(parents=True)
+        lock, sources, total = [], [], 0
+        for name, body in (('a_1_amd64.deb', b'alpha bytes'), ('b%3a2_all.deb', b'beta')):
+            (tree / 'ci/inputs/debs' / name).write_bytes(body)
+            lock.append('oracle https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/x/%s %s %d SHA512:%s\n'
+                        % (name, name, len(body), hashlib.sha512(body).hexdigest()))
+            sources.append('%s %d %s http://archive.ubuntu.com/ubuntu/pool/main/x/%s\n'
+                           % (name, len(body), hashlib.sha256(body).hexdigest(), name))
+            total += len(body)
+        (tree / 'ci/oracle-inputs.lock').write_text('# comment\n' + ''.join(lock))
+        (tree / 'ci/inputs/sources.txt').write_text(''.join(sources))
+        log = ('oracle-image: fetching the inputs ci/oracle-inputs.lock names\n'
+               'FETCHED a_1_amd64.deb bytes=11 source=http://archive.ubuntu.com/ubuntu/pool/main/x/a_1_amd64.deb\n'
+               'SET oracle files=2 bytes=%d cache=0 librarian=0 snapshot=0 archive=2\nFETCH OK\nSTEP 1/9\n' % total)
+        return tree, log
+
+    def test_the_fetch_record_replaces_the_snapshot_check(self):
+        # An offline build acquires nothing, so the build is held to the fetcher's record instead: every locked file
+        # once in sources.txt, its bytes the lock's size and digest, the SET line counting the lock, then FETCH OK.
+        self.assertIn('fetch_record(source, log)', (HERE / 'fixed.py').read_text())
+        self.assertNotIn('the first acquisition was not from the pinned snapshot', (HERE / 'fixed.py').read_text())
+        with tempfile.TemporaryDirectory(prefix='fixed-fetch-') as temp:
+            tree, log = self.fetched_tree(temp)
+            record = FIXED.fetch_record(tree, log)
+            self.assertEqual((record['files'], record['bytes']), (2, 15))
+            cases = {
+                'no FETCH OK': (log.replace('FETCH OK\n', ''), None),
+                'a snapshot-era log with no fetch record': ('Get:1 https://snapshot.ubuntu.com/ubuntu noble InRelease\n', None),
+                'a SET that does not count the lock': (log.replace('files=2', 'files=3'), None),
+            }
+            for why, (text, _) in cases.items():
+                with self.assertRaises(ValueError, msg=why):
+                    FIXED.fetch_record(tree, text)
+            sources = (tree / 'ci/inputs/sources.txt').read_text()
+            (tree / 'ci/inputs/sources.txt').write_text(sources.splitlines(True)[0])
+            with self.assertRaises(ValueError, msg='a locked file missing from sources.txt'):
+                FIXED.fetch_record(tree, log)
+            (tree / 'ci/inputs/sources.txt').write_text(sources)
+            (tree / 'ci/inputs/debs/b%3a2_all.deb').write_bytes(b'BETA')
+            with self.assertRaises(ValueError, msg='a file whose bytes are not the lock\'s'):
+                FIXED.fetch_record(tree, log)
+
+    def test_gate_log_names_the_locked_inputs_rows(self):
+        # The locked-inputs gate prints oracle-inputs-cache-key where oracle-bootstrap-cache-key was, retires the
+        # snapshot-only and bad-digest rows, and runs the leaf oracle-inputs-rows where apt-retry-rows was.
+        names = ['oracle-inputs-rows', 'oracle-image', 'container-limits', 'reference-environment',
+                 'reference-environment-rows', 'toolchain', 'oracle-bootstrap-rows', 'oracle-witness-rows',
+                 'oracle-fixed-rig-rows', 'client-rows', 'fresh-fuzz-native', 'fresh-fuzz-wide-break']
+        rows = ['oracle-snapshot-package-pin', 'oracle-no-live-archive', 'oracle-inputs-cache-key', 'oracle-image-pin-mismatch']
+        text = ''.join('START %s\nEND %s exit=0 secs=1\n' % (name, name) for name in names)
+        text += ''.join('  PASS %s\n' % row for row in rows)
+        self.assertEqual(len(FIXED.check_gate_log(text)), len(names))
+        for before, after in (('  PASS oracle-inputs-cache-key\n', '  PASS oracle-bootstrap-cache-key\n'),
+                              ('START oracle-inputs-rows\nEND oracle-inputs-rows exit=0 secs=1\n', '')):
+            with self.assertRaises(ValueError, msg=before):
+                FIXED.check_gate_log(text.replace(before, after))
+
+    def test_the_dry_no_longer_asks_the_engine_for_host_overrides(self):
+        # The offline builder passes no --add-host, so the dry no longer requires the engine to offer it.
+        self.assertNotIn("'--add-host' in help_result.stdout", (HERE / 'fixed.py').read_text())
 
 
 if __name__ == '__main__':
