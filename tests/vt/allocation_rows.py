@@ -71,7 +71,7 @@ def main():
         # expected rejection is marked as one.
         for line in result.stdout.splitlines():
             print(('CONTROL-REJECTED ' + line) if negative and line.startswith('FAIL ') else line, flush=True)
-        named(name, check_observation, result.returncode, result.stdout, row, negative)
+        check_observation(result.returncode, result.stdout, row, negative)
         if negative:
             print('PASS ' + name + ' exact-rejection=' + row, flush=True)
         return result.stdout
