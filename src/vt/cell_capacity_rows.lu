@@ -28,4 +28,29 @@ fn cell_payload_row() -> int {
     1
 }
 
-fn main() -> int { cell_payload_row() }
+// An odd cell count does not cancel the rounding: a one-cell list of cells is charged as a whole allocation
+// granule. The resize snapshot and output each hold a 1x1 screen from the pane's construction, so a pane's exact
+// charge carries this term twice. M2's model counted it at 24 and missed by 16 (m2-g1).
+fn one_cell_list_row() -> int {
+    var one = 0
+    region frame(cap: 65536) {
+        var cells = List[Cell]()
+        let before = budget.charged(frame)
+        (mut cells).reserve(1)
+        one = budget.charged(frame) - before
+    }
+    io.write_line("MEASURE native-cell-list-one bytes={one}")
+    if one == 32 {
+        io.write_line("PASS cell-native-one-cell-list-32-bytes")
+        return 0
+    }
+    io.write_line("FAIL cell-native-one-cell-list-32-bytes: a one-cell list is {one} bytes, not 32")
+    1
+}
+
+fn main() -> int {
+    var failed = cell_payload_row()
+    failed += one_cell_list_row()
+    if failed > 0 { return 1 }
+    0
+}
