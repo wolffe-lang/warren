@@ -2,9 +2,11 @@
 """Reject live Ubuntu acquisition in any oracle build instruction or output.
 
 The two live URI spellings are permitted only as the input side of the exact
-source-to-snapshot substitutions. The build command also maps both names to
-container loopback, in IPv4 and IPv6, for every RUN. This is a narrow build
-policy, not a general shell interpreter or a packet-capture claim.
+source-to-snapshot substitutions. The build itself runs with no network
+(ci/oracle-image builds with --network=none, after ci/oracle-inputs has fetched
+the locked packages), so this guards the recipe and its output, not the wire.
+This is a narrow build policy, not a general shell interpreter or a
+packet-capture claim.
 """
 import argparse
 import pathlib

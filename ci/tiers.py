@@ -264,13 +264,13 @@ def main():
             left = [j for j in JOBS if j not in chosen and j not in covered]
             if left:
                 raise ValueError('tier full left %s, neither chosen nor covered' % ' '.join(left))
-        # The image job builds the oracle image the linux job needs. When its
-        # package fetch gave up after the bounded retries, no gate step ran:
+        # The image job builds the oracle image the linux job needs. When no source
+        # gave one of its locked inputs (ci/oracle-inputs, exit 75), no gate step ran:
         # the tier says so by name and exits 75, never as a red gate.
         image = needs.get('image') or {}
         if 'linux' in chosen and needs.get('linux', {}).get('result') != 'success' and \
                 (image.get('outputs') or {}).get('fetch') == 'failure':
-            print('FETCH-FAILURE oracle image: the package mirror did not answer after bounded retries, '
+            print('FETCH-FAILURE oracle image: no source gave every locked input, '
                   'so the linux gate did not run. This is a fetch failure, not a gate verdict.')
             return 75
         for job in chosen:
