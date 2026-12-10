@@ -8,7 +8,7 @@
 /// Written tracks erased gaps for later edits; it is not a rendition bit.
 /// Logical history content is materialized written; original snapshots retain it.
 pub struct Cell {
-    base: u32, mark1: u32, mark2: u32, width: u8,
+    base: u32, mark1: u32, mark2: u32, width: int,
     flags: u16, foreground: i32, background: i32, written: bool,
 }
 
