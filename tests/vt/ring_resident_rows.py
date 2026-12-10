@@ -178,6 +178,12 @@ def run(measure_child, probe, stage, cap, n=None):
     return got
 
 
+def form(pairs):
+    """Each row's takes in the form its row holds, from their peaks: each
+    row's increments are recomputed from the same take's base."""
+    return pairs
+
+
 def held_increment(peaks, bases):
     """A row's number from its takes: the least peak of the stage less the
     least peak of its base (`none` for `new`, else `new` at the cap). A
@@ -362,6 +368,24 @@ def self_test():
     check('nine-take-noise', too_loose('new', cap, margin) is None and max(later) <= limit < whole,
           'margin %d bound %d (%s); later runs %s, whole ring %d'
           % (margin, limit, too_loose('new', cap, margin) or 'not too loose', later, whole))
+    # A pane that costs less must not fail the screenful rows. A pane whose
+    # alternate screen and buffers are made at first use (Air, macOS 15): `none`
+    # 1,654,784, `new` at cap 0 1,851,392, a screenful at cap 0 2,260,992 and at
+    # 2 MiB 2,293,760. Both peaks fell (by 147,456 and 114,688 against the same
+    # host before the change), and the ring's cost for a screenful, 2,293,760 -
+    # 2,260,992, is 32,768 as in the hosted takes below. Held against those takes.
+    hosted = {'new 0': {'increments': [475136] * 3, 'peaks': [2048000] * 3},
+              'screenful 0': {'increments': [262144] * 3, 'peaks': [2310144] * 3},
+              'screenful 2097152': {'increments': [278528] * 3, 'peaks': [2342912] * 3}}
+    lower = {'new 0': {'increments': [196608] * 3, 'peaks': [1851392] * 3},
+             'screenful 0': {'increments': [409600] * 3, 'peaks': [2260992] * 3},
+             'screenful 2097152': {'increments': [442368] * 3, 'peaks': [2293760] * 3}}
+    for c in (0, cap):
+        limit, room, _ = row_bound(form(hosted), 'screenful', c, 16384)
+        row = form(lower)[key('screenful', c)]
+        got = held_increment(row['peaks'], bases_of(row['increments'], row['peaks']))
+        check('screenful-lower-base cap=%d' % c, got <= limit and too_loose('screenful', c, room) is None,
+              'held %d past bound %d (room %d)' % (got, limit, room))
     if not fails:
         print('PASS ring-resident-self-test')
     return not fails
@@ -441,6 +465,9 @@ def main():
     if args.measure:
         return 0
     recorded = json.loads(args.takes_file.read_text()) if args.takes_file.exists() else {}
+    held = form(held)
+    if host in recorded:
+        recorded[host]['pairs'] = form(recorded[host]['pairs'])
     if host not in recorded:
         print('FAIL ring-resident-takes host=%s: no recorded takes in %s' % (host, args.takes_file.name))
         print('RING-RESIDENT rows=1 failed=1')
