@@ -154,6 +154,19 @@ struct NarrowCellParts {
     flags: u16, width: u8, written: bool,
 }
 
+// What a one-cell list of cells charges: the resize snapshot and output each hold one from the pane's
+// construction, and an odd count is charged as a whole granule, not 24 bytes.
+fn one_cell_list_charge() -> int {
+    var got = 0
+    region bare(cap: 65536) {
+        var cells = List[Cell]()
+        let before = budget.charged(bare)
+        (mut cells).reserve(1)
+        got = budget.charged(bare) - before
+    }
+    got
+}
+
 fn narrow_cell(base: int, fg: int, bg: int, flags: int, width: int) -> NarrowCellParts {
     NarrowCellParts { base: base as u32, mark1: 0 as u32, mark2: 0 as u32, foreground: fg as i32, background: bg as i32,
         flags: flags as u16, width: width as u8, written: false }
@@ -187,7 +200,7 @@ fn narrow_cell_stride() -> int {
 fn main() -> int {
     var failed = 0
     io.write_line("MEASURE narrow-cell-parts stride={narrow_cell_stride()}")
-    io.write_line("MEASURE pane-parts screen-80x24={screen_charge(80, 24)} screen-320x90={screen_charge(320, 90)} buffer-4096={reserve_charge(4096)}")
+    io.write_line("MEASURE pane-parts screen-80x24={screen_charge(80, 24)} screen-320x90={screen_charge(320, 90)} buffer-4096={reserve_charge(4096)} one-cell-list={one_cell_list_charge()}")
     failed += verdict("pane-native-alternate-on-entry", alternate_on_entry())
     failed += verdict("vt-buffers-on-first-use", buffers_on_first_use())
     let none_small = no_history_charge(80, 24)
