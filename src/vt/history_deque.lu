@@ -10,8 +10,10 @@ fn history_copy_front(mut destination: History, source: History, at: int) -> boo
     let length = history_get_word(source, at, 0, 4)
     assert(length >= 24 && length <= source.used)
     if length > destination.cap - destination.used { return false }
-    // A ring written from its front needs its whole storage: the canonical
-    // window's always is (ensure_history_capacity); any other is grown to it.
+    // A ring written from its front needs its whole storage, so it is
+    // written out to its capacity here. The canonical window is written only
+    // as far as its epoch has reached (ensure_history_capacity) until a
+    // taller resize pulls history back into it.
     history_extend(mut destination, destination.cap)
     let was_empty = destination.records == 0
     let old_head = destination.head
@@ -77,26 +79,31 @@ fn ensure_history_capacity(mut history: History, needed: int) {
         else { capacity *= 2 }
     }
     region temporary {
-        let zeroes = "\u{0}".repeat(capacity)
-        var next = zeroes.bytes()
+        // The records, oldest first, laid out from position zero.
+        var records = List[byte]()
+        (mut records).reserve(history.used)
         var from = history.head
-        var to = 0
         var record = 0
         while record < history.records {
             let length = history_get_word(history, from, 0, 4)
             var i = 0
             while i < length {
-                next[to + i] = history.bytes[(from + i) % history.cap]
+                (mut records).push(history.bytes[(from + i) % history.cap])
                 i += 1
             }
             from = (from + length) % history.cap
-            to += length
             record += 1
         }
-        assert(to == history.used)
-        // Explicit copy targets the List field's owning region. Temporary
-        // construction is reclaimed, abandoned older capacities are not.
-        history.bytes = copy next
+        assert(records.len == history.used)
+        // The whole capacity is reserved once, in the field's own region
+        // (reserve grows a list where it lives; the abandoned older capacity
+        // stays counted), and only the records are written: the rest is
+        // written as it is reached (history_extend), as the ring's is, so a
+        // window is resident only as far as an epoch has used it. The
+        // temporary copy of the records is reclaimed.
+        (mut history.bytes).reset()
+        (mut history.bytes).reserve(capacity)
+        for b in records { (mut history.bytes).push(b) }
     }
     history.cap = capacity
     history.head = 0
