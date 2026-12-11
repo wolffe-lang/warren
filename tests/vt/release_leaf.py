@@ -116,8 +116,53 @@ def self_test():
         except AssertionError as e:
             if 'release-leaf-version' not in str(e):
                 bad.append('wrong-version')
+    bad += record_cases()
     assert not bad, 'release-leaf-self-test: %s' % ' '.join(bad)
-    print('PASS release-leaf-self-test cases=%d' % (len(cases) + 2))
+    print('PASS release-leaf-self-test cases=%d' % (len(cases) + 2 + len(RECORD_CASES)))
+
+
+RECORD_CASES = ('release-record', 'native-linked-through-lld', 'record-not-this-binary', 'timings-not-this-record',
+                'failed-build', 'no-record')
+
+
+def record_cases():
+    """The release record's plants: a native build linked through lld (its .comment names LLD 17.0.6, as a release
+    build's does) carries the compiler's own `tier: native` and must be refused; so must a record that is not the
+    binary's, or not the timings', a failed build, and no record at all."""
+    import hashlib
+    import json
+    tier_of = globals().get('release_tier')
+    bad = []
+    with tempfile.TemporaryDirectory() as t:
+        def made(name, tier='release', success=True, binary_sha=None, timings_sha=None, record=True):
+            exe = Path(t) / name
+            exe.write_bytes(b'\x7fELF stand-in ' + name.encode())
+            timings = json.dumps({'schema': 'wolf-build-timings/1', 'builds': [
+                {'command': 'build', 'tier': tier, 'success': success, 'units': 1, 'reused': 0, 'seconds': 1.0,
+                 'rows': []}]}).encode()
+            Path(str(exe) + '.timings.json').write_bytes(timings)
+            if record:
+                Path(str(exe) + '.record').write_text('warren-release-record 1\nbinary-sha256 %s\ntimings-sha256 %s\n' % (
+                    binary_sha or hashlib.sha256(exe.read_bytes()).hexdigest(),
+                    timings_sha or hashlib.sha256(timings).hexdigest()))
+            return exe
+        plants = [
+            ('release-record', made('release'), None),
+            ('native-linked-through-lld', made('native-lld', tier='native'), 'release-leaf-not-the-release-tier'),
+            ('record-not-this-binary', made('swapped', binary_sha='0' * 64), 'release-leaf-record-not-this-binary'),
+            ('timings-not-this-record', made('retimed', timings_sha='0' * 64), 'release-leaf-record-not-these-timings'),
+            ('failed-build', made('failed', success=False), 'release-leaf-not-the-release-tier'),
+            ('no-record', made('bare', record=False), 'release-leaf-no-release-record'),
+        ]
+        for name, exe, want in plants:
+            try:
+                got = tier_of(exe) if tier_of else None
+                if want is not None or tier_of is None:
+                    bad.append(name)
+            except AssertionError as e:
+                if want is None or want not in str(e):
+                    bad.append(name)
+    return bad
 
 
 def main():
