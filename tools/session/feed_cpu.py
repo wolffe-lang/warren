@@ -3,12 +3,15 @@
 image; #138).
 
   feed_cpu.py --warren NAME=BINARY [--warren NAME=BINARY ...] --out DIR [--rounds 11] [--warmup 2] [--mib 64]
-  feed_cpu.py --warren NAME=BINARY --out DIR --single NAME --go-file PATH [--mib 64]
+              [--tmux-history N] [--file PATH --file-sha256 HEX]
+  feed_cpu.py --warren NAME=BINARY --out DIR --single NAME --go-file PATH [--mib 64] [the same options]
 
 A drive: a fresh server in a scratch HOME (pane_memory.py's layout and environment, no configuration), one detached
 session at 80x24 whose first pane is an idle /bin/sh, and a second tab (tmux: a second window) running
-`cat FILE; : > DONE; exec /bin/sh`. FILE is MIB MiB of text lines the script makes from a fixed seed; its digest is
-printed. The server's own CPU (utime + stime from /proc/<pid>/stat, not its children's) is read every 0.1 s; the drive
+`cat FILE; : > DONE; exec /bin/sh`. FILE is MIB MiB of text lines the script makes from a fixed seed, or the file
+--file names, refused unless its sha256 is --file-sha256's; its digest is printed. tmux runs with no configuration
+file, so its default history of 2,000 lines, unless --tmux-history N gives it a file setting history-limit N. The
+server's own CPU (utime + stime from /proc/<pid>/stat, not its children's) is read every 0.1 s; the drive
 is over once DONE exists and the server's CPU has not moved for a second, within 300 s. The server is then ended with
 kill-server and must be gone within 8 s.
 
@@ -105,11 +108,30 @@ def judge(f, held, limit=LIMIT, control_limit=CONTROL_LIMIT):
     return []
 
 
+def tmux_config(base, history):
+    """tmux's -f argument: /dev/null (its default history of 2,000 lines) when HISTORY is None, else a file in BASE
+    setting history-limit HISTORY."""
+    if history is None:
+        return ['-f', '/dev/null']
+    conf = Path(base) / 'tmux.conf'
+    conf.write_text('set -g history-limit %d\n' % history)
+    return ['-f', str(conf)]
+
+
+def held_file(path, sha256):
+    """(bytes, sha256) of a feed file given by the card, refused unless its digest is the one named."""
+    data = Path(path).read_bytes()
+    got = hashlib.sha256(data).hexdigest()
+    if got != sha256:
+        raise RuntimeError('%s is not the file named: sha256 %s, wanted %s' % (path, got, sha256))
+    return len(data), got
+
+
 def ticks_of(pid):
     return stat_ticks(Path('/proc/%d/stat' % pid).read_text())
 
 
-def drive(binary, tool, out, feed, tag, go_file=None):
+def drive(binary, tool, out, feed, tag, go_file=None, history=None):
     """One drive; {'tool', 'status', 'cpu_s', 'wall_s'} ('leftover' when the server outlived kill-server)."""
     base = out / 'scratch' / tag
     pm.scratch(base)
@@ -126,7 +148,7 @@ def drive(binary, tool, out, feed, tag, go_file=None):
             pm.wait_socket(server, base)
             pm.run([binary, 'new', '-d', '-s', 's'], env, base)
         else:
-            pm.run(['tmux', '-S', sock, '-f', '/dev/null', 'new-session', '-d', '-s', 's', '-x', '80', '-y', '24',
+            pm.run(['tmux', '-S', sock] + tmux_config(base, history) + ['new-session', '-d', '-s', 's', '-x', '80', '-y', '24',
                     '/bin/sh'], env, base)
             pid = int(pm.run(['tmux', '-S', sock, 'display-message', '-p', '#{pid}'], env, base).strip())
         if go_file is not None:
@@ -193,6 +215,9 @@ def main():
     parser.add_argument('--mib', type=int, default=64)
     parser.add_argument('--single')
     parser.add_argument('--go-file')
+    parser.add_argument('--tmux-history', type=int)
+    parser.add_argument('--file')
+    parser.add_argument('--file-sha256')
     args = parser.parse_args()
     builds = dict(w.split('=', 1) for w in args.warren)
     if len(builds) != len(args.warren) or {'tmux', 'tmux-again'} & set(builds):
@@ -203,16 +228,30 @@ def main():
         print('FAIL feed-cpu-vs-tmux: tmux is %r, not the pinned tmux 3.4' % version, flush=True)
         return 1
     args.out.mkdir(parents=True, exist_ok=True)
-    feed = args.out / ('feed-%dm.txt' % args.mib)
-    data = text_lines(args.mib << 20)
-    feed.write_bytes(data)
-    print('FILE %s bytes=%d sha256=%s seed=%d' % (feed.name, len(data), hashlib.sha256(data).hexdigest(), SEED),
+    if args.file:
+        if not args.file_sha256:
+            parser.error('--file needs --file-sha256')
+        feed = Path(args.file)
+        try:
+            n, h = held_file(feed, args.file_sha256)
+        except (RuntimeError, OSError) as error:
+            print('FAIL feed-cpu-vs-tmux: %s' % error, flush=True)
+            return 1
+        print('FILE %s bytes=%d sha256=%s given' % (feed.name, n, h), flush=True)
+    else:
+        feed = args.out / ('feed-%dm.txt' % args.mib)
+        data = text_lines(args.mib << 20)
+        feed.write_bytes(data)
+        print('FILE %s bytes=%d sha256=%s seed=%d' % (feed.name, len(data), hashlib.sha256(data).hexdigest(), SEED),
+              flush=True)
+    print('TMUX history=%s' % ('default (2,000; -f /dev/null)' if args.tmux_history is None else args.tmux_history),
           flush=True)
     binary_of = dict(builds, **{'tmux': None, 'tmux-again': None})
     if args.single:
         if args.single not in binary_of or not args.go_file:
             parser.error('--single needs a known NAME and --go-file')
-        r = drive(binary_of[args.single], args.single, args.out, feed, 'single-' + args.single, args.go_file)
+        r = drive(binary_of[args.single], args.single, args.out, feed, 'single-' + args.single, args.go_file,
+                  args.tmux_history)
         print(run_line('%s-single' % args.single, r), flush=True)
         return 0 if r['status'] == 'ok' and 'leftover' not in r else 1
     tools = list(builds) + ['tmux', 'tmux-again']
@@ -222,7 +261,7 @@ def main():
         for tool in tools[k:] + tools[:k]:
             warm = rnd < args.warmup
             tag = '%s-%s%d' % (tool, 'warm' if warm else '', rnd - (0 if warm else args.warmup))
-            r = drive(binary_of[tool], tool, args.out, feed, tag)
+            r = drive(binary_of[tool], tool, args.out, feed, tag, history=args.tmux_history)
             print(run_line(tag, r), flush=True)
             if not warm:
                 runs.append(r)
