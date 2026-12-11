@@ -107,9 +107,13 @@ def main():
         edit(root, 'ci/release-packages.txt', 'clang-17=1:17.0.6-9ubuntu1\n', 'clang-17=1:17.0.6-9ubuntu2\n')
 
     def missing(root):
+        # A locked package that is not asked for, so the rule after the digest is the lock's.
+        locked = [l.split()[2].split('_')[0] for l in (root / 'ci/release-inputs.lock').read_text().splitlines()
+                  if l.strip() and not l.startswith('#')]
+        gone = next(name for name in locked if name not in ('clang-17', 'lld-17'))
         path = root / 'ci/release-packages.txt'
         lines = path.read_text().splitlines(keepends=True)
-        path.write_text(''.join(l for l in lines if not l.startswith('lld-17=')))
+        path.write_text(''.join(l for l in lines if not l.startswith(gone + '=')))
 
     def lock_version(root):
         edit(root, 'ci/release-inputs.lock', 'lld-17_1%3a17.0.6-9ubuntu1_amd64.deb', 'lld-17_1%3a17.0.6-9ubuntu2_amd64.deb')
