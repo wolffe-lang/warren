@@ -5,18 +5,24 @@ The row's verdict: the held warren build at most 2.25 times tmux 3.4's CPU for t
 guard over trunk's 2.00 (#138's bar is 2.0, and trunk sits on it), with tmux and tmux again within 3% of each other,
 or there is no comparison. Beside it: the server's CPU read from a /proc/<pid>/stat line, when a drive is over (its
 output written, then the server's CPU still for a second), #138's drive as the default (tmux's history-limit 50000,
-#138's 64 MiB file made from its recipe and held to its digest), and a file a card names, held by its digest. Every case prints one PASS or FAIL line; the row ends with its own and exits 1 on any
-miss.
+#138's 64 MiB file made from its recipe and held to its digest), a file a card names, held by its digest, the gate's
+step (Linux alone, on the release build, the default drive and rounds) and the README's naming of the guard. Every
+case prints one PASS or FAIL line; the row ends with its own and exits 1 on any miss.
 
   feed_cpu_rows.py
 """
 import hashlib
+import re
 import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools' / 'session'))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools' / 'session'))
 import feed_cpu as fc  # noqa: E402
+
+GATE_STEP = ('step feed-cpu-vs-tmux python3 -I tools/session/feed_cpu.py --warren head="$root/target/release/warren" '
+             '--out "$root/target/feed-cpu"')
 
 
 def made(held=8.0, tmux=4.25, again=4.26, **more):
@@ -118,6 +124,24 @@ def main():
         except RuntimeError as error:
             got, ok = str(error), 'not the file named' in str(error)
         case('file-refused-on-digest', ok, 'got=%s' % got)
+
+    # The gate runs the row on Linux alone, on the release build, with the default drive and rounds: after the line
+    # that ends every other host's gate, after the release leaf that proves the build, before pane-memory-vs-tmux.
+    gate = (ROOT / 'tools' / 'gate').read_text().replace('\\\n', ' ').splitlines()
+    at = {key: [i for i, x in enumerate(gate) if x.startswith(key)] for key in (
+        '[ "$mode" = linux ] || exit 0', 'step release-leaf ', 'step feed-cpu-vs-tmux ', 'step pane-memory-vs-tmux ')}
+    where = [v[0] if len(v) == 1 else None for v in at.values()]
+    line = ' '.join(gate[where[2]].split()) if where[2] is not None else None
+    rounds = (a.rounds, a.warmup) if a else None
+    ok = None not in where and where == sorted(where) and line == GATE_STEP and rounds == (7, 2)
+    case('gate-step-linux-release', ok, 'lines=%s step=%r rounds, warmup = %s' % (where, line, rounds))
+
+    # The README names the guard as a guard, #138's bar beside it, the control and tmux's retention.
+    readme = (ROOT / 'README.md').read_text()
+    blocks = [' '.join(b.split()) for b in re.split(r'\n(?=- )|\n\n', readme) if 'feed-cpu-vs-tmux' in b]
+    want = ('regression guard', '2.25', "#138's bar of 2.0", 'within 3%', 'history-limit 50000', 'twice the rows')
+    missing = [w for w in want if not blocks or w not in blocks[0]]
+    case('readme-names-the-guard', len(blocks) == 1 and not missing, 'blocks=%d missing=%s' % (len(blocks), missing))
 
     failed = [name for name, ok in results if not ok]
     if failed:
