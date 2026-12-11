@@ -1,0 +1,792 @@
+# pane-memory-vs-tmux's RUN lines from hosted Linux jobs, verbatim, one block a job (read by
+# pane_memory_decision_rows.py). era=m2 blocks are at or after the 24-byte cell (#160); era=before-m2 are earlier.
+# block run=48491994653 attempt=1 job=148965357092 head=34263062 era=before-m2
+RUN warren-80x24-detached-1-0 status=ok rss-kb=7884 live-kb=575.6
+RUN tmux-80x24-detached-1-0 status=ok rss-kb=4436
+RUN tmux-again-80x24-detached-1-0 status=ok rss-kb=4336
+RUN warren-80x24-detached-32-0 status=ok rss-kb=11992 live-kb=6946.2
+RUN tmux-80x24-detached-32-0 status=ok rss-kb=4292
+RUN tmux-again-80x24-detached-32-0 status=ok rss-kb=4536
+RUN warren-80x24-detached-1-1 status=ok rss-kb=7444 live-kb=575.6
+RUN tmux-80x24-detached-1-1 status=ok rss-kb=4476
+RUN tmux-again-80x24-detached-1-1 status=ok rss-kb=4200
+RUN warren-80x24-detached-32-1 status=ok rss-kb=11884 live-kb=6946.2
+RUN tmux-80x24-detached-32-1 status=ok rss-kb=4524
+RUN tmux-again-80x24-detached-32-1 status=ok rss-kb=4536
+RUN warren-80x24-detached-1-2 status=ok rss-kb=7908 live-kb=575.6
+RUN tmux-80x24-detached-1-2 status=ok rss-kb=4516
+RUN tmux-again-80x24-detached-1-2 status=ok rss-kb=4544
+RUN warren-80x24-detached-32-2 status=ok rss-kb=12160 live-kb=6946.2
+RUN tmux-80x24-detached-32-2 status=ok rss-kb=4444
+RUN tmux-again-80x24-detached-32-2 status=ok rss-kb=4596
+RUN warren-80x24-detached-1-3 status=ok rss-kb=7452 live-kb=575.6
+RUN tmux-80x24-detached-1-3 status=ok rss-kb=4412
+RUN tmux-again-80x24-detached-1-3 status=ok rss-kb=4160
+RUN warren-80x24-detached-32-3 status=ok rss-kb=12048 live-kb=6950.1
+RUN tmux-80x24-detached-32-3 status=ok rss-kb=4592
+RUN tmux-again-80x24-detached-32-3 status=ok rss-kb=4680
+RUN warren-80x24-detached-1-4 status=ok rss-kb=7824 live-kb=575.6
+RUN tmux-80x24-detached-1-4 status=ok rss-kb=4432
+RUN tmux-again-80x24-detached-1-4 status=ok rss-kb=4404
+RUN warren-80x24-detached-32-4 status=ok rss-kb=11952 live-kb=6950.1
+RUN tmux-80x24-detached-32-4 status=ok rss-kb=4588
+RUN tmux-again-80x24-detached-32-4 status=ok rss-kb=4372
+RUN warren-160x50-detached-1-0 status=ok rss-kb=8156 live-kb=949.6
+RUN tmux-160x50-detached-1-0 status=ok rss-kb=4352
+RUN tmux-again-160x50-detached-1-0 status=ok rss-kb=4404
+RUN warren-160x50-detached-32-0 status=ok rss-kb=24208 live-kb=18960.9
+RUN tmux-160x50-detached-32-0 status=ok rss-kb=4356
+RUN tmux-again-160x50-detached-32-0 status=ok rss-kb=4564
+RUN warren-160x50-detached-1-1 status=ok rss-kb=8024 live-kb=949.6
+RUN tmux-160x50-detached-1-1 status=ok rss-kb=4276
+RUN tmux-again-160x50-detached-1-1 status=ok rss-kb=4464
+RUN warren-160x50-detached-32-1 status=ok rss-kb=24184 live-kb=18964.9
+RUN tmux-160x50-detached-32-1 status=ok rss-kb=4736
+RUN tmux-again-160x50-detached-32-1 status=ok rss-kb=4352
+RUN warren-160x50-detached-1-2 status=ok rss-kb=8096 live-kb=949.6
+RUN tmux-160x50-detached-1-2 status=ok rss-kb=4448
+RUN tmux-again-160x50-detached-1-2 status=ok rss-kb=4248
+RUN warren-160x50-detached-32-2 status=ok rss-kb=24268 live-kb=18964.9
+RUN tmux-160x50-detached-32-2 status=ok rss-kb=4436
+RUN tmux-again-160x50-detached-32-2 status=ok rss-kb=4424
+RUN warren-160x50-detached-1-3 status=ok rss-kb=8256 live-kb=949.6
+RUN tmux-160x50-detached-1-3 status=ok rss-kb=4484
+RUN tmux-again-160x50-detached-1-3 status=ok rss-kb=4128
+RUN warren-160x50-detached-32-3 status=ok rss-kb=24328 live-kb=18964.9
+RUN tmux-160x50-detached-32-3 status=ok rss-kb=4540
+RUN tmux-again-160x50-detached-32-3 status=ok rss-kb=4708
+RUN warren-160x50-detached-1-4 status=ok rss-kb=7768 live-kb=949.6
+RUN tmux-160x50-detached-1-4 status=ok rss-kb=4136
+RUN tmux-again-160x50-detached-1-4 status=ok rss-kb=4368
+RUN warren-160x50-detached-32-4 status=ok rss-kb=24108 live-kb=18964.9
+RUN tmux-160x50-detached-32-4 status=ok rss-kb=4640
+RUN tmux-again-160x50-detached-32-4 status=ok rss-kb=4408
+RUN warren-80x24-attached-1-0 status=ok rss-kb=8760 live-kb=1476.6
+RUN tmux-80x24-attached-1-0 status=ok rss-kb=4768
+RUN tmux-again-80x24-attached-1-0 status=ok rss-kb=4468
+RUN warren-80x24-attached-32-0 status=ok rss-kb=13032 live-kb=7690.4
+RUN tmux-80x24-attached-32-0 status=ok rss-kb=4948
+RUN tmux-again-80x24-attached-32-0 status=ok rss-kb=4624
+RUN warren-80x24-attached-1-1 status=ok rss-kb=8848 live-kb=1476.6
+RUN tmux-80x24-attached-1-1 status=ok rss-kb=4716
+RUN tmux-again-80x24-attached-1-1 status=ok rss-kb=4632
+RUN warren-80x24-attached-32-1 status=ok rss-kb=12912 live-kb=7682.4
+RUN tmux-80x24-attached-32-1 status=ok rss-kb=4936
+RUN tmux-again-80x24-attached-32-1 status=ok rss-kb=4952
+RUN warren-80x24-attached-1-2 status=ok rss-kb=8856 live-kb=1476.6
+RUN tmux-80x24-attached-1-2 status=ok rss-kb=4424
+RUN tmux-again-80x24-attached-1-2 status=ok rss-kb=4496
+RUN warren-80x24-attached-32-2 status=ok rss-kb=12716 live-kb=7682.4
+RUN tmux-80x24-attached-32-2 status=ok rss-kb=4808
+RUN tmux-again-80x24-attached-32-2 status=ok rss-kb=4868
+# block run=48521474404 attempt=1 job=149067054744 head=34263062 era=before-m2
+RUN warren-80x24-detached-1-0 status=ok rss-kb=7844 live-kb=575.6
+RUN tmux-80x24-detached-1-0 status=ok rss-kb=4432
+RUN tmux-again-80x24-detached-1-0 status=ok rss-kb=4464
+RUN warren-80x24-detached-32-0 status=ok rss-kb=12156 live-kb=6950.1
+RUN tmux-80x24-detached-32-0 status=ok rss-kb=4508
+RUN tmux-again-80x24-detached-32-0 status=ok rss-kb=4300
+RUN warren-80x24-detached-1-1 status=ok rss-kb=7680 live-kb=575.6
+RUN tmux-80x24-detached-1-1 status=ok rss-kb=4408
+RUN tmux-again-80x24-detached-1-1 status=ok rss-kb=4444
+RUN warren-80x24-detached-32-1 status=ok rss-kb=11876 live-kb=6950.1
+RUN tmux-80x24-detached-32-1 status=ok rss-kb=4504
+RUN tmux-again-80x24-detached-32-1 status=ok rss-kb=4676
+RUN warren-80x24-detached-1-2 status=ok rss-kb=7524 live-kb=575.6
+RUN tmux-80x24-detached-1-2 status=ok rss-kb=4440
+RUN tmux-again-80x24-detached-1-2 status=ok rss-kb=4392
+RUN warren-80x24-detached-32-2 status=ok rss-kb=12016 live-kb=6950.1
+RUN tmux-80x24-detached-32-2 status=ok rss-kb=4664
+RUN tmux-again-80x24-detached-32-2 status=ok rss-kb=4332
+RUN warren-80x24-detached-1-3 status=ok rss-kb=7764 live-kb=575.6
+RUN tmux-80x24-detached-1-3 status=ok rss-kb=4492
+RUN tmux-again-80x24-detached-1-3 status=ok rss-kb=4548
+RUN warren-80x24-detached-32-3 status=ok rss-kb=12040 live-kb=6950.1
+RUN tmux-80x24-detached-32-3 status=ok rss-kb=4388
+RUN tmux-again-80x24-detached-32-3 status=ok rss-kb=4540
+RUN warren-80x24-detached-1-4 status=ok rss-kb=7988 live-kb=575.6
+RUN tmux-80x24-detached-1-4 status=ok rss-kb=4136
+RUN tmux-again-80x24-detached-1-4 status=ok rss-kb=4396
+RUN warren-80x24-detached-32-4 status=ok rss-kb=12220 live-kb=6946.2
+RUN tmux-80x24-detached-32-4 status=ok rss-kb=4448
+RUN tmux-again-80x24-detached-32-4 status=ok rss-kb=4548
+RUN warren-160x50-detached-1-0 status=ok rss-kb=7896 live-kb=949.6
+RUN tmux-160x50-detached-1-0 status=ok rss-kb=4280
+RUN tmux-again-160x50-detached-1-0 status=ok rss-kb=4456
+RUN warren-160x50-detached-32-0 status=ok rss-kb=24144 live-kb=18960.9
+RUN tmux-160x50-detached-32-0 status=ok rss-kb=4592
+RUN tmux-again-160x50-detached-32-0 status=ok rss-kb=4620
+RUN warren-160x50-detached-1-1 status=ok rss-kb=8140 live-kb=949.6
+RUN tmux-160x50-detached-1-1 status=ok rss-kb=4420
+RUN tmux-again-160x50-detached-1-1 status=ok rss-kb=4488
+RUN warren-160x50-detached-32-1 status=ok rss-kb=24312 live-kb=18964.9
+RUN tmux-160x50-detached-32-1 status=ok rss-kb=4628
+RUN tmux-again-160x50-detached-32-1 status=ok rss-kb=4504
+RUN warren-160x50-detached-1-2 status=ok rss-kb=8196 live-kb=949.6
+RUN tmux-160x50-detached-1-2 status=ok rss-kb=4260
+RUN tmux-again-160x50-detached-1-2 status=ok rss-kb=4556
+RUN warren-160x50-detached-32-2 status=ok rss-kb=24076 live-kb=18964.9
+RUN tmux-160x50-detached-32-2 status=ok rss-kb=4348
+RUN tmux-again-160x50-detached-32-2 status=ok rss-kb=4380
+RUN warren-160x50-detached-1-3 status=ok rss-kb=8268 live-kb=949.6
+RUN tmux-160x50-detached-1-3 status=ok rss-kb=4420
+RUN tmux-again-160x50-detached-1-3 status=ok rss-kb=4436
+RUN warren-160x50-detached-32-3 status=ok rss-kb=24036 live-kb=18964.9
+RUN tmux-160x50-detached-32-3 status=ok rss-kb=4540
+RUN tmux-again-160x50-detached-32-3 status=ok rss-kb=4352
+RUN warren-160x50-detached-1-4 status=ok rss-kb=8280 live-kb=949.6
+RUN tmux-160x50-detached-1-4 status=ok rss-kb=4416
+RUN tmux-again-160x50-detached-1-4 status=ok rss-kb=4436
+RUN warren-160x50-detached-32-4 status=ok rss-kb=24044 live-kb=18960.9
+RUN tmux-160x50-detached-32-4 status=ok rss-kb=4540
+RUN tmux-again-160x50-detached-32-4 status=ok rss-kb=4520
+RUN warren-80x24-attached-1-0 status=ok rss-kb=8536 live-kb=1476.6
+RUN tmux-80x24-attached-1-0 status=ok rss-kb=4624
+RUN tmux-again-80x24-attached-1-0 status=ok rss-kb=4676
+RUN warren-80x24-attached-32-0 status=ok rss-kb=12904 live-kb=7682.4
+RUN tmux-80x24-attached-32-0 status=ok rss-kb=4808
+RUN tmux-again-80x24-attached-32-0 status=ok rss-kb=4884
+RUN warren-80x24-attached-1-1 status=ok rss-kb=8688 live-kb=1476.6
+RUN tmux-80x24-attached-1-1 status=ok rss-kb=4448
+RUN tmux-again-80x24-attached-1-1 status=ok rss-kb=4640
+RUN warren-80x24-attached-32-1 status=ok rss-kb=12936 live-kb=7682.4
+RUN tmux-80x24-attached-32-1 status=ok rss-kb=4900
+RUN tmux-again-80x24-attached-32-1 status=ok rss-kb=4752
+RUN warren-80x24-attached-1-2 status=ok rss-kb=8768 live-kb=1476.6
+RUN tmux-80x24-attached-1-2 status=ok rss-kb=4420
+RUN tmux-again-80x24-attached-1-2 status=ok rss-kb=4736
+RUN warren-80x24-attached-32-2 status=ok rss-kb=12752 live-kb=7690.4
+RUN tmux-80x24-attached-32-2 status=ok rss-kb=4892
+RUN tmux-again-80x24-attached-32-2 status=ok rss-kb=4824
+# block run=48523896356 attempt=1 job=149079557084 head=551b0501 era=m2
+RUN warren-80x24-detached-1-0 status=ok rss-kb=7280 live-kb=529.6
+RUN tmux-80x24-detached-1-0 status=ok rss-kb=4348
+RUN tmux-again-80x24-detached-1-0 status=ok rss-kb=4444
+RUN warren-80x24-detached-32-0 status=ok rss-kb=9980 live-kb=4744.5
+RUN tmux-80x24-detached-32-0 status=ok rss-kb=4520
+RUN tmux-again-80x24-detached-32-0 status=ok rss-kb=4572
+RUN warren-80x24-detached-1-1 status=ok rss-kb=7892 live-kb=529.6
+RUN tmux-80x24-detached-1-1 status=ok rss-kb=4392
+RUN tmux-again-80x24-detached-1-1 status=ok rss-kb=4420
+RUN warren-80x24-detached-32-1 status=ok rss-kb=9836 live-kb=4744.5
+RUN tmux-80x24-detached-32-1 status=ok rss-kb=4652
+RUN tmux-again-80x24-detached-32-1 status=ok rss-kb=4496
+RUN warren-80x24-detached-1-2 status=ok rss-kb=7604 live-kb=529.6
+RUN tmux-80x24-detached-1-2 status=ok rss-kb=4328
+RUN tmux-again-80x24-detached-1-2 status=ok rss-kb=4544
+RUN warren-80x24-detached-32-2 status=ok rss-kb=9772 live-kb=4740.6
+RUN tmux-80x24-detached-32-2 status=ok rss-kb=4544
+RUN tmux-again-80x24-detached-32-2 status=ok rss-kb=4560
+RUN warren-80x24-detached-1-3 status=ok rss-kb=7564 live-kb=529.6
+RUN tmux-80x24-detached-1-3 status=ok rss-kb=4404
+RUN tmux-again-80x24-detached-1-3 status=ok rss-kb=4424
+RUN warren-80x24-detached-32-3 status=ok rss-kb=10052 live-kb=4744.5
+RUN tmux-80x24-detached-32-3 status=ok rss-kb=4604
+RUN tmux-again-80x24-detached-32-3 status=ok rss-kb=4552
+RUN warren-80x24-detached-1-4 status=ok rss-kb=7868 live-kb=529.6
+RUN tmux-80x24-detached-1-4 status=ok rss-kb=4424
+RUN tmux-again-80x24-detached-1-4 status=ok rss-kb=4372
+RUN warren-80x24-detached-32-4 status=ok rss-kb=9840 live-kb=4744.5
+RUN tmux-80x24-detached-32-4 status=ok rss-kb=4548
+RUN tmux-again-80x24-detached-32-4 status=ok rss-kb=4688
+RUN warren-160x50-detached-1-0 status=ok rss-kb=7660 live-kb=649.6
+RUN tmux-160x50-detached-1-0 status=ok rss-kb=4480
+RUN tmux-again-160x50-detached-1-0 status=ok rss-kb=4192
+RUN warren-160x50-detached-32-0 status=ok rss-kb=14744 live-kb=9364.9
+RUN tmux-160x50-detached-32-0 status=ok rss-kb=4628
+RUN tmux-again-160x50-detached-32-0 status=ok rss-kb=4672
+RUN warren-160x50-detached-1-1 status=ok rss-kb=8012 live-kb=649.6
+RUN tmux-160x50-detached-1-1 status=ok rss-kb=4400
+RUN tmux-again-160x50-detached-1-1 status=ok rss-kb=4244
+RUN warren-160x50-detached-32-1 status=ok rss-kb=14580 live-kb=9364.9
+RUN tmux-160x50-detached-32-1 status=ok rss-kb=4712
+RUN tmux-again-160x50-detached-32-1 status=ok rss-kb=4592
+RUN warren-160x50-detached-1-2 status=ok rss-kb=8044 live-kb=649.6
+RUN tmux-160x50-detached-1-2 status=ok rss-kb=4432
+RUN tmux-again-160x50-detached-1-2 status=ok rss-kb=4348
+RUN warren-160x50-detached-32-2 status=ok rss-kb=14628 live-kb=9360.9
+RUN tmux-160x50-detached-32-2 status=ok rss-kb=4732
+RUN tmux-again-160x50-detached-32-2 status=ok rss-kb=4616
+RUN warren-160x50-detached-1-3 status=ok rss-kb=7804 live-kb=649.6
+RUN tmux-160x50-detached-1-3 status=ok rss-kb=4444
+RUN tmux-again-160x50-detached-1-3 status=ok rss-kb=4408
+RUN warren-160x50-detached-32-3 status=ok rss-kb=14400 live-kb=9360.9
+RUN tmux-160x50-detached-32-3 status=ok rss-kb=4356
+RUN tmux-again-160x50-detached-32-3 status=ok rss-kb=4428
+RUN warren-160x50-detached-1-4 status=ok rss-kb=7900 live-kb=649.6
+RUN tmux-160x50-detached-1-4 status=ok rss-kb=4492
+RUN tmux-again-160x50-detached-1-4 status=ok rss-kb=4456
+RUN warren-160x50-detached-32-4 status=ok rss-kb=14572 live-kb=9360.9
+RUN tmux-160x50-detached-32-4 status=ok rss-kb=4656
+RUN tmux-again-160x50-detached-32-4 status=ok rss-kb=4396
+RUN warren-80x24-attached-1-0 status=ok rss-kb=8112 live-kb=829.2
+RUN tmux-80x24-attached-1-0 status=ok rss-kb=4496
+RUN tmux-again-80x24-attached-1-0 status=ok rss-kb=4448
+RUN warren-80x24-attached-32-0 status=ok rss-kb=10064 live-kb=5047.2
+RUN tmux-80x24-attached-32-0 status=ok rss-kb=5016
+RUN tmux-again-80x24-attached-32-0 status=ok rss-kb=4928
+RUN warren-80x24-attached-1-1 status=ok rss-kb=7976 live-kb=829.2
+RUN tmux-80x24-attached-1-1 status=ok rss-kb=4736
+RUN tmux-again-80x24-attached-1-1 status=ok rss-kb=4536
+RUN warren-80x24-attached-32-1 status=ok rss-kb=10292 live-kb=5047.2
+RUN tmux-80x24-attached-32-1 status=ok rss-kb=4756
+RUN tmux-again-80x24-attached-32-1 status=ok rss-kb=4896
+RUN warren-80x24-attached-1-2 status=ok rss-kb=7976 live-kb=829.2
+RUN tmux-80x24-attached-1-2 status=ok rss-kb=4532
+RUN tmux-again-80x24-attached-1-2 status=ok rss-kb=4568
+RUN warren-80x24-attached-32-2 status=ok rss-kb=10280 live-kb=5047.2
+RUN tmux-80x24-attached-32-2 status=ok rss-kb=4908
+RUN tmux-again-80x24-attached-32-2 status=ok rss-kb=4940
+# block run=48536770828 attempt=1 job=149118445548 head=551b0501 era=m2
+RUN warren-80x24-detached-1-0 status=ok rss-kb=7836 live-kb=529.6
+RUN tmux-80x24-detached-1-0 status=ok rss-kb=4392
+RUN tmux-again-80x24-detached-1-0 status=ok rss-kb=4368
+RUN warren-80x24-detached-32-0 status=ok rss-kb=9672 live-kb=4744.5
+RUN tmux-80x24-detached-32-0 status=ok rss-kb=4608
+RUN tmux-again-80x24-detached-32-0 status=ok rss-kb=4376
+RUN warren-80x24-detached-1-1 status=ok rss-kb=7860 live-kb=529.6
+RUN tmux-80x24-detached-1-1 status=ok rss-kb=4516
+RUN tmux-again-80x24-detached-1-1 status=ok rss-kb=4212
+RUN warren-80x24-detached-32-1 status=ok rss-kb=9640 live-kb=4740.6
+RUN tmux-80x24-detached-32-1 status=ok rss-kb=4340
+RUN tmux-again-80x24-detached-32-1 status=ok rss-kb=4616
+RUN warren-80x24-detached-1-2 status=ok rss-kb=7608 live-kb=529.6
+RUN tmux-80x24-detached-1-2 status=ok rss-kb=4188
+RUN tmux-again-80x24-detached-1-2 status=ok rss-kb=4404
+RUN warren-80x24-detached-32-2 status=ok rss-kb=9992 live-kb=4740.6
+RUN tmux-80x24-detached-32-2 status=ok rss-kb=4564
+RUN tmux-again-80x24-detached-32-2 status=ok rss-kb=4580
+RUN warren-80x24-detached-1-3 status=ok rss-kb=7756 live-kb=529.6
+RUN tmux-80x24-detached-1-3 status=ok rss-kb=4392
+RUN tmux-again-80x24-detached-1-3 status=ok rss-kb=4432
+RUN warren-80x24-detached-32-3 status=ok rss-kb=9956 live-kb=4740.6
+RUN tmux-80x24-detached-32-3 status=ok rss-kb=4576
+RUN tmux-again-80x24-detached-32-3 status=ok rss-kb=4348
+RUN warren-80x24-detached-1-4 status=ok rss-kb=7644 live-kb=529.6
+RUN tmux-80x24-detached-1-4 status=ok rss-kb=4388
+RUN tmux-again-80x24-detached-1-4 status=ok rss-kb=4508
+RUN warren-80x24-detached-32-4 status=ok rss-kb=10072 live-kb=4744.5
+RUN tmux-80x24-detached-32-4 status=ok rss-kb=4328
+RUN tmux-again-80x24-detached-32-4 status=ok rss-kb=4572
+RUN warren-160x50-detached-1-0 status=ok rss-kb=7596 live-kb=649.6
+RUN tmux-160x50-detached-1-0 status=ok rss-kb=4456
+RUN tmux-again-160x50-detached-1-0 status=ok rss-kb=4424
+RUN warren-160x50-detached-32-0 status=ok rss-kb=14304 live-kb=9364.9
+RUN tmux-160x50-detached-32-0 status=ok rss-kb=4632
+RUN tmux-again-160x50-detached-32-0 status=ok rss-kb=4644
+RUN warren-160x50-detached-1-1 status=ok rss-kb=7576 live-kb=649.6
+RUN tmux-160x50-detached-1-1 status=ok rss-kb=4380
+RUN tmux-again-160x50-detached-1-1 status=ok rss-kb=4516
+RUN warren-160x50-detached-32-1 status=ok rss-kb=14624 live-kb=9364.9
+RUN tmux-160x50-detached-32-1 status=ok rss-kb=4736
+RUN tmux-again-160x50-detached-32-1 status=ok rss-kb=4600
+RUN warren-160x50-detached-1-2 status=ok rss-kb=7464 live-kb=649.6
+RUN tmux-160x50-detached-1-2 status=ok rss-kb=4456
+RUN tmux-again-160x50-detached-1-2 status=ok rss-kb=4328
+RUN warren-160x50-detached-32-2 status=ok rss-kb=14704 live-kb=9364.9
+RUN tmux-160x50-detached-32-2 status=ok rss-kb=4432
+RUN tmux-again-160x50-detached-32-2 status=ok rss-kb=4420
+RUN warren-160x50-detached-1-3 status=ok rss-kb=7780 live-kb=649.6
+RUN tmux-160x50-detached-1-3 status=ok rss-kb=4612
+RUN tmux-again-160x50-detached-1-3 status=ok rss-kb=4520
+RUN warren-160x50-detached-32-3 status=ok rss-kb=14500 live-kb=9360.9
+RUN tmux-160x50-detached-32-3 status=ok rss-kb=4552
+RUN tmux-again-160x50-detached-32-3 status=ok rss-kb=4576
+RUN warren-160x50-detached-1-4 status=ok rss-kb=7856 live-kb=649.6
+RUN tmux-160x50-detached-1-4 status=ok rss-kb=4472
+RUN tmux-again-160x50-detached-1-4 status=ok rss-kb=4160
+RUN warren-160x50-detached-32-4 status=ok rss-kb=14068 live-kb=9364.9
+RUN tmux-160x50-detached-32-4 status=ok rss-kb=4584
+RUN tmux-again-160x50-detached-32-4 status=ok rss-kb=4608
+RUN warren-80x24-attached-1-0 status=ok rss-kb=8252 live-kb=893.2
+RUN tmux-80x24-attached-1-0 status=ok rss-kb=4760
+RUN tmux-again-80x24-attached-1-0 status=ok rss-kb=4756
+RUN warren-80x24-attached-32-0 status=ok rss-kb=10312 live-kb=5047.2
+RUN tmux-80x24-attached-32-0 status=ok rss-kb=4912
+RUN tmux-again-80x24-attached-32-0 status=ok rss-kb=4856
+RUN warren-80x24-attached-1-1 status=ok rss-kb=8276 live-kb=893.2
+RUN tmux-80x24-attached-1-1 status=ok rss-kb=4604
+RUN tmux-again-80x24-attached-1-1 status=ok rss-kb=4432
+RUN warren-80x24-attached-32-1 status=ok rss-kb=10376 live-kb=5051.2
+RUN tmux-80x24-attached-32-1 status=ok rss-kb=4852
+RUN tmux-again-80x24-attached-32-1 status=ok rss-kb=4924
+RUN warren-80x24-attached-1-2 status=ok rss-kb=8100 live-kb=893.2
+RUN tmux-80x24-attached-1-2 status=ok rss-kb=4720
+RUN tmux-again-80x24-attached-1-2 status=ok rss-kb=4464
+RUN warren-80x24-attached-32-2 status=ok rss-kb=10444 live-kb=5047.2
+RUN tmux-80x24-attached-32-2 status=ok rss-kb=4676
+RUN tmux-again-80x24-attached-32-2 status=ok rss-kb=4908
+# block run=48539426361 attempt=1 job=149127762633 head=d74a8c5d era=m2
+RUN warren-80x24-detached-1-0 status=ok rss-kb=7616 live-kb=529.6
+RUN tmux-80x24-detached-1-0 status=ok rss-kb=4500
+RUN tmux-again-80x24-detached-1-0 status=ok rss-kb=4296
+RUN warren-80x24-detached-32-0 status=ok rss-kb=9956 live-kb=4744.5
+RUN tmux-80x24-detached-32-0 status=ok rss-kb=4336
+RUN tmux-again-80x24-detached-32-0 status=ok rss-kb=4632
+RUN warren-80x24-detached-1-1 status=ok rss-kb=7588 live-kb=529.6
+RUN tmux-80x24-detached-1-1 status=ok rss-kb=4344
+RUN tmux-again-80x24-detached-1-1 status=ok rss-kb=4188
+RUN warren-80x24-detached-32-1 status=ok rss-kb=10028 live-kb=4744.5
+RUN tmux-80x24-detached-32-1 status=ok rss-kb=4428
+RUN tmux-again-80x24-detached-32-1 status=ok rss-kb=4380
+RUN warren-80x24-detached-1-2 status=ok rss-kb=7580 live-kb=529.6
+RUN tmux-80x24-detached-1-2 status=ok rss-kb=4376
+RUN tmux-again-80x24-detached-1-2 status=ok rss-kb=4560
+RUN warren-80x24-detached-32-2 status=ok rss-kb=10016 live-kb=4744.5
+RUN tmux-80x24-detached-32-2 status=ok rss-kb=4684
+RUN tmux-again-80x24-detached-32-2 status=ok rss-kb=4556
+RUN warren-80x24-detached-1-3 status=ok rss-kb=7580 live-kb=529.6
+RUN tmux-80x24-detached-1-3 status=ok rss-kb=4340
+RUN tmux-again-80x24-detached-1-3 status=ok rss-kb=4176
+RUN warren-80x24-detached-32-3 status=ok rss-kb=9780 live-kb=4740.6
+RUN tmux-80x24-detached-32-3 status=ok rss-kb=4584
+RUN tmux-again-80x24-detached-32-3 status=ok rss-kb=4520
+RUN warren-80x24-detached-1-4 status=ok rss-kb=7656 live-kb=529.6
+RUN tmux-80x24-detached-1-4 status=ok rss-kb=4488
+RUN tmux-again-80x24-detached-1-4 status=ok rss-kb=4252
+RUN warren-80x24-detached-32-4 status=ok rss-kb=9464 live-kb=4744.5
+RUN tmux-80x24-detached-32-4 status=ok rss-kb=4676
+RUN tmux-again-80x24-detached-32-4 status=ok rss-kb=4512
+RUN warren-160x50-detached-1-0 status=ok rss-kb=7904 live-kb=649.6
+RUN tmux-160x50-detached-1-0 status=ok rss-kb=4544
+RUN tmux-again-160x50-detached-1-0 status=ok rss-kb=4140
+RUN warren-160x50-detached-32-0 status=ok rss-kb=14456 live-kb=9364.9
+RUN tmux-160x50-detached-32-0 status=ok rss-kb=4460
+RUN tmux-again-160x50-detached-32-0 status=ok rss-kb=4448
+RUN warren-160x50-detached-1-1 status=ok rss-kb=7568 live-kb=649.6
+RUN tmux-160x50-detached-1-1 status=ok rss-kb=4408
+RUN tmux-again-160x50-detached-1-1 status=ok rss-kb=4428
+RUN warren-160x50-detached-32-1 status=ok rss-kb=14608 live-kb=9360.9
+RUN tmux-160x50-detached-32-1 status=ok rss-kb=4616
+RUN tmux-again-160x50-detached-32-1 status=ok rss-kb=4688
+RUN warren-160x50-detached-1-2 status=ok rss-kb=7880 live-kb=649.6
+RUN tmux-160x50-detached-1-2 status=ok rss-kb=4420
+RUN tmux-again-160x50-detached-1-2 status=ok rss-kb=4588
+RUN warren-160x50-detached-32-2 status=ok rss-kb=14504 live-kb=9360.9
+RUN tmux-160x50-detached-32-2 status=ok rss-kb=4620
+RUN tmux-again-160x50-detached-32-2 status=ok rss-kb=4528
+RUN warren-160x50-detached-1-3 status=ok rss-kb=7816 live-kb=649.6
+RUN tmux-160x50-detached-1-3 status=ok rss-kb=4160
+RUN tmux-again-160x50-detached-1-3 status=ok rss-kb=4488
+RUN warren-160x50-detached-32-3 status=ok rss-kb=14680 live-kb=9360.9
+RUN tmux-160x50-detached-32-3 status=ok rss-kb=4404
+RUN tmux-again-160x50-detached-32-3 status=ok rss-kb=4588
+RUN warren-160x50-detached-1-4 status=ok rss-kb=7900 live-kb=649.6
+RUN tmux-160x50-detached-1-4 status=ok rss-kb=4332
+RUN tmux-again-160x50-detached-1-4 status=ok rss-kb=4164
+RUN warren-160x50-detached-32-4 status=ok rss-kb=14484 live-kb=9360.9
+RUN tmux-160x50-detached-32-4 status=ok rss-kb=4576
+RUN tmux-again-160x50-detached-32-4 status=ok rss-kb=4380
+RUN warren-80x24-attached-1-0 status=ok rss-kb=8052 live-kb=893.2
+RUN tmux-80x24-attached-1-0 status=ok rss-kb=4592
+RUN tmux-again-80x24-attached-1-0 status=ok rss-kb=4708
+RUN warren-80x24-attached-32-0 status=ok rss-kb=10304 live-kb=5051.2
+RUN tmux-80x24-attached-32-0 status=ok rss-kb=4712
+RUN tmux-again-80x24-attached-32-0 status=ok rss-kb=4796
+RUN warren-80x24-attached-1-1 status=ok rss-kb=8308 live-kb=893.2
+RUN tmux-80x24-attached-1-1 status=ok rss-kb=4508
+RUN tmux-again-80x24-attached-1-1 status=ok rss-kb=4432
+RUN warren-80x24-attached-32-1 status=ok rss-kb=10312 live-kb=5051.2
+RUN tmux-80x24-attached-32-1 status=ok rss-kb=4916
+RUN tmux-again-80x24-attached-32-1 status=ok rss-kb=4692
+RUN warren-80x24-attached-1-2 status=ok rss-kb=8136 live-kb=893.2
+RUN tmux-80x24-attached-1-2 status=ok rss-kb=4688
+RUN tmux-again-80x24-attached-1-2 status=ok rss-kb=4756
+RUN warren-80x24-attached-32-2 status=ok rss-kb=10336 live-kb=5051.2
+RUN tmux-80x24-attached-32-2 status=ok rss-kb=4708
+RUN tmux-again-80x24-attached-32-2 status=ok rss-kb=4920
+# block run=48628609943 attempt=1 job=149446658755 head=d74a8c5d era=m2
+RUN warren-80x24-detached-1-0 status=ok rss-kb=7576 live-kb=529.6
+RUN tmux-80x24-detached-1-0 status=ok rss-kb=4388
+RUN tmux-again-80x24-detached-1-0 status=ok rss-kb=4480
+RUN warren-80x24-detached-32-0 status=ok rss-kb=9936 live-kb=4744.5
+RUN tmux-80x24-detached-32-0 status=ok rss-kb=4508
+RUN tmux-again-80x24-detached-32-0 status=ok rss-kb=4560
+RUN warren-80x24-detached-1-1 status=ok rss-kb=7432 live-kb=529.6
+RUN tmux-80x24-detached-1-1 status=ok rss-kb=4176
+RUN tmux-again-80x24-detached-1-1 status=ok rss-kb=4472
+RUN warren-80x24-detached-32-1 status=ok rss-kb=9580 live-kb=4744.5
+RUN tmux-80x24-detached-32-1 status=ok rss-kb=4340
+RUN tmux-again-80x24-detached-32-1 status=ok rss-kb=4404
+RUN warren-80x24-detached-1-2 status=ok rss-kb=7328 live-kb=529.6
+RUN tmux-80x24-detached-1-2 status=ok rss-kb=4160
+RUN tmux-again-80x24-detached-1-2 status=ok rss-kb=4404
+RUN warren-80x24-detached-32-2 status=ok rss-kb=9780 live-kb=4744.5
+RUN tmux-80x24-detached-32-2 status=ok rss-kb=4572
+RUN tmux-again-80x24-detached-32-2 status=ok rss-kb=4352
+RUN warren-80x24-detached-1-3 status=ok rss-kb=7460 live-kb=529.6
+RUN tmux-80x24-detached-1-3 status=ok rss-kb=4224
+RUN tmux-again-80x24-detached-1-3 status=ok rss-kb=4380
+RUN warren-80x24-detached-32-3 status=ok rss-kb=9708 live-kb=4744.5
+RUN tmux-80x24-detached-32-3 status=ok rss-kb=4568
+RUN tmux-again-80x24-detached-32-3 status=ok rss-kb=4584
+RUN warren-80x24-detached-1-4 status=ok rss-kb=7560 live-kb=529.6
+RUN tmux-80x24-detached-1-4 status=ok rss-kb=4400
+RUN tmux-again-80x24-detached-1-4 status=ok rss-kb=4180
+RUN warren-80x24-detached-32-4 status=ok rss-kb=10028 live-kb=4740.6
+RUN tmux-80x24-detached-32-4 status=ok rss-kb=4308
+RUN tmux-again-80x24-detached-32-4 status=ok rss-kb=4532
+RUN warren-160x50-detached-1-0 status=ok rss-kb=7852 live-kb=649.6
+RUN tmux-160x50-detached-1-0 status=ok rss-kb=4360
+RUN tmux-again-160x50-detached-1-0 status=ok rss-kb=4492
+RUN warren-160x50-detached-32-0 status=ok rss-kb=14516 live-kb=9364.9
+RUN tmux-160x50-detached-32-0 status=ok rss-kb=4644
+RUN tmux-again-160x50-detached-32-0 status=ok rss-kb=4616
+RUN warren-160x50-detached-1-1 status=ok rss-kb=7536 live-kb=649.6
+RUN tmux-160x50-detached-1-1 status=ok rss-kb=4464
+RUN tmux-again-160x50-detached-1-1 status=ok rss-kb=4368
+RUN warren-160x50-detached-32-1 status=ok rss-kb=14564 live-kb=9360.9
+RUN tmux-160x50-detached-32-1 status=ok rss-kb=4424
+RUN tmux-again-160x50-detached-32-1 status=ok rss-kb=4656
+RUN warren-160x50-detached-1-2 status=ok rss-kb=7344 live-kb=649.6
+RUN tmux-160x50-detached-1-2 status=ok rss-kb=4316
+RUN tmux-again-160x50-detached-1-2 status=ok rss-kb=4404
+RUN warren-160x50-detached-32-2 status=ok rss-kb=14636 live-kb=9360.9
+RUN tmux-160x50-detached-32-2 status=ok rss-kb=4580
+RUN tmux-again-160x50-detached-32-2 status=ok rss-kb=4636
+RUN warren-160x50-detached-1-3 status=ok rss-kb=8064 live-kb=649.6
+RUN tmux-160x50-detached-1-3 status=ok rss-kb=4308
+RUN tmux-again-160x50-detached-1-3 status=ok rss-kb=4424
+RUN warren-160x50-detached-32-3 status=ok rss-kb=14236 live-kb=9364.9
+RUN tmux-160x50-detached-32-3 status=ok rss-kb=4672
+RUN tmux-again-160x50-detached-32-3 status=ok rss-kb=4428
+RUN warren-160x50-detached-1-4 status=ok rss-kb=7760 live-kb=649.6
+RUN tmux-160x50-detached-1-4 status=ok rss-kb=4396
+RUN tmux-again-160x50-detached-1-4 status=ok rss-kb=4484
+RUN warren-160x50-detached-32-4 status=ok rss-kb=14392 live-kb=9360.9
+RUN tmux-160x50-detached-32-4 status=ok rss-kb=4660
+RUN tmux-again-160x50-detached-32-4 status=ok rss-kb=4620
+RUN warren-80x24-attached-1-0 status=ok rss-kb=8284 live-kb=893.2
+RUN tmux-80x24-attached-1-0 status=ok rss-kb=4584
+RUN tmux-again-80x24-attached-1-0 status=ok rss-kb=4632
+RUN warren-80x24-attached-32-0 status=ok rss-kb=10300 live-kb=5047.2
+RUN tmux-80x24-attached-32-0 status=ok rss-kb=4780
+RUN tmux-again-80x24-attached-32-0 status=ok rss-kb=4828
+RUN warren-80x24-attached-1-1 status=ok rss-kb=8032 live-kb=893.2
+RUN tmux-80x24-attached-1-1 status=ok rss-kb=4456
+RUN tmux-again-80x24-attached-1-1 status=ok rss-kb=4540
+RUN warren-80x24-attached-32-1 status=ok rss-kb=10244 live-kb=5051.2
+RUN tmux-80x24-attached-32-1 status=ok rss-kb=4668
+RUN tmux-again-80x24-attached-32-1 status=ok rss-kb=4668
+RUN warren-80x24-attached-1-2 status=ok rss-kb=8196 live-kb=893.2
+RUN tmux-80x24-attached-1-2 status=ok rss-kb=4544
+RUN tmux-again-80x24-attached-1-2 status=ok rss-kb=4624
+RUN warren-80x24-attached-32-2 status=ok rss-kb=10388 live-kb=5051.2
+RUN tmux-80x24-attached-32-2 status=ok rss-kb=4912
+RUN tmux-again-80x24-attached-32-2 status=ok rss-kb=4944
+# block run=48656446759 attempt=1 job=149545853147 head=d5b94910 era=m2
+RUN warren-80x24-detached-1-0 status=ok rss-kb=7696 live-kb=529.6
+RUN tmux-80x24-detached-1-0 status=ok rss-kb=4364
+RUN tmux-again-80x24-detached-1-0 status=ok rss-kb=4452
+RUN warren-80x24-detached-32-0 status=ok rss-kb=9960 live-kb=4740.6
+RUN tmux-80x24-detached-32-0 status=ok rss-kb=4604
+RUN tmux-again-80x24-detached-32-0 status=ok rss-kb=4500
+RUN warren-80x24-detached-1-1 status=ok rss-kb=7604 live-kb=529.6
+RUN tmux-80x24-detached-1-1 status=ok rss-kb=4348
+RUN tmux-again-80x24-detached-1-1 status=ok rss-kb=4308
+RUN warren-80x24-detached-32-1 status=ok rss-kb=9856 live-kb=4740.6
+RUN tmux-80x24-detached-32-1 status=ok rss-kb=4524
+RUN tmux-again-80x24-detached-32-1 status=ok rss-kb=4580
+RUN warren-80x24-detached-1-2 status=ok rss-kb=7756 live-kb=529.6
+RUN tmux-80x24-detached-1-2 status=ok rss-kb=4552
+RUN tmux-again-80x24-detached-1-2 status=ok rss-kb=4500
+RUN warren-80x24-detached-32-2 status=ok rss-kb=9980 live-kb=4740.6
+RUN tmux-80x24-detached-32-2 status=ok rss-kb=4484
+RUN tmux-again-80x24-detached-32-2 status=ok rss-kb=4580
+RUN warren-80x24-detached-1-3 status=ok rss-kb=7620 live-kb=529.6
+RUN tmux-80x24-detached-1-3 status=ok rss-kb=4288
+RUN tmux-again-80x24-detached-1-3 status=ok rss-kb=4548
+RUN warren-80x24-detached-32-3 status=ok rss-kb=9752 live-kb=4740.6
+RUN tmux-80x24-detached-32-3 status=ok rss-kb=4372
+RUN tmux-again-80x24-detached-32-3 status=ok rss-kb=4472
+RUN warren-80x24-detached-1-4 status=ok rss-kb=7612 live-kb=529.6
+RUN tmux-80x24-detached-1-4 status=ok rss-kb=4420
+RUN tmux-again-80x24-detached-1-4 status=ok rss-kb=4520
+RUN warren-80x24-detached-32-4 status=ok rss-kb=9996 live-kb=4744.5
+RUN tmux-80x24-detached-32-4 status=ok rss-kb=4488
+RUN tmux-again-80x24-detached-32-4 status=ok rss-kb=4680
+RUN warren-160x50-detached-1-0 status=ok rss-kb=7928 live-kb=649.6
+RUN tmux-160x50-detached-1-0 status=ok rss-kb=4284
+RUN tmux-again-160x50-detached-1-0 status=ok rss-kb=4280
+RUN warren-160x50-detached-32-0 status=ok rss-kb=14328 live-kb=9364.9
+RUN tmux-160x50-detached-32-0 status=ok rss-kb=4624
+RUN tmux-again-160x50-detached-32-0 status=ok rss-kb=4592
+RUN warren-160x50-detached-1-1 status=ok rss-kb=8016 live-kb=649.6
+RUN tmux-160x50-detached-1-1 status=ok rss-kb=4144
+RUN tmux-again-160x50-detached-1-1 status=ok rss-kb=4444
+RUN warren-160x50-detached-32-1 status=ok rss-kb=14508 live-kb=9364.9
+RUN tmux-160x50-detached-32-1 status=ok rss-kb=4424
+RUN tmux-again-160x50-detached-32-1 status=ok rss-kb=4476
+RUN warren-160x50-detached-1-2 status=ok rss-kb=7656 live-kb=649.6
+RUN tmux-160x50-detached-1-2 status=ok rss-kb=4188
+RUN tmux-again-160x50-detached-1-2 status=ok rss-kb=4440
+RUN warren-160x50-detached-32-2 status=ok rss-kb=14460 live-kb=9360.9
+RUN tmux-160x50-detached-32-2 status=ok rss-kb=4648
+RUN tmux-again-160x50-detached-32-2 status=ok rss-kb=4544
+RUN warren-160x50-detached-1-3 status=ok rss-kb=7696 live-kb=649.6
+RUN tmux-160x50-detached-1-3 status=ok rss-kb=4428
+RUN tmux-again-160x50-detached-1-3 status=ok rss-kb=4432
+RUN warren-160x50-detached-32-3 status=ok rss-kb=14592 live-kb=9364.9
+RUN tmux-160x50-detached-32-3 status=ok rss-kb=4392
+RUN tmux-again-160x50-detached-32-3 status=ok rss-kb=4392
+RUN warren-160x50-detached-1-4 status=ok rss-kb=7800 live-kb=649.6
+RUN tmux-160x50-detached-1-4 status=ok rss-kb=4452
+RUN tmux-again-160x50-detached-1-4 status=ok rss-kb=4460
+RUN warren-160x50-detached-32-4 status=ok rss-kb=14608 live-kb=9360.9
+RUN tmux-160x50-detached-32-4 status=ok rss-kb=4660
+RUN tmux-again-160x50-detached-32-4 status=ok rss-kb=4568
+RUN warren-80x24-attached-1-0 status=ok rss-kb=8256 live-kb=829.2
+RUN tmux-80x24-attached-1-0 status=ok rss-kb=4520
+RUN tmux-again-80x24-attached-1-0 status=ok rss-kb=4684
+RUN warren-80x24-attached-32-0 status=ok rss-kb=10148 live-kb=5051.2
+RUN tmux-80x24-attached-32-0 status=ok rss-kb=4972
+RUN tmux-again-80x24-attached-32-0 status=ok rss-kb=4972
+RUN warren-80x24-attached-1-1 status=ok rss-kb=8132 live-kb=829.2
+RUN tmux-80x24-attached-1-1 status=ok rss-kb=4700
+RUN tmux-again-80x24-attached-1-1 status=ok rss-kb=4672
+RUN warren-80x24-attached-32-1 status=ok rss-kb=10340 live-kb=5051.2
+RUN tmux-80x24-attached-32-1 status=ok rss-kb=4676
+RUN tmux-again-80x24-attached-32-1 status=ok rss-kb=4904
+RUN warren-80x24-attached-1-2 status=ok rss-kb=8260 live-kb=829.2
+RUN tmux-80x24-attached-1-2 status=ok rss-kb=4768
+RUN tmux-again-80x24-attached-1-2 status=ok rss-kb=4456
+RUN warren-80x24-attached-32-2 status=ok rss-kb=10132 live-kb=5051.2
+RUN tmux-80x24-attached-32-2 status=ok rss-kb=4848
+RUN tmux-again-80x24-attached-32-2 status=ok rss-kb=4656
+# block run=48654812453 attempt=1 job=149540069418 head=d4f6771e era=m2
+RUN warren-80x24-detached-1-0 status=ok rss-kb=7624 live-kb=529.6
+RUN tmux-80x24-detached-1-0 status=ok rss-kb=4428
+RUN tmux-again-80x24-detached-1-0 status=ok rss-kb=4372
+RUN warren-80x24-detached-32-0 status=ok rss-kb=9872 live-kb=4740.6
+RUN tmux-80x24-detached-32-0 status=ok rss-kb=4688
+RUN tmux-again-80x24-detached-32-0 status=ok rss-kb=4576
+RUN warren-80x24-detached-1-1 status=ok rss-kb=7512 live-kb=529.6
+RUN tmux-80x24-detached-1-1 status=ok rss-kb=4472
+RUN tmux-again-80x24-detached-1-1 status=ok rss-kb=4260
+RUN warren-80x24-detached-32-1 status=ok rss-kb=9948 live-kb=4744.5
+RUN tmux-80x24-detached-32-1 status=ok rss-kb=4528
+RUN tmux-again-80x24-detached-32-1 status=ok rss-kb=4600
+RUN warren-80x24-detached-1-2 status=ok rss-kb=7536 live-kb=529.6
+RUN tmux-80x24-detached-1-2 status=ok rss-kb=4364
+RUN tmux-again-80x24-detached-1-2 status=ok rss-kb=4376
+RUN warren-80x24-detached-32-2 status=ok rss-kb=9616 live-kb=4740.6
+RUN tmux-80x24-detached-32-2 status=ok rss-kb=4500
+RUN tmux-again-80x24-detached-32-2 status=ok rss-kb=4564
+RUN warren-80x24-detached-1-3 status=ok rss-kb=7872 live-kb=529.6
+RUN tmux-80x24-detached-1-3 status=ok rss-kb=4292
+RUN tmux-again-80x24-detached-1-3 status=ok rss-kb=4348
+RUN warren-80x24-detached-32-3 status=ok rss-kb=9876 live-kb=4744.5
+RUN tmux-80x24-detached-32-3 status=ok rss-kb=4360
+RUN tmux-again-80x24-detached-32-3 status=ok rss-kb=4424
+RUN warren-80x24-detached-1-4 status=ok rss-kb=7480 live-kb=529.6
+RUN tmux-80x24-detached-1-4 status=ok rss-kb=4432
+RUN tmux-again-80x24-detached-1-4 status=ok rss-kb=4456
+RUN warren-80x24-detached-32-4 status=ok rss-kb=9912 live-kb=4740.6
+RUN tmux-80x24-detached-32-4 status=ok rss-kb=4628
+RUN tmux-again-80x24-detached-32-4 status=ok rss-kb=4432
+RUN warren-160x50-detached-1-0 status=ok rss-kb=7644 live-kb=649.6
+RUN tmux-160x50-detached-1-0 status=ok rss-kb=4380
+RUN tmux-again-160x50-detached-1-0 status=ok rss-kb=4356
+RUN warren-160x50-detached-32-0 status=ok rss-kb=14692 live-kb=9360.9
+RUN tmux-160x50-detached-32-0 status=ok rss-kb=4532
+RUN tmux-again-160x50-detached-32-0 status=ok rss-kb=4684
+RUN warren-160x50-detached-1-1 status=ok rss-kb=7944 live-kb=649.6
+RUN tmux-160x50-detached-1-1 status=ok rss-kb=4468
+RUN tmux-again-160x50-detached-1-1 status=ok rss-kb=4452
+RUN warren-160x50-detached-32-1 status=ok rss-kb=14700 live-kb=9360.9
+RUN tmux-160x50-detached-32-1 status=ok rss-kb=4484
+RUN tmux-again-160x50-detached-32-1 status=ok rss-kb=4756
+RUN warren-160x50-detached-1-2 status=ok rss-kb=7988 live-kb=649.6
+RUN tmux-160x50-detached-1-2 status=ok rss-kb=4236
+RUN tmux-again-160x50-detached-1-2 status=ok rss-kb=4464
+RUN warren-160x50-detached-32-2 status=ok rss-kb=14576 live-kb=9360.9
+RUN tmux-160x50-detached-32-2 status=ok rss-kb=4584
+RUN tmux-again-160x50-detached-32-2 status=ok rss-kb=4396
+RUN warren-160x50-detached-1-3 status=ok rss-kb=7736 live-kb=649.6
+RUN tmux-160x50-detached-1-3 status=ok rss-kb=4524
+RUN tmux-again-160x50-detached-1-3 status=ok rss-kb=4352
+RUN warren-160x50-detached-32-3 status=ok rss-kb=14320 live-kb=9360.9
+RUN tmux-160x50-detached-32-3 status=ok rss-kb=4636
+RUN tmux-again-160x50-detached-32-3 status=ok rss-kb=4772
+RUN warren-160x50-detached-1-4 status=ok rss-kb=7780 live-kb=649.6
+RUN tmux-160x50-detached-1-4 status=ok rss-kb=4392
+RUN tmux-again-160x50-detached-1-4 status=ok rss-kb=4532
+RUN warren-160x50-detached-32-4 status=ok rss-kb=14644 live-kb=9360.9
+RUN tmux-160x50-detached-32-4 status=ok rss-kb=4428
+RUN tmux-again-160x50-detached-32-4 status=ok rss-kb=4480
+RUN warren-80x24-attached-1-0 status=ok rss-kb=7916 live-kb=829.2
+RUN tmux-80x24-attached-1-0 status=ok rss-kb=4816
+RUN tmux-again-80x24-attached-1-0 status=ok rss-kb=4548
+RUN warren-80x24-attached-32-0 status=ok rss-kb=10316 live-kb=5051.2
+RUN tmux-80x24-attached-32-0 status=ok rss-kb=4888
+RUN tmux-again-80x24-attached-32-0 status=ok rss-kb=4896
+RUN warren-80x24-attached-1-1 status=ok rss-kb=8100 live-kb=829.2
+RUN tmux-80x24-attached-1-1 status=ok rss-kb=4692
+RUN tmux-again-80x24-attached-1-1 status=ok rss-kb=4708
+RUN warren-80x24-attached-32-1 status=ok rss-kb=10316 live-kb=5051.2
+RUN tmux-80x24-attached-32-1 status=ok rss-kb=4624
+RUN tmux-again-80x24-attached-32-1 status=ok rss-kb=4980
+RUN warren-80x24-attached-1-2 status=ok rss-kb=8192 live-kb=829.2
+RUN tmux-80x24-attached-1-2 status=ok rss-kb=4608
+RUN tmux-again-80x24-attached-1-2 status=ok rss-kb=4404
+RUN warren-80x24-attached-32-2 status=ok rss-kb=10184 live-kb=5051.2
+RUN tmux-80x24-attached-32-2 status=ok rss-kb=4888
+RUN tmux-again-80x24-attached-32-2 status=ok rss-kb=4936
+# block run=48681305795 attempt=1 job=149648150610 head=caa2b25e era=m2
+RUN warren-80x24-detached-1-0 status=ok rss-kb=7536 live-kb=529.6
+RUN tmux-80x24-detached-1-0 status=ok rss-kb=4164
+RUN tmux-again-80x24-detached-1-0 status=ok rss-kb=4408
+RUN warren-80x24-detached-32-0 status=ok rss-kb=10032 live-kb=4740.6
+RUN tmux-80x24-detached-32-0 status=ok rss-kb=4632
+RUN tmux-again-80x24-detached-32-0 status=ok rss-kb=4508
+RUN warren-80x24-detached-1-1 status=ok rss-kb=7512 live-kb=529.6
+RUN tmux-80x24-detached-1-1 status=ok rss-kb=4408
+RUN tmux-again-80x24-detached-1-1 status=ok rss-kb=4248
+RUN warren-80x24-detached-32-1 status=ok rss-kb=10096 live-kb=4740.6
+RUN tmux-80x24-detached-32-1 status=ok rss-kb=4284
+RUN tmux-again-80x24-detached-32-1 status=ok rss-kb=4508
+RUN warren-80x24-detached-1-2 status=ok rss-kb=7552 live-kb=529.6
+RUN tmux-80x24-detached-1-2 status=ok rss-kb=4312
+RUN tmux-again-80x24-detached-1-2 status=ok rss-kb=4328
+RUN warren-80x24-detached-32-2 status=ok rss-kb=9636 live-kb=4744.5
+RUN tmux-80x24-detached-32-2 status=ok rss-kb=4548
+RUN tmux-again-80x24-detached-32-2 status=ok rss-kb=4564
+RUN warren-80x24-detached-1-3 status=ok rss-kb=7664 live-kb=529.6
+RUN tmux-80x24-detached-1-3 status=ok rss-kb=4400
+RUN tmux-again-80x24-detached-1-3 status=ok rss-kb=4488
+RUN warren-80x24-detached-32-3 status=ok rss-kb=9992 live-kb=4744.5
+RUN tmux-80x24-detached-32-3 status=ok rss-kb=4536
+RUN tmux-again-80x24-detached-32-3 status=ok rss-kb=4368
+RUN warren-80x24-detached-1-4 status=ok rss-kb=7516 live-kb=529.6
+RUN tmux-80x24-detached-1-4 status=ok rss-kb=4248
+RUN tmux-again-80x24-detached-1-4 status=ok rss-kb=4396
+RUN warren-80x24-detached-32-4 status=ok rss-kb=10140 live-kb=4744.5
+RUN tmux-80x24-detached-32-4 status=ok rss-kb=4260
+RUN tmux-again-80x24-detached-32-4 status=ok rss-kb=4352
+RUN warren-160x50-detached-1-0 status=ok rss-kb=8024 live-kb=649.6
+RUN tmux-160x50-detached-1-0 status=ok rss-kb=4456
+RUN tmux-again-160x50-detached-1-0 status=ok rss-kb=4140
+RUN warren-160x50-detached-32-0 status=ok rss-kb=14488 live-kb=9360.9
+RUN tmux-160x50-detached-32-0 status=ok rss-kb=4672
+RUN tmux-again-160x50-detached-32-0 status=ok rss-kb=4608
+RUN warren-160x50-detached-1-1 status=ok rss-kb=7844 live-kb=649.6
+RUN tmux-160x50-detached-1-1 status=ok rss-kb=4552
+RUN tmux-again-160x50-detached-1-1 status=ok rss-kb=4380
+RUN warren-160x50-detached-32-1 status=ok rss-kb=14640 live-kb=9364.9
+RUN tmux-160x50-detached-32-1 status=ok rss-kb=4372
+RUN tmux-again-160x50-detached-32-1 status=ok rss-kb=4648
+RUN warren-160x50-detached-1-2 status=ok rss-kb=8004 live-kb=649.6
+RUN tmux-160x50-detached-1-2 status=ok rss-kb=4400
+RUN tmux-again-160x50-detached-1-2 status=ok rss-kb=4400
+RUN warren-160x50-detached-32-2 status=ok rss-kb=14652 live-kb=9364.9
+RUN tmux-160x50-detached-32-2 status=ok rss-kb=4356
+RUN tmux-again-160x50-detached-32-2 status=ok rss-kb=4644
+RUN warren-160x50-detached-1-3 status=ok rss-kb=7896 live-kb=649.6
+RUN tmux-160x50-detached-1-3 status=ok rss-kb=4220
+RUN tmux-again-160x50-detached-1-3 status=ok rss-kb=4160
+RUN warren-160x50-detached-32-3 status=ok rss-kb=14384 live-kb=9360.9
+RUN tmux-160x50-detached-32-3 status=ok rss-kb=4324
+RUN tmux-again-160x50-detached-32-3 status=ok rss-kb=4332
+RUN warren-160x50-detached-1-4 status=ok rss-kb=7668 live-kb=649.6
+RUN tmux-160x50-detached-1-4 status=ok rss-kb=4612
+RUN tmux-again-160x50-detached-1-4 status=ok rss-kb=4424
+RUN warren-160x50-detached-32-4 status=ok rss-kb=14688 live-kb=9364.9
+RUN tmux-160x50-detached-32-4 status=ok rss-kb=4380
+RUN tmux-again-160x50-detached-32-4 status=ok rss-kb=4560
+RUN warren-80x24-attached-1-0 status=ok rss-kb=8216 live-kb=893.2
+RUN tmux-80x24-attached-1-0 status=ok rss-kb=4800
+RUN tmux-again-80x24-attached-1-0 status=ok rss-kb=4684
+RUN warren-80x24-attached-32-0 status=ok rss-kb=10348 live-kb=5047.2
+RUN tmux-80x24-attached-32-0 status=ok rss-kb=4888
+RUN tmux-again-80x24-attached-32-0 status=ok rss-kb=4636
+RUN warren-80x24-attached-1-1 status=ok rss-kb=8044 live-kb=893.2
+RUN tmux-80x24-attached-1-1 status=ok rss-kb=4752
+RUN tmux-again-80x24-attached-1-1 status=ok rss-kb=4756
+RUN warren-80x24-attached-32-1 status=ok rss-kb=10212 live-kb=5051.2
+RUN tmux-80x24-attached-32-1 status=ok rss-kb=4788
+RUN tmux-again-80x24-attached-32-1 status=ok rss-kb=4708
+RUN warren-80x24-attached-1-2 status=ok rss-kb=8104 live-kb=893.2
+RUN tmux-80x24-attached-1-2 status=ok rss-kb=4688
+RUN tmux-again-80x24-attached-1-2 status=ok rss-kb=4752
+RUN warren-80x24-attached-32-2 status=ok rss-kb=10320 live-kb=5051.2
+RUN tmux-80x24-attached-32-2 status=ok rss-kb=4724
+RUN tmux-again-80x24-attached-32-2 status=ok rss-kb=4736
+# block run=48681305795 attempt=2 job=149682730162 head=caa2b25e era=m2
+RUN warren-80x24-detached-1-0 status=ok rss-kb=7920 live-kb=529.6
+RUN tmux-80x24-detached-1-0 status=ok rss-kb=4284
+RUN tmux-again-80x24-detached-1-0 status=ok rss-kb=4184
+RUN warren-80x24-detached-32-0 status=ok rss-kb=9712 live-kb=4744.5
+RUN tmux-80x24-detached-32-0 status=ok rss-kb=4548
+RUN tmux-again-80x24-detached-32-0 status=ok rss-kb=4392
+RUN warren-80x24-detached-1-1 status=ok rss-kb=7772 live-kb=529.6
+RUN tmux-80x24-detached-1-1 status=ok rss-kb=4504
+RUN tmux-again-80x24-detached-1-1 status=ok rss-kb=4196
+RUN warren-80x24-detached-32-1 status=ok rss-kb=9936 live-kb=4744.5
+RUN tmux-80x24-detached-32-1 status=ok rss-kb=4676
+RUN tmux-again-80x24-detached-32-1 status=ok rss-kb=4732
+RUN warren-80x24-detached-1-2 status=ok rss-kb=7724 live-kb=529.6
+RUN tmux-80x24-detached-1-2 status=ok rss-kb=4520
+RUN tmux-again-80x24-detached-1-2 status=ok rss-kb=4456
+RUN warren-80x24-detached-32-2 status=ok rss-kb=9904 live-kb=4740.6
+RUN tmux-80x24-detached-32-2 status=ok rss-kb=4424
+RUN tmux-again-80x24-detached-32-2 status=ok rss-kb=4724
+RUN warren-80x24-detached-1-3 status=ok rss-kb=7540 live-kb=529.6
+RUN tmux-80x24-detached-1-3 status=ok rss-kb=4444
+RUN tmux-again-80x24-detached-1-3 status=ok rss-kb=4424
+RUN warren-80x24-detached-32-3 status=ok rss-kb=9624 live-kb=4744.5
+RUN tmux-80x24-detached-32-3 status=ok rss-kb=4380
+RUN tmux-again-80x24-detached-32-3 status=ok rss-kb=4336
+RUN warren-80x24-detached-1-4 status=ok rss-kb=7788 live-kb=529.6
+RUN tmux-80x24-detached-1-4 status=ok rss-kb=4400
+RUN tmux-again-80x24-detached-1-4 status=ok rss-kb=4248
+RUN warren-80x24-detached-32-4 status=ok rss-kb=9984 live-kb=4744.5
+RUN tmux-80x24-detached-32-4 status=ok rss-kb=4644
+RUN tmux-again-80x24-detached-32-4 status=ok rss-kb=4548
+RUN warren-160x50-detached-1-0 status=ok rss-kb=8016 live-kb=649.6
+RUN tmux-160x50-detached-1-0 status=ok rss-kb=4524
+RUN tmux-again-160x50-detached-1-0 status=ok rss-kb=4360
+RUN warren-160x50-detached-32-0 status=ok rss-kb=14516 live-kb=9364.9
+RUN tmux-160x50-detached-32-0 status=ok rss-kb=4668
+RUN tmux-again-160x50-detached-32-0 status=ok rss-kb=4608
+RUN warren-160x50-detached-1-1 status=ok rss-kb=7908 live-kb=649.6
+RUN tmux-160x50-detached-1-1 status=ok rss-kb=4496
+RUN tmux-again-160x50-detached-1-1 status=ok rss-kb=4400
+RUN warren-160x50-detached-32-1 status=ok rss-kb=14536 live-kb=9360.9
+RUN tmux-160x50-detached-32-1 status=ok rss-kb=4408
+RUN tmux-again-160x50-detached-32-1 status=ok rss-kb=4572
+RUN warren-160x50-detached-1-2 status=ok rss-kb=7564 live-kb=649.6
+RUN tmux-160x50-detached-1-2 status=ok rss-kb=4452
+RUN tmux-again-160x50-detached-1-2 status=ok rss-kb=4528
+RUN warren-160x50-detached-32-2 status=ok rss-kb=14544 live-kb=9364.9
+RUN tmux-160x50-detached-32-2 status=ok rss-kb=4592
+RUN tmux-again-160x50-detached-32-2 status=ok rss-kb=4572
+RUN warren-160x50-detached-1-3 status=ok rss-kb=7984 live-kb=649.6
+RUN tmux-160x50-detached-1-3 status=ok rss-kb=4420
+RUN tmux-again-160x50-detached-1-3 status=ok rss-kb=4188
+RUN warren-160x50-detached-32-3 status=ok rss-kb=14504 live-kb=9364.9
+RUN tmux-160x50-detached-32-3 status=ok rss-kb=4556
+RUN tmux-again-160x50-detached-32-3 status=ok rss-kb=4580
+RUN warren-160x50-detached-1-4 status=ok rss-kb=7620 live-kb=649.6
+RUN tmux-160x50-detached-1-4 status=ok rss-kb=4228
+RUN tmux-again-160x50-detached-1-4 status=ok rss-kb=4488
+RUN warren-160x50-detached-32-4 status=ok rss-kb=14536 live-kb=9364.9
+RUN tmux-160x50-detached-32-4 status=ok rss-kb=4608
+RUN tmux-again-160x50-detached-32-4 status=ok rss-kb=4456
+RUN warren-80x24-attached-1-0 status=ok rss-kb=8156 live-kb=893.2
+RUN tmux-80x24-attached-1-0 status=ok rss-kb=4476
+RUN tmux-again-80x24-attached-1-0 status=ok rss-kb=4648
+RUN warren-80x24-attached-32-0 status=ok rss-kb=10064 live-kb=5051.2
+RUN tmux-80x24-attached-32-0 status=ok rss-kb=4932
+RUN tmux-again-80x24-attached-32-0 status=ok rss-kb=4908
+RUN warren-80x24-attached-1-1 status=ok rss-kb=8160 live-kb=893.2
+RUN tmux-80x24-attached-1-1 status=ok rss-kb=4620
+RUN tmux-again-80x24-attached-1-1 status=ok rss-kb=4800
+RUN warren-80x24-attached-32-1 status=ok rss-kb=10168 live-kb=5047.2
+RUN tmux-80x24-attached-32-1 status=ok rss-kb=4880
+RUN tmux-again-80x24-attached-32-1 status=ok rss-kb=4920
+RUN warren-80x24-attached-1-2 status=ok rss-kb=8256 live-kb=893.2
+RUN tmux-80x24-attached-1-2 status=ok rss-kb=4472
+RUN tmux-again-80x24-attached-1-2 status=ok rss-kb=4484
+RUN warren-80x24-attached-32-2 status=ok rss-kb=10304 live-kb=5051.2
+RUN tmux-80x24-attached-32-2 status=ok rss-kb=4848
+RUN tmux-again-80x24-attached-32-2 status=ok rss-kb=4744
