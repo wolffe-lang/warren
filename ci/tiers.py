@@ -273,6 +273,12 @@ def main():
             print('FETCH-FAILURE oracle image: no source gave every locked input, '
                   'so the linux gate did not run. This is a fetch failure, not a gate verdict.')
             return 75
+        # The same for the release-builder image (ci/release-image), which the image job builds after it.
+        if 'linux' in chosen and needs.get('linux', {}).get('result') != 'success' and \
+                (image.get('outputs') or {}).get('release-fetch') == 'failure':
+            print('FETCH-FAILURE release image: no source gave every locked input, '
+                  'so the linux gate did not run. This is a fetch failure, not a gate verdict.')
+            return 75
         for job in chosen:
             result = needs.get(job, {}).get('result')
             if result == 'success':
