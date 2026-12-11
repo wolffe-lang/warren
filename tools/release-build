@@ -11,8 +11,10 @@
 #   release-image      restore or build the image, then hold the tree and the image to the release inventory's pins;
 #                      a locked input no source gives ends it with FETCH-FAILURE and exit 75
 #   release-toolchain  the pinned wolf staged on this host, as the gate stages it in its container
-#   release-build      in the image, no network, warnings denied: WOLF_CLANG is the image's clang-17, and its lld-17
-#                      goes first on PATH
+#   release-build      in the image, no network, warnings denied: WOLF_CLANG is the image's clang-17 (the release
+#                      tier's IR compiler), CC is the same clang-17 (wolf's hosted link and assembly driver: CC, else
+#                      `cc`, which this image does not have), and the image's lld-17 goes first on PATH, so the link
+#                      asks for that ld.lld (-fuse-ld=lld) and names it in a note
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -56,7 +58,7 @@ release_build() (
   rm -f target/release/warren
   "$engine" run --rm --init --network=none --memory "$memory" --memory-swap "$memory" \
     -e HOME="$root/target/home" -e WOLF_STD -e LUPIN_STD -v "$root:$root" -w "$root" "$image" \
-    taskset -c "$cpus" env PATH=/usr/lib/llvm-17/bin:/usr/sbin:/usr/bin:/sbin:/bin WOLF_CLANG=/usr/lib/llvm-17/bin/clang \
+    taskset -c "$cpus" env PATH=/usr/lib/llvm-17/bin:/usr/sbin:/usr/bin:/sbin:/bin WOLF_CLANG=/usr/lib/llvm-17/bin/clang CC=/usr/lib/llvm-17/bin/clang \
     "$WOLF" build --deny-warnings --release src/warren.lu -o "$root/target/release/warren"
   sha256sum target/release/warren
 )
