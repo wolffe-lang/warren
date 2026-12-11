@@ -355,6 +355,10 @@ step tmux-rows python3 -I tools/session/tmux_rows.py --cases "$work/cases" --exp
 # release-builder image (clang-17 and lld-17, apart from this image), and one leaf that proves it is that build and
 # that it runs here: its version line, its .comment naming clang 17.0.6, and a session it serves.
 step release-leaf python3 -I tests/vt/release_leaf.py "$root/target/release/warren"
+# The CPU a pane's output costs the server against the pinned tmux 3.4's, on the release build, in #138's drive
+# (`cat` of its 64 MiB file at 80x24, tmux with history-limit 50000), 2 warm-up and 7 measured rounds: at most 2.25
+# times tmux, a regression guard (#138's bar is 2.0), with tmux and tmux again within 3% (tools/session/feed_cpu.py).
+step feed-cpu-vs-tmux python3 -I tools/session/feed_cpu.py --warren head="$root/target/release/warren" --out "$root/target/feed-cpu"
 # An idle pane's cost to the server against the pinned tmux 3.4's, at 80x24 and 160x50, under the live-bytes
 # counter; its Linux bounds are provisional until a Linux baseline sets them.
 step pane-memory-vs-tmux python3 -I tools/session/pane_memory.py --warren "$root/target/native/warren" \
