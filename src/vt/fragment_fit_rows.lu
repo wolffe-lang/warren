@@ -1,0 +1,136 @@
+//! member: false
+//! A row that fits one history fragment ends where its cells end, so advancing a
+//! line coordinate past it needs the count alone; a row past the fragment limit,
+//! or past the room left under the coordinate's 2^32 offset, keeps the walk that
+//! cuts it. Native only: one case is a 65,537-column row.
+use std.io
+
+// The coordinate walk as it stood before the one-fragment branch, kept here as
+// the reference that branch is held to.
+fn walk_reference(mut coordinate: LineCoordinate, screen: Screen, cols: int, row: int) {
+    let cells = history_line_cells(screen, cols, row, row)
+    var first: int = 0
+    while first < cells {
+        let room = 4294967296 - coordinate.offset
+        let limit = if room < 65536 { room } else { 65536 }
+        let end = history_fragment_end(screen, cols, row, row, first, limit)
+        if end == first {
+            assert(room == 1)
+            prepare_line_coordinate(mut coordinate, 2)
+        } else {
+            advance_line_coordinate(mut coordinate, end - first)
+            first = end
+        }
+    }
+}
+
+// Every limit the row fits (the tight one first) cuts nothing: the end is the count.
+fn fit_cases(screen: Screen, cols: int, row: int) -> int {
+    let cells = history_line_cells(screen, cols, row, row)
+    var checked = 0
+    for limit in [cells, cells + 1, 65536] {
+        if cells <= limit {
+            assert(history_fragment_end(screen, cols, row, row, 0, limit) == cells, "fragment-fit-is-cells")
+            checked += 1
+        }
+    }
+    checked
+}
+
+// The coordinate after the row, from each offset that matters, equals the reference's.
+fn equal_cases(screen: Screen, cols: int, row: int) -> int {
+    let cells = history_line_cells(screen, cols, row, row)
+    var checked = 0
+    for offset in [0, 1, 4294967296 - 65536, 4294967296 - cells, 4294967296 - cells + 1, 4294967294, 4294967295] {
+        if offset >= 0 && offset < 4294967296 {
+            var fast = LineCoordinate { id: 3, offset: offset, next_id: 7 }
+            var walked = LineCoordinate { id: 3, offset: offset, next_id: 7 }
+            advance_screen_coordinate(mut fast, screen, cols, row)
+            walk_reference(mut walked, screen, cols, row)
+            assert(fast.id == walked.id && fast.offset == walked.offset && fast.next_id == walked.next_id, "fast-path-equals-walk")
+            checked += 1
+        }
+    }
+    checked
+}
+
+fn pane_of(cols: int, rows: int, text: str) -> Vt {
+    var pane = new(cols, rows, 0)
+    feed(mut pane, text.bytes())
+    pane
+}
+
+fn small_panes() -> List[Vt] {
+    var panes = List[Vt]()
+    (mut panes).push(pane_of(80, 1, "a".repeat(80)))
+    (mut panes).push(pane_of(80, 1, "a".repeat(37)))
+    (mut panes).push(pane_of(80, 1, "中".repeat(40)))
+    (mut panes).push(pane_of(5, 2, "abcd中"))
+    (mut panes).push(pane_of(80, 1, "e\u{301}".repeat(10) + "x"))
+    (mut panes).push(pane_of(80, 1, "a".repeat(50) + "\u{1b}[20D\u{1b}[K"))
+    (mut panes).push(pane_of(80, 1, ""))
+    (mut panes).push(pane_of(1, 1, "中"))
+    (mut panes).push(pane_of(2, 1, "中"))
+    panes
+}
+
+// The rows fit_cases and equal_cases run over: the small ones, then a row of exactly
+// one fragment and one a cell past it.
+fn sweep(fits: bool) -> int {
+    var checked = 0
+    for pane in small_panes() {
+        checked += if fits { fit_cases(pane.primary, pane.cols, 1) } else { equal_cases(pane.primary, pane.cols, 1) }
+    }
+    region frame(cap: 33554432) {
+        let exact = pane_of(65536, 1, "a".repeat(65536))
+        assert(history_line_cells(exact.primary, 65536, 1, 1) == 65536)
+        checked += if fits { fit_cases(exact.primary, 65536, 1) } else { equal_cases(exact.primary, 65536, 1) }
+        let past = pane_of(65537, 1, "a".repeat(65537))
+        checked += if fits { fit_cases(past.primary, 65537, 1) } else { equal_cases(past.primary, 65537, 1) }
+    }
+    checked
+}
+
+fn test_fragment_fit_is_cells() {
+    let checked = sweep(true)
+    io.write_line("PASS fragment-fit-is-cells cases={checked}")
+}
+
+fn test_fast_path_equals_walk() {
+    let checked = sweep(false)
+    io.write_line("PASS fast-path-equals-walk cases={checked}")
+}
+
+fn test_slow_path_at_fragment_limit() {
+    region frame(cap: 33554432) {
+        let past = pane_of(65537, 1, "a".repeat(65537))
+        var coordinate = LineCoordinate { id: 42, offset: 0, next_id: 43 }
+        advance_screen_coordinate(mut coordinate, past.primary, 65537, 1)
+        assert(coordinate.id == 42 && coordinate.offset == 65537 && coordinate.next_id == 43, "slow-path-at-fragment-limit")
+        let exact = pane_of(65536, 1, "a".repeat(65536))
+        coordinate.offset = 0
+        advance_screen_coordinate(mut coordinate, exact.primary, 65536, 1)
+        assert(coordinate.id == 42 && coordinate.offset == 65536 && coordinate.next_id == 43, "slow-path-at-fragment-limit")
+    }
+    io.write_line("PASS slow-path-at-fragment-limit")
+}
+
+fn test_slow_path_at_2pow32_edge() {
+    let narrow = pane_of(80, 1, "a".repeat(80))
+    var coordinate = LineCoordinate { id: 3, offset: 4294967296 - 40, next_id: 7 }
+    advance_screen_coordinate(mut coordinate, narrow.primary, 80, 1)
+    assert(coordinate.id == 7 && coordinate.offset == 40 && coordinate.next_id == 8, "slow-path-at-2pow32-edge")
+    let wide = pane_of(80, 1, "中".repeat(40))
+    coordinate = LineCoordinate { id: 3, offset: 4294967296 - 41, next_id: 7 }
+    advance_screen_coordinate(mut coordinate, wide.primary, 80, 1)
+    assert(coordinate.id == 7 && coordinate.offset == 40 && coordinate.next_id == 8, "slow-path-at-2pow32-edge")
+    io.write_line("PASS slow-path-at-2pow32-edge")
+}
+
+fn main() -> int {
+    test_fragment_fit_is_cells()
+    test_slow_path_at_fragment_limit()
+    test_slow_path_at_2pow32_edge()
+    test_fast_path_equals_walk()
+    0
+}
