@@ -260,11 +260,12 @@ What the Linux gate measures today is the harness, not a multiplexer:
   #138's recipe and held to its digest, and the server's own CPU is read
   until it has been still for a second. tmux 3.4 runs the same drive with
   `history-limit 50000`, as #138 measured it, and runs it again as a
-  control. The release build must use at most 2.25 times tmux's CPU, with
-  tmux and tmux again within 3% of each other. 2.25 is a regression guard,
-  not #138's bar of 2.0: on a dedicated machine the build reads about 2.0
-  times tmux on this drive, so a bound of 2.0 would decide each run by
-  chance. At 50,000 lines tmux keeps about twice the rows warren's 2 MiB
+  control. The release build must use at most #138's bar of 2.0 times
+  tmux's CPU, with tmux and tmux again within 3% of each other. Until the
+  scroll path stopped walking each wrapped row twice on every scroll (#174),
+  the bound was a regression guard of 2.25: on a dedicated machine the
+  build read about 2.0 times tmux on this drive, so a bound of 2.0 would
+  have decided each run by chance. At 50,000 lines tmux keeps about twice the rows warren's 2 MiB
   history ring holds on this text. The step has no tier of its own: it runs
   wherever the Linux gate runs (the `ci` label, `full-matrix`, trunk pushes,
   the nightly and a dispatch), and its 2 warm-up and 7 measured rounds add
