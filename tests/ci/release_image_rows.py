@@ -59,6 +59,46 @@ def repin(root):
                                 if line.startswith('packages_sha256 =') else line for line in lines))
 
 
+def workflow_cases(case):
+    """The CI workflow builds the release image in the image job, inside a step budget that outlasts the fetch's own,
+    caches it by its recipe, and builds the release tier before the Linux gate, from that cache."""
+    import re
+    text = (ROOT / '.github/workflows/ci.yml').read_text()
+    lines = text.splitlines()
+
+    def block(name):
+        start = lines.index('  %s:' % name)
+        end = next((i for i in range(start + 1, len(lines)) if re.match(r'^  [a-z-]+:$', lines[i])), len(lines))
+        return lines[start:end]
+
+    def step_minutes(job, marker):
+        at = next((i for i, l in enumerate(job) if marker in l), None)
+        if at is None:
+            return None
+        start = max(i for i in range(at) if job[i].startswith('      - '))
+        found = [l for l in job[start:at + 1] if l.strip().startswith('timeout-minutes:')]
+        return int(found[0].split(':', 1)[1]) if found else None
+
+    image, linux = block('image'), block('linux')
+    oracle = step_minutes(image, 'python3 -I ci/oracle-image --tag')
+    release = step_minutes(image, 'python3 -I ci/release-image --tag')
+    head = [l for l in image[:image.index('    steps:')] if l.strip().startswith('timeout-minutes:')]
+    job = int(head[0].split(':', 1)[1]) if head else None
+    ok = release is not None and release * 60 >= 1800 + 750 and job is not None and oracle is not None \
+        and job >= oracle + release + 10 and job <= 360
+    case('workflow-release-image-step', ok, 'image job %s min, oracle step %s, release step %s (each >= the 1800 s fetch '
+         'budget and 750 s of build; the job >= both + 10)' % (job, oracle, release))
+    image_text, linux_text = '\n'.join(image), '\n'.join(linux)
+    key = 'key: warren-release-image-${{ steps.release-key.outputs.tag }}'
+    ok = key in image_text and key in linux_text and 'fail-on-cache-miss: true' in linux_text \
+        and 'tag=$(python3 -I ci/release-image --print-tag)' in image_text
+    case('workflow-release-image-cached', ok, 'the image job saves and the linux job restores the image by its recipe')
+    gate = linux_text[linux_text.index('      - id: gate'):]
+    ok = 'bash tools/release-build' in gate and gate.index('bash tools/release-build') < gate.index('bash tools/in-container') \
+        and 'WARREN_RELEASE_IMAGE_CACHE: ${{ runner.temp }}/release-image' in gate
+    case('workflow-release-before-gate', ok, 'tools/release-build runs in the gate step, before tools/in-container')
+
+
 def main():
     results = []
 
@@ -132,6 +172,8 @@ def main():
     refused('lock-other-version', lock_version, 'release-lock-and-inventory-differ')
     refused('asked-absent', asked, 'release-asked-version')
     refused('other-snapshot', base, 'release-base-or-snapshot')
+
+    workflow_cases(case)
 
     failed = [name for name, ok in results if not ok]
     if failed:
