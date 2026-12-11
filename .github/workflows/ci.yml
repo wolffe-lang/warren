@@ -76,10 +76,11 @@ jobs:
     needs: plan
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'linux') }}
     runs-on: ubuntu-24.04
-    # The image step's 45 minutes, plus 10 for the checkout and the caches.
-    timeout-minutes: 55
+    # The oracle image step's 45 minutes and the release image step's 45, plus 10 for the checkout and the caches.
+    timeout-minutes: 100
     outputs:
       fetch: ${{ steps.image.outputs.fetch }}
+      release-fetch: ${{ steps.release.outputs.fetch }}
     env:
       WARREN_ENGINE: docker
       WARREN_CPUS: '0'
@@ -131,6 +132,47 @@ jobs:
         with:
           path: ci/inputs
           key: warren-oracle-inputs-${{ hashFiles('ci/oracle-inputs.lock') }}
+      # The release-builder image (ci/release-image): the release tier's clang-17 and lld-17, apart from the oracle
+      # image, which holds reference binaries only. The same identity, caches and no-network build as the oracle
+      # image's; the linux job restores it and builds target/release/warren in it before the gate.
+      - name: Compute the release image identity
+        id: release-key
+        run: |
+          tag=$(python3 -I ci/release-image --print-tag)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Restore the release image
+        id: release-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/release-image
+          key: warren-release-image-${{ steps.release-key.outputs.tag }}
+      - name: Restore the release image's inputs
+        id: release-inputs-cache
+        if: ${{ steps.release-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ci/release-inputs
+          key: warren-release-inputs-${{ hashFiles('ci/release-inputs.lock') }}
+      - name: Restore or build the release image (its inputs fetched by digest, no network)
+        id: release
+        timeout-minutes: 45
+        run: |
+          status=0
+          python3 -I ci/release-image --tag "$(python3 -I ci/release-image --print-tag)" --cache "$RUNNER_TEMP/release-image" || status=$?
+          if [ "$status" = 75 ]; then echo 'fetch=failure' >> "$GITHUB_OUTPUT"; fi
+          exit "$status"
+      - name: Save the release image for later runs
+        if: ${{ steps.release-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/release-image
+          key: ${{ steps.release-cache.outputs.cache-primary-key }}
+      - name: Save the release image's inputs for later runs
+        if: ${{ !cancelled() && steps.release-cache.outputs.cache-hit != 'true' && steps.release-inputs-cache.outputs.cache-hit != 'true' && hashFiles('ci/release-inputs/sources.txt') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ci/release-inputs
+          key: warren-release-inputs-${{ hashFiles('ci/release-inputs.lock') }}
   linux:
     needs: [plan, image]
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'linux') }}
@@ -155,15 +197,30 @@ jobs:
           path: ${{ runner.temp }}/oracle-image
           key: warren-oracle-image-${{ steps.oracle-key.outputs.tag }}
           fail-on-cache-miss: true
+      - name: Compute the release image identity
+        id: release-key
+        run: |
+          tag=$(python3 -I ci/release-image --print-tag)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Restore the release image the image job restored or built
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/release-image
+          key: warren-release-image-${{ steps.release-key.outputs.tag }}
+          fail-on-cache-miss: true
+      # The release tier is built first, in the release image (tools/release-build), inside the gate's own limit;
+      # the gate's release leaf then runs that binary in the oracle image.
       - id: gate
         timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.profile == 'nightly') && 345 || 110 }}
         run: |
           date +%s > "$RUNNER_TEMP/gate-start"
+          bash tools/release-build
           bash tools/in-container
         env:
           WARREN_ENGINE: docker
           WARREN_CPUS: '0'
           WARREN_IMAGE_CACHE: ${{ runner.temp }}/oracle-image
+          WARREN_RELEASE_IMAGE_CACHE: ${{ runner.temp }}/release-image
           WARREN_FUZZ_PROFILE: ${{ (github.event_name == 'schedule' || inputs.profile == 'nightly') && 'nightly' || 'pull-request' }}
       - id: limit
         if: ${{ always() }}
