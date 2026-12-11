@@ -21,8 +21,8 @@ The server is then ended with kill-server and must be gone within 8 s.
 Each round runs one drive of every warren build, of tmux and of tmux again (the A/A control), in an order that
 rotates by one each round: WARMUP rounds first, not counted, then ROUNDS measured. The first --warren is the held
 build: its median CPU at most LIMIT (2.25) times tmux's, with tmux and tmux again within 3% of each other, or there is
-no comparison. 2.25 is a regression guard, not #138's bar: on this drive trunk reads 2.00 times tmux (single readings
-1.93 to 2.04), on the bar of 2.0 within the noise, so a bound of 2.0 would decide each run by chance. The pull
+no comparison. 2.25 is a regression guard, not #138's bar: on this drive trunk reads 2.00 times tmux (round by round
+1.94 to 2.04), on the bar of 2.0 within the noise, so a bound of 2.0 would decide each run by chance. The pull
 request that lands the first fix of the scroll path tightens LIMIT to BAR (2.0). Every other build is measured and
 printed, not held. A tmux other than 3.4 is a FAIL by name.
 
