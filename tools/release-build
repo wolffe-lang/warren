@@ -61,7 +61,7 @@ release_build() (
   "$engine" run --rm --init --network=none --memory "$memory" --memory-swap "$memory" \
     -e HOME="$root/target/home" -e WOLF_STD -e LUPIN_STD -v "$root:$root" -w "$root" "$image" \
     taskset -c "$cpus" env PATH=/usr/lib/llvm-17/bin:/usr/sbin:/usr/bin:/sbin:/bin WOLF_CLANG=/usr/lib/llvm-17/bin/clang CC=/usr/lib/llvm-17/bin/clang \
-    "$WOLF" build --deny-warnings --release --timings=json:"$root/target/release/warren.timings.json" src/warren.lu \
+    "$WOLF" build --deny-warnings --timings=json:"$root/target/release/warren.timings.json" src/warren.lu \
     -o "$root/target/release/warren"
   printf 'warren-release-record 1\nbinary-sha256 %s\ntimings-sha256 %s\n' \
     "$(sha256sum target/release/warren | cut -d' ' -f1)" "$(sha256sum target/release/warren.timings.json | cut -d' ' -f1)" \
