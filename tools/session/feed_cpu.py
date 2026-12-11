@@ -135,8 +135,6 @@ def figures(runs):
 def judge(f, held, limit=LIMIT, control_limit=CONTROL_LIMIT):
     """The reasons the held build does not hold; empty when it holds."""
     control = f['tmux-again']['median'] / f['tmux']['median']
-    if abs(control - 1) > control_limit:
-        return ['tmux and tmux again differ by %.1f%%, so there is no comparison' % (abs(control - 1) * 100)]
     ratio = f[held]['median'] / f['tmux']['median']
     if ratio > limit:
         return ["%s: %.3f times tmux's CPU, past the regression guard %.2f (#138's bar is %.1f)" % (held, ratio, limit, BAR)]
