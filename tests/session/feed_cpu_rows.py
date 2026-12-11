@@ -9,7 +9,9 @@ miss.
 
   feed_cpu_rows.py
 """
+import hashlib
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools' / 'session'))
@@ -75,6 +77,28 @@ def main():
     ok = (a == b and len(a) == 65536 and a.endswith(b'\n') and all(32 <= c < 127 or c == 10 for c in a)
           and all(10 <= len(x) <= 120 for x in lines[:-1]) and fc.text_lines(65536, 139) != a)
     case('text-lines', ok, 'bytes=%d lines=%d deterministic=%s' % (len(a), len(lines), a == b))
+
+    with tempfile.TemporaryDirectory() as d:
+        got = getattr(fc, 'tmux_config', lambda *a: None)(Path(d), None)
+        case('tmux-config-default', got == ['-f', '/dev/null'], 'argv=%s (no file: tmux keeps its default 2,000 lines)' % got)
+        got = getattr(fc, 'tmux_config', lambda *a: None)(Path(d), 50000)
+        text = Path(got[1]).read_text() if got and len(got) == 2 and got[0] == '-f' else ''
+        case('tmux-config-history', text == 'set -g history-limit 50000\n', 'argv=%s text=%r' % (got, text))
+        f = Path(d) / 'feed.txt'
+        f.write_bytes(b'one line\n' * 10)
+        want = hashlib.sha256(f.read_bytes()).hexdigest()
+        held = getattr(fc, 'held_file', None)
+        try:
+            got = held(f, want) if held else 'absent'
+        except (RuntimeError, OSError) as error:
+            got = 'raised: %s' % error
+        case('file-held-by-digest', got == (90, want), 'got=%s' % (got,))
+        ok = False
+        try:
+            got = held(f, '0' * 64) if held else 'absent'
+        except RuntimeError as error:
+            got, ok = str(error), 'not the file named' in str(error)
+        case('file-refused-on-digest', ok, 'got=%s' % got)
 
     failed = [name for name, ok in results if not ok]
     if failed:
