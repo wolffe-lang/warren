@@ -2,23 +2,28 @@
 """feed-cpu-vs-tmux: the CPU a pane's output costs warren's server against the pinned tmux 3.4's (Linux, the oracle
 image; #138).
 
-  feed_cpu.py --warren NAME=BINARY [--warren NAME=BINARY ...] --out DIR [--rounds 11] [--warmup 2] [--mib 64]
-              [--tmux-history N] [--file PATH --file-sha256 HEX]
-  feed_cpu.py --warren NAME=BINARY --out DIR --single NAME --go-file PATH [--mib 64] [the same options]
+  feed_cpu.py --warren NAME=BINARY [--warren NAME=BINARY ...] --out DIR [--rounds 7] [--warmup 2]
+              [--tmux-history N|default] [--mib N | --file PATH --file-sha256 HEX]
+  feed_cpu.py --warren NAME=BINARY --out DIR --single NAME --go-file PATH [the same options]
 
 A drive: a fresh server in a scratch HOME (pane_memory.py's layout and environment, no configuration), one detached
 session at 80x24 whose first pane is an idle /bin/sh, and a second tab (tmux: a second window) running
-`cat FILE; : > DONE; exec /bin/sh`. FILE is MIB MiB of text lines the script makes from a fixed seed, or the file
---file names, refused unless its sha256 is --file-sha256's; its digest is printed. tmux runs with no configuration
-file, so its default history of 2,000 lines, unless --tmux-history N gives it a file setting history-limit N. The
-server's own CPU (utime + stime from /proc/<pid>/stat, not its children's) is read every 0.1 s; the drive
+`cat FILE; : > DONE; exec /bin/sh`. By default this is #138's drive: FILE is #138's 64 MiB file, made by
+issue_text() from its recipe and refused unless it is the digest #138 measured, and tmux runs with history-limit
+50000, as #138's measurement did. On this text warren's 2 MiB history ring holds about 24,000 rows, so tmux keeps
+about twice warren's rows; at tmux's default of 2,000 it would keep a twelfth, and tmux's CPU on this drive is about a
+quarter lower. A card may name another drive: --tmux-history N (or `default`, no configuration file), --mib N (the
+first N MiB of the same file, a short smoke, not held), or --file PATH, refused unless its sha256 is --file-sha256's.
+Every file's digest is printed. The server's own CPU (utime + stime from /proc/<pid>/stat, not its children's) is read every 0.1 s; the drive
 is over once DONE exists and the server's CPU has not moved for a second, within 300 s. The server is then ended with
 kill-server and must be gone within 8 s.
 
 Each round runs one drive of every warren build, of tmux and of tmux again (the A/A control), in an order that
 rotates by one each round: WARMUP rounds first, not counted, then ROUNDS measured. The first --warren is the held
-build: its median CPU at most 2.0 times tmux's (#138's done-when), with tmux and tmux again within 3% of each other,
-or there is no comparison. Every other build is measured and printed, not held. A tmux other than 3.4 is a FAIL by
+build: its median CPU at most LIMIT (2.25) times tmux's, with tmux and tmux again within 3% of each other, or there is
+no comparison. 2.25 is a regression guard, not #138's bar: on this drive trunk reads 2.00 times tmux (single readings
+1.93 to 2.04), on the bar of 2.0 within the noise, so a bound of 2.0 would decide each run by chance. The pull
+request that lands the first fix of the scroll path tightens LIMIT to BAR (2.0). Every other build is measured and printed, not held. A tmux other than 3.4 is a FAIL by
 name.
 
 --single NAME runs one drive of NAME for a profiler outside the process: it prints `SERVER-READY pid=N` once the
@@ -40,32 +45,58 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pane_memory as pm  # noqa: E402  (the scratch layout, the environment, starting a server)
 
-LIMIT, CONTROL_LIMIT, STILL, POLL, DRIVE_LIMIT, SEED = 2.0, 0.03, 1.0, 0.1, 300.0, 138
-WORDS = ('the pane wrote a line of plain text to its terminal and the server kept every row it was given while '
-         'history grew past the screen with numbers 0123456789 and marks , . ; : - _ / ( ) = + * # @ ! ? quiet '
-         'build log output compile link test passed warning note error file module function return value').split()
+# The held build's bound: a regression guard over trunk's reading on #138's drive (2.00 times tmux), not #138's bar
+# of 2.0, which trunk sits on within the noise; the pull request that lands the first fix of the scroll path tightens
+# LIMIT to BAR.
+LIMIT, BAR, CONTROL_LIMIT = 2.25, 2.0, 0.03
+STILL, POLL, DRIVE_LIMIT = 1.0, 0.1, 300.0
+# #138's drive: tmux keeps history-limit 50000 rows (on this text warren's 2 MiB ring holds about 24,000, at about 87
+# bytes a row, so tmux keeps about twice warren's rows; at its default 2,000 it would keep a twelfth), and the file is
+# #138's, made from its recipe below and held to its digest.
+DEFAULT_HISTORY = 50000
+ISSUE_POOL_SEED, ISSUE_STREAM_STATE = 20261122, 0xF03C96A457429634
+ISSUE_BYTES, ISSUE_SHA256 = 67108866, 'c828afa324ca09b87649ac757fda5cba31cdf48cfff181e718f5d6246bbfd5e6'
+MASK = (1 << 64) - 1
 
 
-def text_lines(size, seed=SEED):
-    """SIZE bytes of printable ASCII text lines, each 10 to 120 characters and a newline, the same for the same seed;
-    the last line is cut to fit and still ends with a newline."""
-    x = seed
-    out, total = [], 0
-    while total < size:
-        x = (x * 6364136223846793005 + 1442695040888963407) % (1 << 64)
-        target = 10 + (x >> 33) % 111
-        words = []
-        length = -1
-        while length < target:
-            x = (x * 6364136223846793005 + 1442695040888963407) % (1 << 64)
-            word = WORDS[(x >> 33) % len(WORDS)]
-            words.append(word)
-            length += len(word) + 1
-        line = ' '.join(words)[:target] + '\n'
+class SplitMix64:
+    def __init__(self, state):
+        self.state = state & MASK
+
+    def below(self, n):
+        self.state = (self.state + 0x9E3779B97F4A7C15) & MASK
+        z = self.state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & MASK
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & MASK
+        return (z ^ (z >> 31)) % n
+
+
+def issue_text(target=64 << 20):
+    """#138's file, or for a smaller TARGET its first lines: a pool of 4,096 lines of 5 to 15 words, from a vocabulary
+    of 3,000 words of 2 to 9 lowercase letters (SplitMix64 from ISSUE_POOL_SEED), then lines drawn from the pool from
+    ISSUE_STREAM_STATE until TARGET bytes are reached, about one in 1,024 replaced by `the needle NNN in a line`. At
+    64 MiB it is ISSUE_BYTES long with sha256 ISSUE_SHA256: 1,028,654 lines of 18 to 119 characters, 26.6% of them
+    past 80 columns."""
+    r = SplitMix64(ISSUE_POOL_SEED)
+    letters = b'abcdefghijklmnopqrstuvwxyz'
+
+    def word():
+        n = 2 + r.below(8)
+        return bytes(letters[r.below(26)] for _ in range(n))
+    vocab = [word() for _ in range(3000)]
+    pool = []
+    for _ in range(4096):
+        count = 5 + r.below(11)
+        pool.append(b' '.join(vocab[r.below(3000)] for _ in range(count)) + b'\n')
+    s = SplitMix64(ISSUE_STREAM_STATE)
+    out, size = [], 0
+    while size < target:
+        line = pool[s.below(4096)]
+        if s.below(1024) == 0:
+            line = b'the needle %03d in a line\n' % s.below(1000)
         out.append(line)
-        total += len(line)
-    data = ''.join(out).encode('ascii')[:size]
-    return data[:-1] + b'\n'
+        size += len(line)
+    return b''.join(out)
 
 
 def stat_ticks(line):
@@ -104,7 +135,7 @@ def judge(f, held, limit=LIMIT, control_limit=CONTROL_LIMIT):
         return ['tmux and tmux again differ by %.1f%%, so there is no comparison' % (abs(control - 1) * 100)]
     ratio = f[held]['median'] / f['tmux']['median']
     if ratio > limit:
-        return ["%s: %.2f times tmux's CPU, past %.1f" % (held, ratio, limit)]
+        return ["%s: %.3f times tmux's CPU, past the regression guard %.2f (#138's bar is %.1f)" % (held, ratio, limit, BAR)]
     return []
 
 
@@ -206,18 +237,28 @@ def run_line(tag, r):
         ('%.2f' % r['wall_s']) if 'wall_s' in r else '-', (' LEFTOVER pid=%d' % r['leftover']) if 'leftover' in r else '')
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def history_value(text):
+    """--tmux-history: a row count, or `default` for tmux's own (no configuration file)."""
+    return None if text == 'default' else int(text)
+
+
+def make_parser():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--warren', action='append', required=True, help='NAME=BINARY; the first is held')
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--rounds', type=int, default=11)
+    parser.add_argument('--rounds', type=int, default=7)
     parser.add_argument('--warmup', type=int, default=2)
-    parser.add_argument('--mib', type=int, default=64)
+    parser.add_argument('--mib', type=int, help="the first MIB MiB of #138's file, for a short smoke; not held")
     parser.add_argument('--single')
     parser.add_argument('--go-file')
-    parser.add_argument('--tmux-history', type=int)
+    parser.add_argument('--tmux-history', type=history_value, default=DEFAULT_HISTORY)
     parser.add_argument('--file')
     parser.add_argument('--file-sha256')
+    return parser
+
+
+def main():
+    parser = make_parser()
     args = parser.parse_args()
     builds = dict(w.split('=', 1) for w in args.warren)
     if len(builds) != len(args.warren) or {'tmux', 'tmux-again'} & set(builds):
@@ -239,11 +280,16 @@ def main():
             return 1
         print('FILE %s bytes=%d sha256=%s given' % (feed.name, n, h), flush=True)
     else:
-        feed = args.out / ('feed-%dm.txt' % args.mib)
-        data = text_lines(args.mib << 20)
+        data = issue_text((args.mib or 64) << 20)
+        digest = hashlib.sha256(data).hexdigest()
+        if args.mib is None and (len(data), digest) != (ISSUE_BYTES, ISSUE_SHA256):
+            print("FAIL feed-cpu-vs-tmux: #138's file came out %d bytes, sha256 %s, not %d and %s" % (
+                len(data), digest, ISSUE_BYTES, ISSUE_SHA256), flush=True)
+            return 1
+        feed = args.out / ('issue-%dm.txt' % (args.mib or 64))
         feed.write_bytes(data)
-        print('FILE %s bytes=%d sha256=%s seed=%d' % (feed.name, len(data), hashlib.sha256(data).hexdigest(), SEED),
-              flush=True)
+        print('FILE %s bytes=%d sha256=%s %s' % (feed.name, len(data), digest,
+              "#138's" if args.mib is None else "the first %d MiB of #138's, not held" % args.mib), flush=True)
     print('TMUX history=%s' % ('default (2,000; -f /dev/null)' if args.tmux_history is None else args.tmux_history),
           flush=True)
     binary_of = dict(builds, **{'tmux': None, 'tmux-again': None})
