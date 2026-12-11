@@ -14,7 +14,9 @@
 #   release-build      in the image, no network, warnings denied: WOLF_CLANG is the image's clang-17 (the release
 #                      tier's IR compiler), CC is the same clang-17 (wolf's hosted link and assembly driver: CC, else
 #                      `cc`, which this image does not have), and the image's lld-17 goes first on PATH, so the link
-#                      asks for that ld.lld (-fuse-ld=lld) and names it in a note
+#                      asks for that ld.lld (-fuse-ld=lld) and names it in a note. wolf writes its own record of
+#                      the build beside the binary (--timings=json: warren.timings.json, which names the tier), and
+#                      this step writes warren.record with the SHA-256 of both; the release leaf rests on them
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -55,12 +57,17 @@ release_toolchain() {
 release_build() (
   . tools/toolchain-env.sh
   python3 -I tools/vt/generate_version.py
-  rm -f target/release/warren
+  rm -f target/release/warren target/release/warren.timings.json target/release/warren.record
   "$engine" run --rm --init --network=none --memory "$memory" --memory-swap "$memory" \
     -e HOME="$root/target/home" -e WOLF_STD -e LUPIN_STD -v "$root:$root" -w "$root" "$image" \
     taskset -c "$cpus" env PATH=/usr/lib/llvm-17/bin:/usr/sbin:/usr/bin:/sbin:/bin WOLF_CLANG=/usr/lib/llvm-17/bin/clang CC=/usr/lib/llvm-17/bin/clang \
-    "$WOLF" build --deny-warnings --release src/warren.lu -o "$root/target/release/warren"
-  sha256sum target/release/warren
+    "$WOLF" build --deny-warnings --release --timings=json:"$root/target/release/warren.timings.json" src/warren.lu \
+    -o "$root/target/release/warren"
+  printf 'warren-release-record 1\nbinary-sha256 %s\ntimings-sha256 %s\n' \
+    "$(sha256sum target/release/warren | cut -d' ' -f1)" "$(sha256sum target/release/warren.timings.json | cut -d' ' -f1)" \
+    > target/release/warren.record
+  sed 's/^/RECORD /' target/release/warren.record
+  python3 -I -c 'import json, sys; b = json.load(open(sys.argv[1]))["builds"][0]; print("TIER %s success=%s seconds=%.1f" % (b["tier"], b["success"], b["seconds"]))' target/release/warren.timings.json
 )
 step release-image release_image
 step release-toolchain release_toolchain
