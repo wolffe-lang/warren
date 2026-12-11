@@ -101,6 +101,8 @@ step oracle-image-rows python3 -I ci/oracle-image-test.py
 step oracle-bootstrap-rows python3 -I ci/oracle-bootstrap-test.py
 step oracle-witness-rows python3 -I tests/ci/oracle-cold/selftest.py
 step oracle-fixed-rig-rows python3 -I tests/ci/oracle-fixed/selftest.py
+# The release-builder image's recipe and inventory, held to their own pins; the oracle image's are untouched.
+step release-image-rows python3 -I tests/ci/release_image_rows.py
 step harness-mutations python3 -I tools/oracle/run.py selftest tests/vt/expected/*.screen
 step fuzz-generator fuzz_generator
 step fresh-fuzz-drive-rows python3 -I tests/vt/fresh_fuzz_rows.py
