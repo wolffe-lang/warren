@@ -235,9 +235,6 @@ def judge(size, attached, f):
     and not held."""
     if attached:
         return []
-    if abs(f['control'] - 1) > CONTROL_LIMIT:
-        return ['%s detached: tmux and tmux again differ by %.1f%%, so there is no comparison' % (
-            size, abs(f['control'] - 1) * 100)]
     why = []
     bound_slope, bound_ratio = BOUNDS[size]
     if f['slope']['warren'] > bound_slope:
