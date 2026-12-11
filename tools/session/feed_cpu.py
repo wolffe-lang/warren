@@ -20,18 +20,17 @@ The server is then ended with kill-server and must be gone within 8 s.
 
 Each round runs one drive of every warren build, of tmux and of tmux again (the A/A control), in an order that
 rotates by one each round: WARMUP rounds first, not counted, then ROUNDS measured. The first --warren is the held
-build: its median CPU at most LIMIT (2.25) times tmux's, with tmux and tmux again within 3% of each other, or there is
-no comparison. 2.25 is a regression guard, not #138's bar: on this drive trunk reads 2.00 times tmux (round by round
-1.94 to 2.04), on the bar of 2.0 within the noise, so a bound of 2.0 would decide each run by chance. The pull
-request that lands the first fix of the scroll path tightens LIMIT to BAR (2.0). Every other build is measured and
-printed, not held. A tmux other than 3.4 is a FAIL by name.
+build: its median CPU at most LIMIT, #138's bar of 2.0, times tmux's, with tmux and tmux again within 3% of each
+other, or there is no comparison. Until the scroll path's first fix (#174) LIMIT was a regression guard of 2.25: on
+this drive trunk read 2.00 times tmux (round by round 1.94 to 2.04), on the bar within the noise, so a bound of 2.0
+would have decided each run by chance. Every other build is measured and printed, not held. A tmux other than 3.4 is a FAIL by name.
 
 --single NAME runs one drive of NAME for a profiler outside the process: it prints `SERVER-READY pid=N` once the
 server and its session are up, waits (up to 120 s) for --go-file to exist, then makes the tab that feeds the file.
 
 This is a timing row, and a step of the Linux gate: `tools/gate linux` runs it after the release leaf, on the release
-build (target/release/warren), in #138's drive with 2 warm-up and 7 measured rounds, held to the 2.25 guard and the
-3% control. A hosted runner is a shared machine; the control is what says a run compared like with like, and a run
+build (target/release/warren), in #138's drive with 2 warm-up and 7 measured rounds, held to #138's bar of 2.0 and
+the 3% control. A hosted runner is a shared machine; the control is what says a run compared like with like, and a run
 whose control is past 3% fails by that reason alone. Measurements on a dedicated machine use the same script with
 other builds and drives. Its pure parts are held by tests/session/feed_cpu_rows.py (feed-cpu-decision) in the unit
 gate.
@@ -49,10 +48,9 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pane_memory as pm  # noqa: E402  (the scratch layout, the environment, starting a server)
 
-# The held build's bound: a regression guard over trunk's reading on #138's drive (2.00 times tmux), not #138's bar
-# of 2.0, which trunk sits on within the noise; the pull request that lands the first fix of the scroll path tightens
-# LIMIT to BAR.
-LIMIT, BAR, CONTROL_LIMIT = 2.25, 2.0, 0.03
+# The held build's bound is #138's bar of 2.0 since the scroll path's first fix (#174). Before it, trunk read 2.00
+# times tmux on #138's drive, on the bar within the noise, and the bound was a regression guard of 2.25.
+LIMIT, BAR, CONTROL_LIMIT = 2.0, 2.0, 0.03
 STILL, POLL, DRIVE_LIMIT = 1.0, 0.1, 300.0
 # #138's drive: tmux keeps history-limit 50000 rows (on this text warren's 2 MiB ring holds about 24,000, at about 87
 # bytes a row, so tmux keeps about twice warren's rows; at its default 2,000 it would keep a twelfth), and the file is
@@ -139,7 +137,7 @@ def judge(f, held, limit=LIMIT, control_limit=CONTROL_LIMIT):
         return ['tmux and tmux again differ by %.1f%%, so there is no comparison' % (abs(control - 1) * 100)]
     ratio = f[held]['median'] / f['tmux']['median']
     if ratio > limit:
-        return ["%s: %.3f times tmux's CPU, past the regression guard %.2f (#138's bar is %.1f)" % (held, ratio, limit, BAR)]
+        return ["%s: %.3f times tmux's CPU, past #138's bar of %.1f" % (held, ratio, limit)]
     return []
 
 
