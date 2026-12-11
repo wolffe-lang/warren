@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""release-image: the release-builder image, apart from the oracle image.
+
+    ci/release-image --print-tag
+    ci/release-image --check
+    ci/release-image --tag TAG [--cache DIR]
+
+The oracle image holds reference binaries only (ci/oracle.Containerfile), and its provenance rows admit no other
+package. warren's release tier needs clang (15 or later) and lld, so they live here instead, in an image used only to
+make target/release/warren (tools/release-build). The release leaf and the timing rows run that binary in the oracle
+image, as every other leaf runs.
+
+The image is Ubuntu 24.04 by the oracle image's own base digest, with clang-17 and lld-17 as the Ubuntu snapshot
+archive held them at the oracle image's snapshot. Every .deb it installs is a file of ci/release-inputs.lock, named by
+its size and SHA512 from Ubuntu's signed Packages index: the lines `apt-get install --print-uris clang-17 lld-17`
+gives in the pinned base image against the snapshot, with the set's name `release` first. Before a build,
+ci/oracle-inputs fetches them into ci/release-inputs/debs/ from the first source that gives exactly those bytes.
+The build context is ci/release-inputs/ alone, and the build has no network. The image's whole package list is
+ci/release-packages.txt, whose SHA-256 warren-release.toml pins. --check holds the tree to those pins (the
+release-image-rows step); tools/release-build holds a built or restored image to its list before it builds.
+
+--print-tag prints the image's identity: the recipe files' names, modes and digests, as ci/oracle-image computes its
+own. --cache DIR restores the image from DIR/release-image.tar when it is there and saves it there after a build.
+A locked input no source gives ends the fetch with FETCH-FAILURE and exit 75, a fetch failure and not a verdict.
+"""
+import argparse
+import hashlib
+import importlib.util
+import os
+import pathlib
+import re
+import stat
+import subprocess
+import sys
+import tomllib
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+RECIPE = ('ci/release.Containerfile', 'ci/release-inputs.lock', 'ci/release-image', 'ci/oracle-inputs',
+          'ci/build-network.py')
+ASKED_VERSION = '1:17.0.6-9ubuntu1'
+FETCH_FAILURE = 75
+URI = re.compile(r'^https://snapshot\.ubuntu\.com/ubuntu/(\d{8}T\d{6}Z)/pool/[a-z]+/[^/]+/[^/]+/([^/]+\.deb)$')
+
+
+def require(ok, why):
+    if not ok:
+        raise ValueError(why)
+
+
+def validate(root=ROOT):
+    """Hold the release image's recipe and inventory to their pins; a dict of what was held, or ValueError by name."""
+    release = tomllib.loads((root / 'warren-release.toml').read_text())['container']
+    oracle = tomllib.loads((root / 'warren-oracle.toml').read_text())['container']
+    require(release['base'] == oracle['base'] and release['snapshot'] == oracle['snapshot'],
+            "release-base-or-snapshot: the release image must stand on the oracle image's base digest and snapshot")
+    packages = (root / 'ci/release-packages.txt').read_bytes()
+    require(hashlib.sha256(packages).hexdigest() == release['packages_sha256'],
+            'release-inventory-digest: ci/release-packages.txt is not the inventory warren-release.toml pins')
+    pins = {}
+    for line in packages.decode().splitlines():
+        name, sep, version = line.partition('=')
+        require(sep and name and version and name not in pins, 'release-inventory-line %r' % line)
+        pins[name] = version
+    for name in release['asked']:
+        require(pins.get(name) == ASKED_VERSION, 'release-asked-version: %s is %s, not %s' % (
+            name, pins.get(name), ASKED_VERSION))
+    rows = [line.split() for line in (root / 'ci/release-inputs.lock').read_text().splitlines()
+            if line.strip() and not line.startswith('#')]
+    require(rows, 'release-lock-empty')
+    names = []
+    for row in rows:
+        require(len(row) == 5 and row[0] == 'release', 'release-lock-line %s' % ' '.join(row))
+        _, uri, name, size, digest = row
+        match = URI.match(uri)
+        require(match and match[1] == release['snapshot'], 'release-lock-uri %s' % uri)
+        require(name.split('_')[0] == match[2].split('_')[0], 'release-lock-file-is-the-uri %s' % name)
+        require(re.fullmatch(r'\d+', size) and re.fullmatch(r'SHA512:[0-9a-f]{128}', digest), 'release-lock-fields %s' % name)
+        package, version = name.split('_')[:2]
+        require(pins.get(package) == version.replace('%3a', ':'),
+                'release-lock-and-inventory-differ: %s locked at %s, the inventory has %s' % (
+                    package, version.replace('%3a', ':'), pins.get(package)))
+        names.append(package)
+    require(len(names) == len(set(names)) and names == sorted(names), 'release-lock-one-sorted-line-a-package')
+    for name in release['asked']:
+        require(name in names, 'release-lock-and-inventory-differ: %s asked and not locked' % name)
+    return {'packages': len(pins), 'lock': len(names), 'clang-17': pins['clang-17'], 'lld-17': pins['lld-17']}
+
+
+def tag():
+    h = hashlib.sha256()
+    for name in RECIPE:
+        path = ROOT / name
+        if path.is_symlink():
+            raise OSError('a build input is a symbolic link: ' + name)
+        mode = format(stat.S_IMODE(path.stat().st_mode), '04o')
+        h.update((name + '\0' + mode + '\0' + hashlib.sha256(path.read_bytes()).hexdigest() + '\n').encode())
+    return 'wr00-release:' + h.hexdigest()[:20]
+
+
+def network_guard():
+    spec = importlib.util.spec_from_file_location('release_build_network', ROOT / 'ci/build-network.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def fetch_inputs():
+    print('release-image: fetching the inputs ci/release-inputs.lock names', flush=True)
+    return subprocess.run([sys.executable, '-I', str(ROOT / 'ci/oracle-inputs'), 'fetch',
+                           '--lock', str(ROOT / 'ci/release-inputs.lock'), '--set', 'release',
+                           '--out', str(ROOT / 'ci/release-inputs')]).returncode
+
+
+def build(args):
+    guard = network_guard()
+    try:
+        guard.check_recipe((ROOT / 'ci/release.Containerfile').read_text())
+    except ValueError as error:
+        print('FAIL release-no-live-archive ' + str(error), flush=True)
+        return 1
+    engine = os.environ.get('WARREN_ENGINE') or 'docker'
+    memory = os.environ.get('WARREN_MEMORY') or '6g'
+    cpus = os.environ.get('WARREN_CPUS') or '0'
+    saved = None
+    if args.cache:
+        args.cache.mkdir(parents=True, exist_ok=True)
+        saved = args.cache / 'release-image.tar'
+        if saved.is_file():
+            loaded = subprocess.run([engine, 'load', '-i', str(saved)])
+            if loaded.returncode == 0 and subprocess.run([engine, 'image', 'inspect', args.tag],
+                                                         stdout=subprocess.DEVNULL).returncode == 0:
+                print('release-image: restored %s from the cache' % args.tag, flush=True)
+                return 0
+            print('release-image: the cached image did not load; building it instead', flush=True)
+            saved.unlink()
+    status = fetch_inputs()
+    if status == FETCH_FAILURE:
+        print('FETCH-FAILURE release image: no source gave every locked input. This is a fetch failure, '
+              'not a gate verdict.', flush=True)
+        return FETCH_FAILURE
+    if status != 0:
+        print('FAIL release-image: ci/oracle-inputs exited %d' % status, flush=True)
+        return 1
+    # The build has no network: every package it installs is already in ci/release-inputs/debs/.
+    proc = subprocess.Popen([engine, 'build', '--network=none', '--memory', memory, '--memory-swap', memory,
+                             '--build-arg', 'BUILD_CPUS=' + cpus, '-f', str(ROOT / 'ci/release.Containerfile'),
+                             '-t', args.tag, str(ROOT / 'ci/release-inputs')],
+                            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
+    live_failed = False
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        try:
+            guard.check_line(line)
+        except ValueError as error:
+            print('FAIL release-no-live-archive ' + str(error), flush=True)
+            live_failed = True
+    status = proc.wait()
+    sys.stdout.flush()
+    if live_failed:
+        return 1
+    if status != 0:
+        print('FAIL release-image: %s build exited %d; it has no network, so no package fetch failed' % (engine, status),
+              flush=True)
+        return 1
+    if saved is None:
+        print('release-image: built %s' % args.tag, flush=True)
+        return 0
+    partial = saved.with_suffix('.partial')
+    if subprocess.run([engine, 'save', '-o', str(partial), args.tag]).returncode != 0:
+        print('release-image: built %s; saving it for the cache failed, so the next run builds again' % args.tag)
+        partial.unlink(missing_ok=True)
+        return 0
+    os.replace(partial, saved)
+    print('release-image: built %s and saved it for the cache' % args.tag, flush=True)
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--print-tag', action='store_true')
+    parser.add_argument('--check', action='store_true')
+    parser.add_argument('--tag')
+    parser.add_argument('--cache', type=pathlib.Path)
+    args = parser.parse_args()
+    if args.print_tag:
+        print(tag())
+        return 0
+    if args.check:
+        try:
+            got = validate()
+        except (ValueError, KeyError, OSError) as error:
+            print('FAIL release-image-pins %s' % error, flush=True)
+            return 1
+        print('PASS release-image-pins packages=%(packages)d lock=%(lock)d clang-17=%(clang-17)s lld-17=%(lld-17)s' % got,
+              flush=True)
+        return 0
+    if not args.tag:
+        parser.error('--tag, --check or --print-tag is required')
+    return build(args)
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except OSError as error:
+        print('FAIL release-image: ' + str(error), flush=True)
+        raise SystemExit(1)

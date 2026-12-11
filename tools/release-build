@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Build warren's release tier in the release-builder image (ci/release-image), to target/release/warren. The
+# oracle image holds reference binaries only, so the release tier's compiler is not in it; the Linux gate's release
+# leaf, and the timing rows after it, run this binary in the oracle image, as every other leaf runs. Run it before
+# tools/in-container.
+#   WARREN_ENGINE, WARREN_CPUS, WARREN_MEMORY   as tools/in-container takes them
+#   WARREN_RELEASE_IMAGE_CACHE                  a directory holding the image by its recipe (ci/release-image --cache);
+#                                               unset, the image is built and nothing is saved
+#   WARREN_ARCHIVES                             passed to tools/fetch-toolchain.py, as the gate passes it
+# Its steps print tools/gate's START/END shape:
+#   release-image      restore or build the image, then hold the tree and the image to the release inventory's pins;
+#                      a locked input no source gives ends it with FETCH-FAILURE and exit 75
+#   release-toolchain  the pinned wolf staged on this host, as the gate stages it in its container
+#   release-build      in the image, no network, warnings denied: WOLF_CLANG is the image's clang-17, and its lld-17
+#                      goes first on PATH
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+engine=${WARREN_ENGINE:-docker}
+cpus=${WARREN_CPUS:-0}
+memory=${WARREN_MEMORY:-6g}
+image=$(python3 -I ci/release-image --print-tag)
+mkdir -p target/gate target/release target/home
+step() {
+  local name=$1 start=$SECONDS rc=0
+  shift
+  printf 'START %s\n' "$name"
+  "$@" > "target/gate/$name.log" 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    sed 's/^/  /' "target/gate/$name.log"
+  else
+    awk '/^(FAIL|FETCH-FAILURE) / {print; next} {print "  " $0}' "target/gate/$name.log"
+  fi
+  printf 'END %s exit=%s secs=%s\n' "$name" "$rc" "$((SECONDS-start))"
+  return "$rc"
+}
+release_image() {
+  WARREN_ENGINE=$engine WARREN_MEMORY=$memory WARREN_CPUS=$cpus \
+    python3 -I ci/release-image --tag "$image" ${WARREN_RELEASE_IMAGE_CACHE:+--cache "$WARREN_RELEASE_IMAGE_CACHE"} || return
+  python3 -I ci/release-image --check || return 1
+  echo "IMAGE $image $("$engine" image inspect "$image" --format '{{.Id}}')"
+  "$engine" run --rm --network=none --memory "$memory" "$image" cat /opt/release-packages.txt \
+    > target/release/release-packages.txt || return 1
+  diff -u ci/release-packages.txt target/release/release-packages.txt \
+    || { echo 'FAIL release-image: the package list is not the pin'; return 1; }
+  echo 'PASS release-image-package-pin'
+}
+release_toolchain() {
+  local fetch=(python3 -I tools/fetch-toolchain.py)
+  if [ -n "${WARREN_ARCHIVES:-}" ]; then fetch+=(--archive-dir "$WARREN_ARCHIVES"); fi
+  "${fetch[@]}"
+}
+release_build() (
+  . tools/toolchain-env.sh
+  python3 -I tools/vt/generate_version.py
+  rm -f target/release/warren
+  "$engine" run --rm --init --network=none --memory "$memory" --memory-swap "$memory" \
+    -e HOME="$root/target/home" -e WOLF_STD -e LUPIN_STD -v "$root:$root" -w "$root" "$image" \
+    taskset -c "$cpus" env PATH=/usr/lib/llvm-17/bin:/usr/sbin:/usr/bin:/sbin:/bin WOLF_CLANG=/usr/lib/llvm-17/bin/clang \
+    "$WOLF" build --deny-warnings --release src/warren.lu -o "$root/target/release/warren"
+  sha256sum target/release/warren
+)
+step release-image release_image
+step release-toolchain release_toolchain
+step release-build release_build

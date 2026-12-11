@@ -6,3 +6,4 @@ __pycache__/
 .lu-cache/
 /src/vt/build_version.lu
 ci/inputs/
+ci/release-inputs/

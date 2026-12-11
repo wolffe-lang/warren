@@ -1,0 +1,9 @@
+# The release-builder image (ci/release.Containerfile, ci/release-image): the release tier's compiler, apart from
+# the oracle image. It stands on the oracle image's base digest and snapshot (warren-oracle.toml), asks for clang-17
+# and lld-17 at Ubuntu 24.04's 1:17.0.6-9ubuntu1, and its whole package list, ci/release-packages.txt, is pinned
+# here by its SHA-256. tests/ci/release_image_rows.py holds all of it.
+[container]
+base = "docker.io/library/ubuntu:24.04@sha256:534baea6a22c03a63003dbc8dbe78fe34bc0d7e595d9a9dc9834884ff530eb55"
+snapshot = "20261101T000000Z"
+asked = ["clang-17", "lld-17"]
+packages_sha256 = ""

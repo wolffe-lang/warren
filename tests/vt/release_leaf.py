@@ -6,8 +6,10 @@
 
 BINARY must be warren's release build from this tree:
 - `BINARY --version` prints the package manifest's version, as version-flag reads the native build.
-- Its ELF `.comment` section names the clang toolchain the oracle image pins (17.0.6: clang's identifier or its
-  linker's). The native tier is built without clang, so a native build here is refused by name.
+- Its ELF `.comment` section names the clang toolchain the release-builder image pins (17.0.6: clang's identifier or
+  its linker's). The native tier is built without clang, so a native build here is refused by name.
+- It runs here, in the oracle image, where tools/release-build's binary is measured: its libc and every library it
+  needs resolve, or the version line does not print.
 - It serves a session: a server started in a scratch home (pane_memory.py's layout) makes its socket,
   `new -d -s leaf` makes a detached session that `list-sessions` shows at 80x24, and `kill-server` ends the server
   within 8 s.
