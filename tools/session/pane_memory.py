@@ -9,15 +9,19 @@ tab, each running /bin/sh. The run is detached, settles 1.5 s, then reads the se
 kill-server; the server must be gone within 8 s. warren's server is started directly (`warren server`) under the
 live-bytes counter (tools/vt/live_bytes.c), which gives the heap bytes it holds beside what is resident.
 
-warren, tmux and tmux again (the control: the two must agree within 3%, or there is no comparison) are interleaved,
-five rounds at 1 and 32 panes, at 80x24 and at 160x50. Three more rounds at 80x24 run with one client attached in a
-pseudo-terminal of the row's own; tmux grows with an attached client and warren does not, so that ratio is printed and
-not held.
+warren, tmux and tmux again are interleaved, five rounds at 1 and 32 panes, at 80x24 and at 160x50. warren's resident
+size at 32 panes is held against the median of all ten tmux readings there, both tmux runs pooled: they are the same
+binary under the same conditions, and tmux's own resident size moves by up to about a tenth from run to run, so five
+readings alone moved the ratio as much as the two runs differed (#169). The control, the second run's median over the
+first's, is printed always and held on the detached states only, as a sanity check: past 10% the second run measured
+something else, and there is no comparison. Three more rounds at 80x24 run with one client attached in a
+pseudo-terminal of the row's own; tmux grows with an attached client and warren does not, so that ratio and its
+control are printed and not held.
 
 The row holds, detached, warren's slope a pane, (median at 32 - median at 1) / 31, to at most 112 KiB at 80x24 and
-288 KiB at 160x50, and warren's resident size at 32 panes to at most 2.5 and 3.5 times tmux's (M2). These Linux values are
-provisional until a baseline measured on Linux sets them; the bounds on the macOS rows (pane-cost-tabs and
-pane-cost-tabs-160x50) stand. A tmux of another version is a FAIL by name, never a comparison.
+288 KiB at 160x50, and warren's resident size at 32 panes to at most 2.5 and 3.5 times the pooled tmux median (M2).
+These Linux values are provisional until a baseline measured on Linux sets them; the bounds on the macOS rows
+(pane-cost-tabs and pane-cost-tabs-160x50) stand. A tmux of another version is a FAIL by name, never a comparison.
 
 --start-check (pane-memory-start, on every host): one warren server, started in the scratch layout a measured run
 uses, must make its socket within 5 s and be gone within 8 s of kill-server. A server that does not start is named
@@ -40,6 +44,7 @@ import time
 
 ROUNDS, ATTACHED_ROUNDS, COUNTS, SETTLE = 5, 3, (1, 32), 1.5
 BOUNDS = {'80x24': (112, 2.5), '160x50': (288, 3.5)}
+CONTROL_LIMIT = 0.10  # the detached states' sanity check on the second tmux run (#169)
 TOOLS = ('warren', 'tmux', 'tmux-again')
 
 
@@ -208,28 +213,31 @@ def figures(runs, size, attached):
     slope = {t: (m[(t, hi)] - m[(t, lo)]) / (hi - lo) for t in TOOLS}
     live = [median(runs, 'warren', size, n, attached, 'live_kb') for n in COUNTS]
     live_slope = (live[1] - live[0]) / (hi - lo) if None not in live else float('nan')
-    return {'m': m, 'slope': slope, 'live_slope': live_slope,
-            'ratio': m[('warren', hi)] / m[('tmux', hi)], 'control': m[('tmux-again', hi)] / m[('tmux', hi)]}
+    tmux = [r['rss_kb'] for r in runs if r['status'] == 'ok' and 'rss_kb' in r and r['tool'] in ('tmux', 'tmux-again')
+            and (r['size'], r['n'], r['attached']) == (size, hi, attached)]
+    pooled = statistics.median(tmux)
+    return {'m': m, 'slope': slope, 'live_slope': live_slope, 'pooled': pooled,
+            'ratio': m[('warren', hi)] / pooled, 'control': m[('tmux-again', hi)] / m[('tmux', hi)]}
 
 
 def measure_line(size, attached, f):
     lo, hi = COUNTS
     m, slope = f['m'], f['slope']
     return ('MEASURE pane-memory size=%s %s warren-kb 1=%g 32=%g slope=%.1f live-slope=%.1f tmux-kb 1=%g 32=%g '
-            'slope=%.1f tmux-again-kb 32=%g ratio=%.2f control=%.3f' % (
+            'slope=%.1f tmux-again-kb 32=%g tmux-pooled-kb 32=%g ratio=%.2f control=%.3f' % (
                 size, 'attached' if attached else 'detached', m[('warren', lo)], m[('warren', hi)], slope['warren'],
-                f['live_slope'], m[('tmux', lo)], m[('tmux', hi)], slope['tmux'], m[('tmux-again', hi)], f['ratio'],
-                f['control']))
+                f['live_slope'], m[('tmux', lo)], m[('tmux', hi)], slope['tmux'], m[('tmux-again', hi)], f['pooled'],
+                f['ratio'], f['control']))
 
 
 def judge(size, attached, f):
-    """The reasons one state does not hold; empty when it holds."""
-    state = 'attached' if attached else 'detached'
-    if abs(f['control'] - 1) > 0.03:
-        return ['%s %s: tmux and tmux again differ by %.1f%%, so there is no comparison' % (
-            size, state, abs(f['control'] - 1) * 100)]
+    """The reasons one state does not hold; empty when it holds. The attached state's ratio and control are printed
+    and not held."""
     if attached:
         return []
+    if abs(f['control'] - 1) > CONTROL_LIMIT:
+        return ['%s detached: tmux and tmux again differ by %.1f%%, so there is no comparison' % (
+            size, abs(f['control'] - 1) * 100)]
     why = []
     bound_slope, bound_ratio = BOUNDS[size]
     if f['slope']['warren'] > bound_slope:
