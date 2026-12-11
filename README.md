@@ -265,7 +265,10 @@ What the Linux gate measures today is the harness, not a multiplexer:
   not #138's bar of 2.0: on a dedicated machine the build reads about 2.0
   times tmux on this drive, so a bound of 2.0 would decide each run by
   chance. At 50,000 lines tmux keeps about twice the rows warren's 2 MiB
-  history ring holds on this text.
+  history ring holds on this text. The step has no tier of its own: it runs
+  wherever the Linux gate runs (the `ci` label, `full-matrix`, trunk pushes,
+  the nightly and a dispatch), and its 2 warm-up and 7 measured rounds add
+  about 4 to 7 minutes to each of those runs.
 
 [SCREEN-DUMP](docs/SCREEN-DUMP.md) describes the dump, how the reference is
 read, every normalisation by name, and what the mechanism cannot show.
