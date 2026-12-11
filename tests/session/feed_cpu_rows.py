@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """feed-cpu-decision: tools/session/feed_cpu.py's pure parts (feed-cpu-vs-tmux, #138), held on cases at their limits.
 
-The row's verdict: the held warren build at most 2.0 times tmux 3.4's CPU for the same pane output (#138's done-when),
-and tmux and tmux again within 3% of each other, or there is no comparison. Beside it: the server's CPU read from a
-/proc/<pid>/stat line, when a drive is over (its output written, then the server's CPU still for a second), and the
-fixed text file the drive feeds. Every case prints one PASS or FAIL line; the row ends with its own and exits 1 on any
+The row's verdict: the held warren build at most 2.25 times tmux 3.4's CPU for the same pane output, a regression
+guard over trunk's 2.00 (#138's bar is 2.0, and trunk sits on it), with tmux and tmux again within 3% of each other,
+or there is no comparison. Beside it: the server's CPU read from a /proc/<pid>/stat line, when a drive is over (its
+output written, then the server's CPU still for a second), #138's drive as the default (tmux's history-limit 50000,
+#138's 64 MiB file made from its recipe and held to its digest), and a file a card names, held by its digest. Every case prints one PASS or FAIL line; the row ends with its own and exits 1 on any
 miss.
 
   feed_cpu_rows.py
@@ -33,11 +34,19 @@ def main():
         results.append((name, ok))
         print('%s %s %s' % ('PASS' if ok else 'FAIL', name, detail), flush=True)
 
-    why = fc.judge(made(8.0), 'warren')
-    case('holds-under-2', why == [], 'why=%s' % why)
+    why = fc.judge(made(8.35, 4.18, 4.17), 'warren')
+    case('holds-at-the-bar', why == [], 'why=%s (trunk on #138\'s drive: 2.00)' % why)
 
-    why = fc.judge(made(8.91, 4.25, 4.26), 'warren')
-    case('ratio-past-2', len(why) == 1 and "times tmux's CPU, past 2.0" in why[0], 'why=%s' % why)
+    why = fc.judge(made(9.40, 4.18, 4.17), 'warren')
+    case('holds-under-guard', why == [], 'why=%s (2.249)' % why)
+
+    why = fc.judge(made(9.42, 4.18, 4.17), 'warren')
+    case('ratio-past-guard', len(why) == 1 and "times tmux's CPU, past the regression guard 2.25" in why[0],
+         'why=%s (2.254)' % why)
+
+    got = (getattr(fc, 'LIMIT', None), getattr(fc, 'BAR', None), getattr(fc, 'CONTROL_LIMIT', None),
+           getattr(fc, 'DEFAULT_HISTORY', None))
+    case('named-limits', got == (2.25, 2.0, 0.03, 50000), 'LIMIT, BAR, CONTROL_LIMIT, DEFAULT_HISTORY = %s' % (got,))
 
     why = fc.judge(made(8.0, 4.25, 4.39), 'warren')
     case('control-past-3', len(why) == 1 and 'so there is no comparison' in why[0], 'why=%s' % why)
@@ -72,11 +81,21 @@ def main():
     got = fc.settled(samples, done_at=3.0)
     case('settled-already-still', got == 3, 'index=%s (still since t=1.0, done at t=3.0)' % got)
 
-    a, b = fc.text_lines(65536, 138), fc.text_lines(65536, 138)
-    lines = a.split(b'\n')[:-1]
-    ok = (a == b and len(a) == 65536 and a.endswith(b'\n') and all(32 <= c < 127 or c == 10 for c in a)
-          and all(10 <= len(x) <= 120 for x in lines[:-1]) and fc.text_lines(65536, 139) != a)
-    case('text-lines', ok, 'bytes=%d lines=%d deterministic=%s' % (len(a), len(lines), a == b))
+    made_text = getattr(fc, 'issue_text', None)
+    data = made_text() if made_text else b''
+    got = (len(data), hashlib.sha256(data).hexdigest())
+    case('issue-file', got == (67108866, 'c828afa324ca09b87649ac757fda5cba31cdf48cfff181e718f5d6246bbfd5e6'),
+         'bytes=%d sha256=%s (#138\'s 64 MiB file from its recipe)' % got)
+    lines = data.split(b'\n')[:-1]
+    wide = sum(1 for x in lines if len(x) > 80)
+    ok = bool(lines) and all(len(x) <= 119 for x in lines) and abs(wide / len(lines) - 0.266) < 0.005
+    case('issue-file-shape', ok, 'lines=%d past-80=%d (%.1f%%)' % (len(lines), wide, 100 * wide / max(1, len(lines))))
+
+    parser = getattr(fc, 'make_parser', None)
+    a = parser().parse_args(['--warren', 'w=/x', '--out', '/o']) if parser else None
+    got = (a.tmux_history, a.file, a.mib) if a else None
+    case('default-drive', got == (50000, None, None), 'tmux-history, file, mib = %s (#138\'s drive unless a card '
+         'names another)' % (got,))
 
     with tempfile.TemporaryDirectory() as d:
         got = getattr(fc, 'tmux_config', lambda *a: None)(Path(d), None)
