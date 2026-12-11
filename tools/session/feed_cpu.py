@@ -14,23 +14,27 @@ issue_text() from its recipe and refused unless it is the digest #138 measured, 
 about twice warren's rows; at tmux's default of 2,000 it would keep a twelfth, and tmux's CPU on this drive is about a
 quarter lower. A card may name another drive: --tmux-history N (or `default`, no configuration file), --mib N (the
 first N MiB of the same file, a short smoke, not held), or --file PATH, refused unless its sha256 is --file-sha256's.
-Every file's digest is printed. The server's own CPU (utime + stime from /proc/<pid>/stat, not its children's) is read every 0.1 s; the drive
-is over once DONE exists and the server's CPU has not moved for a second, within 300 s. The server is then ended with
-kill-server and must be gone within 8 s.
+Every file's digest is printed. The server's own CPU (utime + stime from /proc/<pid>/stat, not its children's) is
+read every 0.1 s; the drive is over once DONE exists and the server's CPU has not moved for a second, within 300 s.
+The server is then ended with kill-server and must be gone within 8 s.
 
 Each round runs one drive of every warren build, of tmux and of tmux again (the A/A control), in an order that
 rotates by one each round: WARMUP rounds first, not counted, then ROUNDS measured. The first --warren is the held
 build: its median CPU at most LIMIT (2.25) times tmux's, with tmux and tmux again within 3% of each other, or there is
 no comparison. 2.25 is a regression guard, not #138's bar: on this drive trunk reads 2.00 times tmux (single readings
 1.93 to 2.04), on the bar of 2.0 within the noise, so a bound of 2.0 would decide each run by chance. The pull
-request that lands the first fix of the scroll path tightens LIMIT to BAR (2.0). Every other build is measured and printed, not held. A tmux other than 3.4 is a FAIL by
-name.
+request that lands the first fix of the scroll path tightens LIMIT to BAR (2.0). Every other build is measured and
+printed, not held. A tmux other than 3.4 is a FAIL by name.
 
 --single NAME runs one drive of NAME for a profiler outside the process: it prints `SERVER-READY pid=N` once the
 server and its session are up, waits (up to 120 s) for --go-file to exist, then makes the tab that feeds the file.
 
-This is a timing row. It runs from a card on a quiet, pinned host, never as a default gate step; its pure parts are
-held by tests/session/feed_cpu_rows.py (feed-cpu-decision) in the unit gate.
+This is a timing row, and a step of the Linux gate: `tools/gate linux` runs it after the release leaf, on the release
+build (target/release/warren), in #138's drive with 2 warm-up and 7 measured rounds, held to the 2.25 guard and the
+3% control. A hosted runner is a shared machine; the control is what says a run compared like with like, and a run
+whose control is past 3% fails by that reason alone. Measurements on a dedicated machine use the same script with
+other builds and drives. Its pure parts are held by tests/session/feed_cpu_rows.py (feed-cpu-decision) in the unit
+gate.
 """
 import argparse
 import hashlib
