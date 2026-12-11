@@ -6,4 +6,4 @@
 base = "docker.io/library/ubuntu:24.04@sha256:534baea6a22c03a63003dbc8dbe78fe34bc0d7e595d9a9dc9834884ff530eb55"
 snapshot = "20261101T000000Z"
 asked = ["clang-17", "lld-17"]
-packages_sha256 = ""
+packages_sha256 = "d24fc262b610bc1cc87fa47f05966c30640da4bd0607d9728c392302dc25af15"
