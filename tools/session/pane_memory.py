@@ -199,6 +199,46 @@ def median(runs, tool, size, n, attached, key='rss_kb'):
     return statistics.median(values) if values else None
 
 
+def figures(runs, size, attached):
+    """One state's figures, as its MEASURE line prints them, from its runs; None when a median is missing."""
+    lo, hi = COUNTS
+    m = {(t, n): median(runs, t, size, n, attached) for t in TOOLS for n in COUNTS}
+    if None in m.values():
+        return None
+    slope = {t: (m[(t, hi)] - m[(t, lo)]) / (hi - lo) for t in TOOLS}
+    live = [median(runs, 'warren', size, n, attached, 'live_kb') for n in COUNTS]
+    live_slope = (live[1] - live[0]) / (hi - lo) if None not in live else float('nan')
+    return {'m': m, 'slope': slope, 'live_slope': live_slope,
+            'ratio': m[('warren', hi)] / m[('tmux', hi)], 'control': m[('tmux-again', hi)] / m[('tmux', hi)]}
+
+
+def measure_line(size, attached, f):
+    lo, hi = COUNTS
+    m, slope = f['m'], f['slope']
+    return ('MEASURE pane-memory size=%s %s warren-kb 1=%g 32=%g slope=%.1f live-slope=%.1f tmux-kb 1=%g 32=%g '
+            'slope=%.1f tmux-again-kb 32=%g ratio=%.2f control=%.3f' % (
+                size, 'attached' if attached else 'detached', m[('warren', lo)], m[('warren', hi)], slope['warren'],
+                f['live_slope'], m[('tmux', lo)], m[('tmux', hi)], slope['tmux'], m[('tmux-again', hi)], f['ratio'],
+                f['control']))
+
+
+def judge(size, attached, f):
+    """The reasons one state does not hold; empty when it holds."""
+    state = 'attached' if attached else 'detached'
+    if abs(f['control'] - 1) > 0.03:
+        return ['%s %s: tmux and tmux again differ by %.1f%%, so there is no comparison' % (
+            size, state, abs(f['control'] - 1) * 100)]
+    if attached:
+        return []
+    why = []
+    bound_slope, bound_ratio = BOUNDS[size]
+    if f['slope']['warren'] > bound_slope:
+        why.append('%s: %.1f KiB a pane, past %d' % (size, f['slope']['warren'], bound_slope))
+    if f['ratio'] > bound_ratio:
+        why.append('%s: %.2f times tmux at 32 panes, past %.1f' % (size, f['ratio'], bound_ratio))
+    return why
+
+
 def start_check(args):
     """pane-memory-start: one server started as a measured run starts it, without the preload; on every host."""
     base = args.out / 'scratch' / 'start-check'
@@ -260,32 +300,13 @@ def main():
     why = []
     if bad:
         why.append('%d of %d runs not measured or left a server' % (len(bad), len(runs)))
-    lo, hi = COUNTS
     for size, attached in [(size, False) for size in BOUNDS] + [('80x24', True)]:
-        m = {(t, n): median(runs, t, size, n, attached) for t in TOOLS for n in COUNTS}
-        if None in m.values():
+        f = figures(runs, size, attached)
+        if f is None:
             why.append('%s %s: a median is missing' % (size, 'attached' if attached else 'detached'))
             continue
-        slope = {t: (m[(t, hi)] - m[(t, lo)]) / (hi - lo) for t in TOOLS}
-        live = [median(runs, 'warren', size, n, attached, 'live_kb') for n in COUNTS]
-        live_slope = (live[1] - live[0]) / (hi - lo) if None not in live else float('nan')
-        ratio, control = m[('warren', hi)] / m[('tmux', hi)], m[('tmux-again', hi)] / m[('tmux', hi)]
-        state = 'attached' if attached else 'detached'
-        print('MEASURE pane-memory size=%s %s warren-kb 1=%g 32=%g slope=%.1f live-slope=%.1f tmux-kb 1=%g 32=%g '
-              'slope=%.1f tmux-again-kb 32=%g ratio=%.2f control=%.3f' % (
-                  size, state, m[('warren', lo)], m[('warren', hi)], slope['warren'], live_slope, m[('tmux', lo)],
-                  m[('tmux', hi)], slope['tmux'], m[('tmux-again', hi)], ratio, control), flush=True)
-        if abs(control - 1) > 0.03:
-            why.append('%s %s: tmux and tmux again differ by %.1f%%, so there is no comparison' % (
-                size, state, abs(control - 1) * 100))
-            continue
-        if attached:
-            continue
-        bound_slope, bound_ratio = BOUNDS[size]
-        if slope['warren'] > bound_slope:
-            why.append('%s: %.1f KiB a pane, past %d' % (size, slope['warren'], bound_slope))
-        if ratio > bound_ratio:
-            why.append('%s: %.2f times tmux at 32 panes, past %.1f' % (size, ratio, bound_ratio))
+        print(measure_line(size, attached, f), flush=True)
+        why.extend(judge(size, attached, f))
     if why:
         print('FAIL pane-memory-vs-tmux: ' + '; '.join(why), flush=True)
         return 1
