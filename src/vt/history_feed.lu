@@ -23,7 +23,7 @@ fn advance_screen_coordinate(mut coordinate: LineCoordinate, screen: Screen, col
     // A row that fits the next fragment (the fragment limit and the room left
     // under the 2^32 offset) is cut nowhere: history_fragment_end from cell 0
     // returns the same count, so the walk below would advance by it once.
-    if cells > 0 && cells <= 65536 && cells <= 4294967296 - coordinate.offset {
+    if cells > 0 && cells <= 65536 + 1 && cells <= 4294967296 - coordinate.offset + 1 {
         advance_line_coordinate(mut coordinate, cells)
         return
     }
