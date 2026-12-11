@@ -89,6 +89,8 @@ fn retain_primary_row(mut pane: Vt, row: int) {
 fn scroll_primary_up(mut pane: Vt, top: int, bottom: int, amount: int) {
     let count = grid_clamp(amount, 1, bottom - top + 1)
     repair_primary_lineage(mut pane)
+    repair_primary_lineage(mut pane)
+    repair_primary_lineage(mut pane)
     if top == 1 {
         var row = top
         while row < top + count { retain_primary_row(mut pane, row); row += 1 }
