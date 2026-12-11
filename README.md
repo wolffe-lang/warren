@@ -133,6 +133,7 @@ in panes may write the clipboard too; by default they may not. `vt-dump` is a di
 | Reference emulator | xterm 390 (Ubuntu `390-1ubuntu3`), binary SHA-256 pinned; run headless under Xvfb |
 | Second black box | tmux 3.4 (Ubuntu `3.4-1ubuntu0.2`), binary SHA-256 pinned |
 | Oracle image | Ubuntu 24.04 by digest, packages as the Ubuntu snapshot archive held them at `20261101T000000Z`, each locked by size and SHA512 |
+| Release-builder image | the oracle image's base and snapshot, with clang 17.0.6 and lld 17 (Ubuntu `1:17.0.6-9ubuntu1`), locked the same way; it only builds the release tier |
 
 `wolf-toolchain.toml` pins the archive bytes and the standard library's
 commit and tree. `tools/fetch-toolchain.py` stages them into `.wolf-bin/`,
@@ -147,9 +148,24 @@ before a row runs. Nothing is installed globally.
 ```sh
 bash tools/gate unit       # pins, tier planner, harness mutations, corpus digests; python3 only
 bash tools/gate macos      # the above, the pinned toolchain, the build, the tests
+bash tools/release-build   # Linux: builds the release-builder image and, in it, the release tier
+                           # to target/release/warren (run it before tools/in-container)
 bash tools/in-container    # Linux: builds the oracle image, holds it to its pins, runs
                            # `tools/gate linux` inside (WARREN_ENGINE=podman also works)
 ```
+
+The oracle image holds reference binaries only, so the release tier's
+compiler lives in an image of its own (`ci/release.Containerfile`,
+`ci/release-image`): the same base digest and snapshot, clang-17 and lld-17
+and what they need, each package locked in `ci/release-inputs.lock` and the
+whole list pinned by `warren-release.toml` (`release-image-rows`).
+`tools/release-build` builds the release tier there with clang-17 as the
+release compiler and the link driver and lld as the linker, and keeps wolf's
+own record of the build beside the binary. The gate's release leaf runs that
+binary in the oracle image: the compiler's record must say the release tier
+and match the binary by digest, the version must be the package's, and a
+session must start. The two images share their base, so the release binary
+asks for exactly the oracle image's glibc.
 
 The oracle image is built with no network. Every package it installs is a
 file of `ci/oracle-inputs.lock`, named by its size and SHA512 from Ubuntu's
