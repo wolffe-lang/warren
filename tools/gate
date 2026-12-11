@@ -91,6 +91,8 @@ step display-retry-rows python3 -I tests/vt/display_retry_rows.py
 step display-reset-unit python3 -I tests/vt/display_reset_rows.py --unit
 # pane-memory-vs-tmux's verdict on one state, held on hosted readings and at its limits (#169).
 step pane-memory-decision python3 -I tests/session/pane_memory_decision_rows.py
+# feed-cpu-vs-tmux's pure parts: its verdict, the server's CPU from /proc, a drive's end, its text file (#138).
+step feed-cpu-decision python3 -I tests/session/feed_cpu_rows.py
 # Every field of a pane slot (Pane, Vt) named with what a reuse does to it.
 step reuse-fields python3 -I tests/vt/reuse_fields.py
 step print-parse-rows python3 -I tests/vt/print_parse_rows.py
