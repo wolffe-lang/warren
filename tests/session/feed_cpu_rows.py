@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """feed-cpu-decision: tools/session/feed_cpu.py's pure parts (feed-cpu-vs-tmux, #138), held on cases at their limits.
 
-The row's verdict: the held warren build at most 2.25 times tmux 3.4's CPU for the same pane output, a regression
-guard over trunk's 2.00 (#138's bar is 2.0, and trunk sits on it), with tmux and tmux again within 3% of each other,
-or there is no comparison. Beside it: the server's CPU read from a /proc/<pid>/stat line, when a drive is over (its
+The row's verdict: the held warren build at most #138's bar of 2.0 times tmux 3.4's CPU for the same pane output
+(until the scroll path's first fix, #174, a regression guard of 2.25), with tmux and tmux again within 3% of each
+other, or there is no comparison. Beside it: the server's CPU read from a /proc/<pid>/stat line, when a drive is over (its
 output written, then the server's CPU still for a second), #138's drive as the default (tmux's history-limit 50000,
 #138's 64 MiB file made from its recipe and held to its digest), a file a card names, held by its digest, the gate's
-step (Linux alone, on the release build, the default drive and rounds) and the README's naming of the guard. Every
+step (Linux alone, on the release build, the default drive and rounds) and the README's naming of the bar. Every
 case prints one PASS or FAIL line; the row ends with its own and exits 1 on any miss.
 
   feed_cpu_rows.py
@@ -43,16 +43,20 @@ def main():
     why = fc.judge(made(8.35, 4.18, 4.17), 'warren')
     case('holds-at-the-bar', why == [], 'why=%s (trunk on #138\'s drive: 2.00)' % why)
 
-    why = fc.judge(made(9.40, 4.18, 4.17), 'warren')
-    case('holds-under-guard', why == [], 'why=%s (2.249)' % why)
+    why = fc.judge(made(8.0, 4.0, 4.0), 'warren')
+    case('holds-at-two', why == [], 'why=%s (2.000)' % why)
 
-    why = fc.judge(made(9.42, 4.18, 4.17), 'warren')
-    case('ratio-past-guard', len(why) == 1 and "times tmux's CPU, past the regression guard 2.25" in why[0],
-         'why=%s (2.254)' % why)
+    why = fc.judge(made(8.02, 4.0, 4.0), 'warren')
+    case('ratio-past-bar', len(why) == 1 and "times tmux's CPU, past #138's bar of 2.0" in why[0],
+         'why=%s (2.005)' % why)
+
+    # The old guard is gone: what held under 2.25 is past the bar.
+    why = fc.judge(made(9.40, 4.18, 4.17), 'warren')
+    case('old-guard-gone', len(why) == 1 and "past #138's bar of 2.0" in why[0], 'why=%s (2.249)' % why)
 
     got = (getattr(fc, 'LIMIT', None), getattr(fc, 'BAR', None), getattr(fc, 'CONTROL_LIMIT', None),
            getattr(fc, 'DEFAULT_HISTORY', None))
-    case('named-limits', got == (2.25, 2.0, 0.03, 50000), 'LIMIT, BAR, CONTROL_LIMIT, DEFAULT_HISTORY = %s' % (got,))
+    case('named-limits', got == (2.0, 2.0, 0.03, 50000), 'LIMIT, BAR, CONTROL_LIMIT, DEFAULT_HISTORY = %s' % (got,))
 
     why = fc.judge(made(8.0, 4.25, 4.39), 'warren')
     case('control-past-3', len(why) == 1 and 'so there is no comparison' in why[0], 'why=%s' % why)
@@ -136,12 +140,15 @@ def main():
     ok = None not in where and where == sorted(where) and line == GATE_STEP and rounds == (7, 2)
     case('gate-step-linux-release', ok, 'lines=%s step=%r rounds, warmup = %s' % (where, line, rounds))
 
-    # The README names the guard as a guard, #138's bar beside it, the control and tmux's retention.
+    # The README names #138's bar as the bound, the fix that made it one (#174), the control and tmux's retention, and
+    # no longer gives 2.25 as the bound.
     readme = (ROOT / 'README.md').read_text()
     blocks = [' '.join(b.split()) for b in re.split(r'\n(?=- )|\n\n', readme) if 'feed-cpu-vs-tmux' in b]
-    want = ('regression guard', '2.25', "#138's bar of 2.0", 'within 3%', 'history-limit 50000', 'twice the rows')
+    want = ("at most #138's bar of 2.0", '#174', 'within 3%', 'history-limit 50000', 'twice the rows')
     missing = [w for w in want if not blocks or w not in blocks[0]]
-    case('readme-names-the-guard', len(blocks) == 1 and not missing, 'blocks=%d missing=%s' % (len(blocks), missing))
+    stale = bool(blocks) and 'at most 2.25' in blocks[0]
+    case('readme-names-the-bar', len(blocks) == 1 and not missing and not stale,
+         'blocks=%d missing=%s stale=%s' % (len(blocks), missing, stale))
 
     # It says where the step runs (no tier of its own: wherever the Linux gate runs) and what it adds there.
     want = ('wherever the Linux gate runs', 'the nightly', '4 to 7 minutes')
