@@ -97,6 +97,24 @@ def workflow_cases(case):
     ok = 'bash tools/release-build' in gate and gate.index('bash tools/release-build') < gate.index('bash tools/in-container') \
         and 'WARREN_RELEASE_IMAGE_CACHE: ${{ runner.temp }}/release-image' in gate
     case('workflow-release-before-gate', ok, 'tools/release-build runs in the gate step, before tools/in-container')
+    ok = 'release-fetch: ${{ steps.release.outputs.fetch }}' in image_text
+    case('workflow-release-fetch-output', ok, 'the image job names a release-image fetch failure as its own output')
+    import json
+    import os
+    import subprocess
+
+    def verdict(image):
+        needs = {'plan': {'result': 'success', 'outputs': {'tier': 'pr', 'jobs': '["plan-test", "linux"]'}},
+                 'plan-test': {'result': 'success'}, 'image': image, 'linux': {'result': 'skipped'},
+                 'macos': {'result': 'skipped'}}
+        env = {k: v for k, v in os.environ.items() if not k.startswith('GITHUB_')}
+        env['NEEDS'] = json.dumps(needs)
+        return subprocess.run([sys.executable, '-I', str(ROOT / 'ci/tiers.py'), 'verdict'], env=env,
+                              capture_output=True, text=True)
+    p = verdict({'result': 'failure', 'outputs': {'fetch': '', 'release-fetch': 'failure'}})
+    said = p.stdout + p.stderr
+    case('verdict-release-fetch-failure', p.returncode == 75 and 'FETCH-FAILURE release image' in said
+         and 'not a gate verdict' in said, 'exit %d: %s' % (p.returncode, ' '.join(said.split())[:160]))
 
 
 def main():
