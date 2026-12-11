@@ -254,6 +254,18 @@ What the Linux gate measures today is the harness, not a multiplexer:
   cursor agree with the reference on six cases, how it sizes a session
   shared by two clients, its split sizes, zoom, the border cells it marks for
   the focused pane, and that a killed pane's program ends.
+- **The CPU a pane's output costs, against tmux** (`feed-cpu-vs-tmux`, on
+  the release build): the drive of #138. A fresh server holds one 80x24
+  session whose second tab runs `cat` of a 64 MiB text file, made from
+  #138's recipe and held to its digest, and the server's own CPU is read
+  until it has been still for a second. tmux 3.4 runs the same drive with
+  `history-limit 50000`, as #138 measured it, and runs it again as a
+  control. The release build must use at most 2.25 times tmux's CPU, with
+  tmux and tmux again within 3% of each other. 2.25 is a regression guard,
+  not #138's bar of 2.0: on a dedicated machine the build reads about 2.0
+  times tmux on this drive, so a bound of 2.0 would decide each run by
+  chance. At 50,000 lines tmux keeps about twice the rows warren's 2 MiB
+  history ring holds on this text.
 
 [SCREEN-DUMP](docs/SCREEN-DUMP.md) describes the dump, how the reference is
 read, every normalisation by name, and what the mechanism cannot show.
