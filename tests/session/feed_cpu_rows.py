@@ -143,6 +143,11 @@ def main():
     missing = [w for w in want if not blocks or w not in blocks[0]]
     case('readme-names-the-guard', len(blocks) == 1 and not missing, 'blocks=%d missing=%s' % (len(blocks), missing))
 
+    # It says where the step runs (no tier of its own: wherever the Linux gate runs) and what it adds there.
+    want = ('wherever the Linux gate runs', 'the nightly', '4 to 7 minutes')
+    missing = [w for w in want if not blocks or w not in blocks[0]]
+    case('readme-names-where-it-runs', len(blocks) == 1 and not missing, 'blocks=%d missing=%s' % (len(blocks), missing))
+
     failed = [name for name, ok in results if not ok]
     if failed:
         print('FAIL feed-cpu-decision: %d of %d cases: %s' % (len(failed), len(results), ' '.join(failed)), flush=True)
