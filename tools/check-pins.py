@@ -47,4 +47,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except ValueError as error:
+        raise SystemExit('FAIL pin-metadata ' + str(error)) from None
