@@ -125,6 +125,10 @@ if [ -n "${WARREN_ARCHIVES:-}" ]; then fetch+=(--archive-dir "$WARREN_ARCHIVES")
 step toolchain "${fetch[@]}"
 . tools/toolchain-env.sh
 mkdir -p target/native
+step scroll-work python3 -I tests/vt/scroll_rows.py scroll-work "$WOLF"
+step scroll-rows-build "$WOLF" build --deny-warnings src/vt/scroll_rows.lu -o "$root/target/native/scroll-rows"
+step scroll-equivalence python3 -I tests/vt/scroll_rows.py scroll-equivalence "$root/target/native/scroll-rows"
+step scroll-lupin python3 -I tests/vt/scroll_rows.py scroll-lupin "$LUPIN" run src/vt/scroll_rows.lu
 step resource-wrapper-build cc -std=c11 -O2 -Wall -Wextra -Werror tools/vt/measure_child.c -o "$root/target/native/measure-child"
 step resource-wrapper-rows python3 -I tests/vt/resource_wrapper_rows.py "$root/target/native/measure-child"
 step peak-bound-rows python3 -I tests/vt/peak_bound_rows.py "$root/target/native/measure-child"

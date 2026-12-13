@@ -1,0 +1,125 @@
+//! member: false
+//! A row shift moves cell payloads and lineage, but stamps damage at the destination.
+use std.env
+use std.io
+use std.mem.budget
+
+fn scroll_fixture_cell(at: int, seed: int) -> Cell {
+    let width = if at % 7 == 2 { 2 } else if at % 7 == 3 { 0 } else { 1 }
+    Cell { base: (at + seed + 65) as u32, mark1: (769 + at % 7) as u32,
+        mark2: (778 + seed % 4) as u32, width: width as u8, flags: (at * 7 % 512) as u16,
+        foreground: (at - seed) as i32, background: (16777216 + at * 31) as i32,
+        written: (at + seed) % 2 == 0 }
+}
+
+fn scroll_same_cell(a: Cell, b: Cell) -> bool {
+    a.base == b.base && a.mark1 == b.mark1 && a.mark2 == b.mark2 && a.width == b.width &&
+        a.flags == b.flags && a.foreground == b.foreground && a.background == b.background && a.written == b.written
+}
+
+fn scroll_case(top: int, bottom: int, amount: int, down: bool, seed: int, frame: region) -> bool {
+    let cols = 7
+    let rows = 8
+    // Build storage larger than the active extent: these trailing rows must stay untouched.
+    var screen = new_screen(cols, rows + 2)
+    screen.tick = 100
+    var r = 1
+    while r <= rows + 2 {
+        let i = r - 1
+        screen.extents[i] = (r + seed) % (cols + 1)
+        screen.wrapped[i] = r % 2 == 0
+        screen.line_ids[i] = r + 20
+        screen.line_offsets[i] = r * 41
+        screen.overflow_ids[i] = r + 50
+        screen.row_tick[i] = r + 10
+        screen.prior_tick[i] = r
+        screen.span_first[i] = 1
+        screen.span_last[i] = 2
+        var c = 0
+        while c < cols {
+            let at = i * cols + c
+            screen.cells[at] = scroll_fixture_cell(at, seed)
+            c += 1
+        }
+        r += 1
+    }
+    let n = grid_clamp(amount, 1, bottom - top + 1)
+    let start_id = screen.next_line_id
+    let background = 16777333
+    let stable = budget.charged(frame)
+    shift_lines(mut screen, cols, top, bottom, amount, background, down)
+    if budget.charged(frame) != stable || screen.next_line_id != start_id + n { return false }
+    let blank = Cell { base: 32, mark1: 0, mark2: 0, width: 1, flags: 0,
+        foreground: 0 - 1, background: background as i32, written: false }
+    r = 1
+    while r <= rows + 2 {
+        let i = r - 1
+        let touched = r >= top && r <= bottom
+        let source = if !touched { r } else if down { r - n } else { r + n }
+        let cleared = touched && (source < top || source > bottom)
+        if touched {
+            if screen.row_tick[i] != 100 || screen.prior_tick[i] != r + 10 ||
+                screen.span_first[i] != 0 || screen.span_last[i] != cols - 1 { return false }
+        } else if screen.row_tick[i] != r + 10 || screen.prior_tick[i] != r ||
+            screen.span_first[i] != 1 || screen.span_last[i] != 2 { return false }
+        if cleared {
+            let fresh = if down { r - top } else { r - (bottom - n + 1) }
+            if screen.line_ids[i] != start_id + fresh || screen.extents[i] != 0 ||
+                screen.wrapped[i] || screen.line_offsets[i] != 0 || screen.overflow_ids[i] != 0 - 1 { return false }
+        } else if screen.line_ids[i] != source + 20 || screen.extents[i] != (source + seed) % (cols + 1) ||
+            screen.wrapped[i] != (source % 2 == 0) || screen.line_offsets[i] != source * 41 ||
+            screen.overflow_ids[i] != source + 50 { return false }
+        var c = 0
+        while c < cols {
+            let expected = if cleared { blank } else { scroll_fixture_cell((source - 1) * cols + c, seed) }
+            if !scroll_same_cell(screen.cells[i * cols + c], expected) { return false }
+            c += 1
+        }
+        r += 1
+    }
+    true
+}
+
+fn scroll_work_case(name: str, cols: int, rows: int, top: int, bottom: int, amount: int, down: bool) {
+    region frame(cap: 1048576) {
+        var screen = new_screen(cols, rows)
+        io.write_line("BEGIN {name}")
+        shift_lines(mut screen, cols, top, bottom, amount, 0 - 1, down)
+        io.write_line("END-CASE {name}")
+    }
+}
+
+fn main() -> int {
+    let args = env.args()
+    if args.len == 1 && args[0] == "work" {
+        scroll_work_case("full-up", 80, 24, 1, 24, 1, false)
+        scroll_work_case("full-down", 80, 24, 1, 24, 1, true)
+        scroll_work_case("region-up", 7, 8, 2, 6, 2, false)
+        scroll_work_case("region-down", 7, 8, 2, 6, 2, true)
+        scroll_work_case("full-clear", 7, 8, 2, 6, 5, true)
+        scroll_work_case("clamped-clear", 7, 8, 2, 6, 100, false)
+        return 0
+    }
+    var cases = 0
+    var top = 1
+    while top <= 3 {
+        var bottom = top
+        while bottom <= 8 {
+            var amount = 0
+            while amount <= bottom - top + 2 {
+                region frame(cap: 65536) {
+                    if !scroll_case(top, bottom, amount, false, cases, frame) || !scroll_case(top, bottom, amount, true, cases + 1, frame) {
+                        io.write_line("scroll mismatch top={top} bottom={bottom} amount={amount}")
+                        return 1
+                    }
+                }
+                cases += 2
+                amount += 1
+            }
+            bottom += 1
+        }
+        top += 1
+    }
+    io.write_line("SCROLL-EQUIVALENT cases={cases}")
+    0
+}
