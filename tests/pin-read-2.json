@@ -44,45 +44,45 @@
     "tag": "v0.1.63"
   },
   "std": {
-    "commit": "d58f9e1ce3af39b65a1502db21c7e6656b9f2b64",
-    "tree": "547c2e59f78c1687def8c68a40e8f8bcc509637b"
+    "commit": "20e8daba49745fa56d92bfd3d6a3c76de0457f4d",
+    "tree": "f48084ef4ff4b1cfbc8794ca23b4ed95c21fe316"
   },
   "wolf": {
     "assets": [
       {
-        "digest": "sha256:0ff7cdd717795bb239622a51078667a46312c2f386656496fc8fb90642c9ef98",
-        "id": 810044038,
-        "name": "wolf-0.2.42-aarch64-apple-darwin.tar.gz",
-        "size": 20526782
+        "digest": "sha256:9f96e9df14fb736d0f7db96a51a0ff2cfd1091f22c957be08f9f4de25d1f5c58",
+        "id": 874233943,
+        "name": "wolf-0.2.46-aarch64-apple-darwin.tar.gz",
+        "size": 21244892
       },
       {
-        "digest": "sha256:4fa46005b75e753e364d07ebe65eaba4432e080a486582198801cd1a93d652b0",
-        "id": 809812615,
-        "name": "wolf-0.2.42-aarch64-unknown-linux-gnu.tar.gz",
-        "size": 83261417
+        "digest": "sha256:b17ea3ba30741567112dc6043747b32683c8d027198c114503c00ca98f7733fc",
+        "id": 873246095,
+        "name": "wolf-0.2.46-aarch64-unknown-linux-gnu.tar.gz",
+        "size": 85481224
       },
       {
-        "digest": "sha256:0b3062aca90c651a92f5f493a99332c18c874b26f0a780c659d76b70860ade63",
-        "id": 809822256,
-        "name": "wolf-0.2.42-x86_64-pc-windows-msvc.tar.gz",
-        "size": 16927141
+        "digest": "sha256:836f9a9074673b8de205c22dd5218b568690eb991cc3e182c7c41f8c9120b511",
+        "id": 873265751,
+        "name": "wolf-0.2.46-x86_64-pc-windows-msvc.tar.gz",
+        "size": 17478125
       },
       {
-        "digest": "sha256:6c4e02cefc1caf58b3fdf53364723ffac6d7be24c57ed6a739f7cf09271d179c",
-        "id": 809813830,
-        "name": "wolf-0.2.42-x86_64-unknown-linux-gnu.tar.gz",
-        "size": 88108319
+        "digest": "sha256:d0820e1685eb11627ff79be19c803938299dc4a19777a43cb961efd0bf29c7f5",
+        "id": 873236771,
+        "name": "wolf-0.2.46-x86_64-unknown-linux-gnu.tar.gz",
+        "size": 90484152
       },
       {
-        "digest": "sha256:a2452c0e6d9a2962307c1c562b08d39c17bac2cfd0c8d61b668022db2e6db565",
-        "id": 809812819,
-        "name": "wolf-rt-0.2.42-x86_64-unknown-linux-musl.tar.gz",
-        "size": 10954786
+        "digest": "sha256:9713b1e1243192202ec9b8701ae9c28301fbdb1c5eb03711da1c5eedf0f7f610",
+        "id": 873238683,
+        "name": "wolf-rt-0.2.46-x86_64-unknown-linux-musl.tar.gz",
+        "size": 11508772
       }
     ],
-    "commit": "95e4053fc4cb818e18454057bc5557f75d5571c3",
-    "id": 462649415,
-    "published_at": "2026-11-29T22:24:43Z",
-    "tag": "v0.2.42"
+    "commit": "91f9361902e2d268e45423bcc7111dbe443d50e6",
+    "id": 480120236,
+    "published_at": "2026-12-13T16:03:29Z",
+    "tag": "v0.2.46"
   }
 }

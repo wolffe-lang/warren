@@ -1,24 +1,17 @@
-# Whole published release archives: wolf release 462649415 (v0.2.42) and lupin
-# release 456389804 (v0.1.63), read twice from the release API on 2026-12-01,
-# agreeing on asset ids and digests (tests/pin-read-1.json, -2.json).
+# Whole published release archives: wolf release 480120236 (v0.2.46), read
+# twice on 2026-12-13, and lupin release 456389804 (v0.1.63), read twice
+# on 2026-12-01 (tests/pin-read-1.json and -2.json).
 #
-# The std pin is wolf-std d58f9e1c, the std the wolf 0.2.42 archives bundle. It
-# is 41 commits ahead of c339a471, the std warren pinned at 0.2.40 for the
-# pseudo-terminal and session surface (std.term.open_pty,
-# std.process.start_session), the one wait over files, sockets and signals
-# (std.poll on the runtime's readiness sets), the one-send socket write
-# (net.write_some) and Unix peer credentials (unix.peer_credentials) that
-# warren's server is built on, and it carries all of them.
-# tools/fetch-toolchain.py stages the std at this pin in place of the bundled
-# tree, never over it.
+# The std pin is the tree bundled in wolf 0.2.46. The fetcher stages
+# that pin in place of the bundled tree, never over it.
 
 [wolf]
-version = "0.2.42"
+version = "0.2.46"
 repo = "wolffe-lang/wolf-lang"
-rev = "95e4053fc4cb818e18454057bc5557f75d5571c3"
-aarch64-apple-darwin = "0ff7cdd717795bb239622a51078667a46312c2f386656496fc8fb90642c9ef98"
-x86_64-unknown-linux-gnu = "6c4e02cefc1caf58b3fdf53364723ffac6d7be24c57ed6a739f7cf09271d179c"
-aarch64-unknown-linux-gnu = "4fa46005b75e753e364d07ebe65eaba4432e080a486582198801cd1a93d652b0"
+rev = "91f9361902e2d268e45423bcc7111dbe443d50e6"
+aarch64-apple-darwin = "9f96e9df14fb736d0f7db96a51a0ff2cfd1091f22c957be08f9f4de25d1f5c58"
+x86_64-unknown-linux-gnu = "d0820e1685eb11627ff79be19c803938299dc4a19777a43cb961efd0bf29c7f5"
+aarch64-unknown-linux-gnu = "b17ea3ba30741567112dc6043747b32683c8d027198c114503c00ca98f7733fc"
 
 [lupin]
 version = "0.1.63"
@@ -30,5 +23,5 @@ aarch64-unknown-linux-gnu = "3a8e83f26cf24a3a40450e1508fe66b51abdf53d077107dcac3
 
 [std]
 repo = "wolffe-lang/wolf-std"
-rev = "d58f9e1ce3af39b65a1502db21c7e6656b9f2b64"
-tree = "547c2e59f78c1687def8c68a40e8f8bcc509637b"
+rev = "20e8daba49745fa56d92bfd3d6a3c76de0457f4d"
+tree = "f48084ef4ff4b1cfbc8794ca23b4ed95c21fe316"
