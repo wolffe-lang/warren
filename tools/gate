@@ -127,7 +127,7 @@ step toolchain "${fetch[@]}"
 mkdir -p target/native
 step scroll-work python3 -I tests/vt/scroll_rows.py scroll-work "$WOLF"
 step scroll-rows-build "$WOLF" build --deny-warnings src/vt/scroll_rows.lu -o "$root/target/native/scroll-rows"
-step scroll-equivalence python3 -I tests/vt/scroll_rows.py scroll-equivalence "$root/target/native/scroll-rows"
+step scroll-equivalence python3 -I tests/vt/scroll_rows.py scroll-equivalence "$root/target/native/scroll-rows" native
 step lupin-source stage_lupin_source
 step scroll-lupin python3 -I tests/vt/scroll_rows.py scroll-lupin "$LUPIN" run "$LUPIN_SRC/vt/scroll_rows.lu"
 step resource-wrapper-build cc -std=c11 -O2 -Wall -Wextra -Werror tools/vt/measure_child.c -o "$root/target/native/measure-child"
