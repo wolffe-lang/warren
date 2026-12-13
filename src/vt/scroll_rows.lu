@@ -71,7 +71,7 @@ fn scroll_case(top: int, bottom: int, amount: int, down: bool, seed: int, frame:
             screen.overflow_ids[i] != source + 50 { return false }
         var c = 0
         while c < cols {
-            let expected = if cleared { blank } else { scroll_fixture_cell((source - 1) * cols + c, seed) }
+            let expected = if cleared { copy blank } else { scroll_fixture_cell((source - 1) * cols + c, seed) }
             if !scroll_same_cell(screen.cells[i * cols + c], expected) { return false }
             c += 1
         }
