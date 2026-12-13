@@ -1,0 +1,18 @@
+//! member: true
+//! Substitute for scroll_cells.lu only when observing with lupin 0.1.63.
+
+fn move_scroll_cells(mut screen: Screen, from: int, to: int, count: int) {
+    if to > from {
+        var i = count
+        while i > 0 {
+            i -= 1
+            move_cell(mut screen, to + i, from + i)
+        }
+    } else {
+        var i = 0
+        while i < count {
+            move_cell(mut screen, to + i, from + i)
+            i += 1
+        }
+    }
+}

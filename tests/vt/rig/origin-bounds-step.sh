@@ -45,13 +45,15 @@ PY
   ;;
  lupin)
   . tools/toolchain-env.sh
-  "$LUPIN" run src/vt/cursor_origin_rows.lu
+  stage_lupin_source
+  "$LUPIN" run "$LUPIN_SRC/vt/cursor_origin_rows.lu"
   printf 'PASS origin-cursor-lupin\n'
   ;;
  oracle)
   . tools/toolchain-env.sh
   python3 -I tests/vt/origin_horizontal_rows.py "$root/target/native/warren"
-  python3 -I tests/vt/origin_horizontal_rows.py "$LUPIN" run src/warren.lu
+  stage_lupin_source
+  python3 -I tests/vt/origin_horizontal_rows.py "$LUPIN" run "$LUPIN_SRC/warren.lu"
   ;;
  frozen)
   for script in compare_cases compare_combining compare_combine_anchor compare_erase_reflow compare_annotations compare_erase_extents compare_probes compare_checkpoints; do
@@ -95,7 +97,8 @@ PY
   ;;
  plant)
   . tools/toolchain-env.sh
-  exec python3 -I tests/vt/origin_horizontal_rows.py "$LUPIN" run src/warren.lu
+  stage_lupin_source
+  exec python3 -I tests/vt/origin_horizontal_rows.py "$LUPIN" run "$LUPIN_SRC/warren.lu"
   ;;
  *) printf 'FAIL origin-rig unknown-step\n'; exit 2 ;;
 esac

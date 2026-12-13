@@ -23,7 +23,8 @@ case "${1:-}" in
   exec python3 -I tests/vt/probes/width_columns.py --out target/vt/canonical-width-columns --native-vector target/vt/canonical-native-widths.bin --warren "$root/target/native/warren-width-columns" --warren-head "$(git rev-parse HEAD)"
   ;;
  recordings)
-  exec python3 -I tests/vt/compare_suite.py --suite recordings --observer-timeout 1800 "$LUPIN" run src/warren.lu
+  stage_lupin_source
+  exec python3 -I tests/vt/compare_suite.py --suite recordings --observer-timeout 1800 "$LUPIN" run "$LUPIN_SRC/warren.lu"
   ;;
  *) printf 'FAIL w1-rig unknown-step\n'; exit 2 ;;
 esac

@@ -62,10 +62,8 @@ fn shift_characters(mut screen: Screen, cols: int, row: int, col: int,
     recalculate_written_extent(mut screen, cols, row)
 }
 
-fn copy_row(mut screen: Screen, cols: int, to: int, from: int) {
+fn copy_row_metadata(mut screen: Screen, cols: int, to: int, from: int) {
     touch(mut screen, to - 1, 0, cols - 1)
-    var col = 0
-    while col < cols { move_cell(mut screen, (to - 1) * cols + col, (from - 1) * cols + col); col += 1 }
     screen.extents[to - 1] = screen.extents[from - 1]
     screen.wrapped[to - 1] = screen.wrapped[from - 1]
     screen.line_ids[to - 1] = screen.line_ids[from - 1]
@@ -85,14 +83,24 @@ fn blank_row(mut screen: Screen, cols: int, row: int, background: int) {
 fn shift_lines(mut screen: Screen, cols: int, row: int, bottom: int,
         amount: int, background: int, insert: bool) {
     let n = grid_clamp(amount, 1, bottom - row + 1)
+    let cells = (bottom - row + 1 - n) * cols
+    if cells > 0 {
+        let start = (row - 1) * cols
+        let shifted = start + n * cols
+        let from = if insert { start } else { shifted }
+        let to = if insert { shifted } else { start }
+        move_scroll_cells(mut screen, from, to, cells)
+    }
+    // The cell ranges may overlap. The block move handles that for cells;
+    // metadata still walks in the safe direction and stamps the destination.
     if insert {
         var to = bottom
-        while to >= row + n { copy_row(mut screen, cols, to, to - n); to -= 1 }
+        while to >= row + n { copy_row_metadata(mut screen, cols, to, to - n); to -= 1 }
         var at = row
         while at < row + n { blank_row(mut screen, cols, at, background); at += 1 }
     } else {
         var to = row
-        while to <= bottom - n { copy_row(mut screen, cols, to, to + n); to += 1 }
+        while to <= bottom - n { copy_row_metadata(mut screen, cols, to, to + n); to += 1 }
         var at = bottom - n + 1
         while at <= bottom { blank_row(mut screen, cols, at, background); at += 1 }
     }

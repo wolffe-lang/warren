@@ -116,8 +116,9 @@ def main():
         named(name, check_observation, 0, record['stdout_inline'], row)
         print('PASS ' + name + ' explicit-conform-run-checked', flush=True)
     print('NOTE checked-slot-allocation UNMEASURED on this tier; wolf-lang#1300', flush=True)
-    observe('lupin-slot', [args.lupin, 'run', 'src/pane_slot_probe.lu', 'input', 'plain', '1'], 'pane-slot-input-reserved')
-    observe('lupin-compose-turn', [args.lupin, 'run', 'src/compose_lifetime_probe.lu', 'scoped', '1'], 'compose-turn-retained')
+    lupin_src = Path(os.environ.get('LUPIN_SRC', ROOT / 'src'))
+    observe('lupin-slot', [args.lupin, 'run', lupin_src / 'pane_slot_probe.lu', 'input', 'plain', '1'], 'pane-slot-input-reserved')
+    observe('lupin-compose-turn', [args.lupin, 'run', lupin_src / 'compose_lifetime_probe.lu', 'scoped', '1'], 'compose-turn-retained')
     print('ALLOCATION-ROWS native-controls=10 checked-functional=2 lupin=2 failed=0', flush=True)
     return 0
 

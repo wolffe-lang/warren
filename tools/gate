@@ -128,7 +128,8 @@ mkdir -p target/native
 step scroll-work python3 -I tests/vt/scroll_rows.py scroll-work "$WOLF"
 step scroll-rows-build "$WOLF" build --deny-warnings src/vt/scroll_rows.lu -o "$root/target/native/scroll-rows"
 step scroll-equivalence python3 -I tests/vt/scroll_rows.py scroll-equivalence "$root/target/native/scroll-rows"
-step scroll-lupin python3 -I tests/vt/scroll_rows.py scroll-lupin "$LUPIN" run src/vt/scroll_rows.lu
+step lupin-source stage_lupin_source
+step scroll-lupin python3 -I tests/vt/scroll_rows.py scroll-lupin "$LUPIN" run "$LUPIN_SRC/vt/scroll_rows.lu"
 step resource-wrapper-build cc -std=c11 -O2 -Wall -Wextra -Werror tools/vt/measure_child.c -o "$root/target/native/measure-child"
 step resource-wrapper-rows python3 -I tests/vt/resource_wrapper_rows.py "$root/target/native/measure-child"
 step peak-bound-rows python3 -I tests/vt/peak_bound_rows.py "$root/target/native/measure-child"
@@ -180,72 +181,72 @@ step corpus-properties-native python3 -I tests/vt/corpus_properties.py "$root/ta
 step paint-properties-rows python3 -I tests/vt/paint_properties_rows.py "$root/target/native/corpus-properties"
 step modules-run modules_run "$root/target/native/warren"
 step wolf-test "$WOLF" test --deny-warnings src
-step lupin-pure "$LUPIN" run src/pure_test.lu
-step keys-lupin "$LUPIN" run src/keys_test.lu
-step send-keys-lupin "$LUPIN" run src/send_keys_test.lu
-step capture-lupin "$LUPIN" run src/vt_capture_test.lu
+step lupin-pure "$LUPIN" run "$LUPIN_SRC/pure_test.lu"
+step keys-lupin "$LUPIN" run "$LUPIN_SRC/keys_test.lu"
+step send-keys-lupin "$LUPIN" run "$LUPIN_SRC/send_keys_test.lu"
+step capture-lupin "$LUPIN" run "$LUPIN_SRC/vt_capture_test.lu"
 step send-keys-table python3 -I tests/session/send_keys_table.py
 step send-keys-table-build "$WOLF" build --deny-warnings src/send_keys_table_test.lu -o "$root/target/native/send-keys-table"
 step send-keys-table-native "$root/target/native/send-keys-table"
 step osc7-table python3 -I tests/session/osc7_table.py
 step osc7-table-build "$WOLF" build --deny-warnings src/osc7_table_test.lu -o "$root/target/native/osc7-table"
 step osc7-table-native "$root/target/native/osc7-table"
-step reuse-lupin "$LUPIN" run src/vt_reuse_test.lu
+step reuse-lupin "$LUPIN" run "$LUPIN_SRC/vt_reuse_test.lu"
 step toml-table-build "$WOLF" build --deny-warnings src/toml_table_test.lu -o "$root/target/native/toml-table"
 step toml-table-native "$root/target/native/toml-table"
-step toml-table-lupin "$LUPIN" run src/toml_table_test.lu
-step toml-subset-lupin "$LUPIN" run src/config_toml_test.lu
+step toml-table-lupin "$LUPIN" run "$LUPIN_SRC/toml_table_test.lu"
+step toml-subset-lupin "$LUPIN" run "$LUPIN_SRC/config_toml_test.lu"
 step layout-table-build "$WOLF" build --deny-warnings src/layout_table_test.lu -o "$root/target/native/layout-table"
 step layout-table-native "$root/target/native/layout-table"
-step layout-table-lupin "$LUPIN" run src/layout_table_test.lu
+step layout-table-lupin "$LUPIN" run "$LUPIN_SRC/layout_table_test.lu"
 step layout-golden-build "$WOLF" build --deny-warnings src/layout_golden_test.lu -o "$root/target/native/layout-golden"
 step layout-golden-native "$root/target/native/layout-golden"
-step layout-golden-lupin "$LUPIN" run src/layout_golden_test.lu
+step layout-golden-lupin "$LUPIN" run "$LUPIN_SRC/layout_golden_test.lu"
 step layout-file-rows-build "$WOLF" build --deny-warnings src/layout_file_rows.lu -o "$root/target/native/layout-file-rows"
 step layout-file-round-trip "$root/target/native/layout-file-rows"
-step layout-file-round-trip-lupin "$LUPIN" run src/layout_file_rows.lu 1 0 2
+step layout-file-round-trip-lupin "$LUPIN" run "$LUPIN_SRC/layout_file_rows.lu" 1 0 2
 step layout-files-sample "$root/target/native/layout-file-rows" --sample "$root/target/layout-files"
-step pacing-lupin "$LUPIN" run src/pacing_test.lu
-step client-input-lupin "$LUPIN" run src/client_input_test.lu
-step client-keyboard-lupin "$LUPIN" run src/client_keyboard_test.lu
+step pacing-lupin "$LUPIN" run "$LUPIN_SRC/pacing_test.lu"
+step client-input-lupin "$LUPIN" run "$LUPIN_SRC/client_input_test.lu"
+step client-keyboard-lupin "$LUPIN" run "$LUPIN_SRC/client_keyboard_test.lu"
 step cmd-rows-build "$WOLF" build --deny-warnings src/cmd_rows_test.lu -o "$root/target/native/cmd-rows"
 step cmd-rows-native "$root/target/native/cmd-rows"
-step cmd-rows-lupin "$LUPIN" run src/cmd_rows_test.lu
-step cli-lupin python3 -I tests/vt/cli_rows.py --interpreted "$LUPIN" run src/warren.lu
-step cases-lupin python3 -I tests/vt/compare_cases.py "$LUPIN" run src/warren.lu
-step combining-frames-lupin python3 -I tests/vt/compare_combining.py "$LUPIN" run src/warren.lu
-step combine-anchor-frames-lupin python3 -I tests/vt/compare_combine_anchor.py "$LUPIN" run src/warren.lu
-step erase-reflow-contract-lupin python3 -I tests/vt/compare_erase_reflow.py "$LUPIN" run src/warren.lu
-step annotation-frames-lupin python3 -I tests/vt/compare_annotations.py "$LUPIN" run src/warren.lu
-step erase-extent-frames-lupin python3 -I tests/vt/compare_erase_extents.py "$LUPIN" run src/warren.lu
-step d15-frames-lupin python3 -I tests/vt/compare_d15.py "$LUPIN" run src/warren.lu
-step census-lupin python3 -I tests/vt/compare_suite.py --suite census --observer-timeout 600 "$LUPIN" run src/warren.lu
+step cmd-rows-lupin "$LUPIN" run "$LUPIN_SRC/cmd_rows_test.lu"
+step cli-lupin python3 -I tests/vt/cli_rows.py --interpreted "$LUPIN" run "$LUPIN_SRC/warren.lu"
+step cases-lupin python3 -I tests/vt/compare_cases.py "$LUPIN" run "$LUPIN_SRC/warren.lu"
+step combining-frames-lupin python3 -I tests/vt/compare_combining.py "$LUPIN" run "$LUPIN_SRC/warren.lu"
+step combine-anchor-frames-lupin python3 -I tests/vt/compare_combine_anchor.py "$LUPIN" run "$LUPIN_SRC/warren.lu"
+step erase-reflow-contract-lupin python3 -I tests/vt/compare_erase_reflow.py "$LUPIN" run "$LUPIN_SRC/warren.lu"
+step annotation-frames-lupin python3 -I tests/vt/compare_annotations.py "$LUPIN" run "$LUPIN_SRC/warren.lu"
+step erase-extent-frames-lupin python3 -I tests/vt/compare_erase_extents.py "$LUPIN" run "$LUPIN_SRC/warren.lu"
+step d15-frames-lupin python3 -I tests/vt/compare_d15.py "$LUPIN" run "$LUPIN_SRC/warren.lu"
+step census-lupin python3 -I tests/vt/compare_suite.py --suite census --observer-timeout 600 "$LUPIN" run "$LUPIN_SRC/warren.lu"
 # E1: a million titles and bells charge exactly the title's one reservation (native only: past lupin's step budget).
 step vt-events-stress-build "$WOLF" build --deny-warnings src/vt_events_stress_test.lu -o "$root/target/native/vt-events-stress"
 step vt-events-stress-native "$root/target/native/vt-events-stress"
 # M2: each value a cell holds at its extremes goes through the dump and the wire unchanged (native and lupin).
 step cell-ranges-build "$WOLF" build --deny-warnings src/cell_ranges_test.lu -o "$root/target/native/cell-ranges"
 step cell-ranges-native "$root/target/native/cell-ranges"
-step cell-ranges-lupin "$LUPIN" run src/cell_ranges_test.lu
+step cell-ranges-lupin "$LUPIN" run "$LUPIN_SRC/cell_ranges_test.lu"
 # M2: input no program should send stays in each narrow field's range, so no cast traps (native and lupin).
 step cell-hostile-build "$WOLF" build --deny-warnings src/cell_hostile_test.lu -o "$root/target/native/cell-hostile"
 step cell-hostile-native "$root/target/native/cell-hostile"
-step cell-hostile-lupin "$LUPIN" run src/cell_hostile_test.lu
+step cell-hostile-lupin "$LUPIN" run "$LUPIN_SRC/cell_hostile_test.lu"
 step answer-build "$WOLF" build --deny-warnings src/vt_answers_test.lu -o "$root/target/native/vt-answers"
 step version-answer-native python3 -I tests/vt/version_answer.py "$root/target/native/vt-answers"
-step version-answer-lupin python3 -I tests/vt/version_answer.py "$LUPIN" run src/vt_answers_test.lu
+step version-answer-lupin python3 -I tests/vt/version_answer.py "$LUPIN" run "$LUPIN_SRC/vt_answers_test.lu"
 # Framing/capacity rows live beside the pure members to exercise private
 # storage policy. The native default ring and smaller interpreter ledger
 # are deliberately separate entries; the interpreter cap is not increased.
 for entry in vt_grid_test vt_unicode_test vt_annotation_test vt_combining_anchor_test vt_ops_test vt_screen_state_test vt_graphics_test vt_events_test vt_dump_test vt_width_test vt_history_test vt_resize_test vt_interaction_test vt_resource_test vt_scalar_test vt_fast_test vt_wide_pending_test vt_osc7_test; do
-  step "$entry-lupin" "$LUPIN" run "src/$entry.lu"
+  step "$entry-lupin" "$LUPIN" run "$LUPIN_SRC/$entry.lu"
 done
 for entry in cell_capacity_rows copy_rows capacity_rows history_rows history_codec_rows history_fragment_rows fragment_fit_rows line_coordinate_rows history_deque_rows history_prefix_rows reflow_rows resize_properties_rows history_capacity_rows pane_capacity_rows; do
   step "vt-$entry-build" "$WOLF" build --deny-warnings "src/vt/$entry.lu" -o "$root/target/native/vt-$entry"
   step "vt-$entry-native" "$root/target/native/vt-$entry"
 done
 for entry in copy_rows pane_ledger_rows capacity_rows history_rows history_codec_rows line_coordinate_rows history_deque_rows history_prefix_rows reflow_rows resize_properties_rows history_ledger_rows; do
-  step "vt-$entry-lupin" "$LUPIN" run "src/vt/$entry.lu"
+  step "vt-$entry-lupin" "$LUPIN" run "$LUPIN_SRC/vt/$entry.lu"
 done
 # The one-pane server: the dependency rows (each tier), composed images
 # applied by the client's applier against the emulator, and the session
@@ -377,7 +378,7 @@ step layout-files-tomllib python3 -I tests/config/layout_files.py "$root/target/
 # A wide scalar that cannot fit in the last column with autowrap off, against
 # the reference live (warren#28), natively and under lupin.
 step wide-pending-rows-native python3 -I tests/vt/wide_pending_rows.py "$root/target/native/warren"
-step wide-pending-rows-lupin python3 -I tests/vt/wide_pending_rows.py "$LUPIN" run src/warren.lu
+step wide-pending-rows-lupin python3 -I tests/vt/wide_pending_rows.py "$LUPIN" run "$LUPIN_SRC/warren.lu"
 step fresh-fuzz-native python3 -I tests/vt/fresh_fuzz.py --profile "${WARREN_FUZZ_PROFILE:-pull-request}" --out "$work/fresh-fuzz" "$root/target/native/warren" "$root/target/native/corpus-properties"
 # Three nightly seeds whose wide-character break blanks the reference rendered
 # differently with jump scroll on (warren#30): pinned so it stays proven.

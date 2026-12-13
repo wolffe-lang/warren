@@ -1,0 +1,6 @@
+//! member: true
+//! Move the contiguous cell payloads; the caller moves row metadata separately.
+
+fn move_scroll_cells(mut screen: Screen, from: int, to: int, count: int) {
+    (mut screen.cells).copy_within(from..from + count, to)
+}

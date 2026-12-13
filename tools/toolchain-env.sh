@@ -9,3 +9,10 @@ LUPIN_STD=$stage/std
 want=$(python3 -I -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1],"rb"))["std"]["rev"])' "$root/wolf-toolchain.toml")
 [ "$(cat "$WOLF_STD/STD-REV" 2>/dev/null)" = "$want" ] || { echo 'FAIL toolchain: staged std is not the pin'; exit 1; }
 export WOLF LUPIN WOLF_STD LUPIN_STD
+
+# Only callers observing the warren package with lupin need this source view.
+stage_lupin_source() {
+  python3 -I "$root/tools/lupin-source.py" || return
+  LUPIN_SRC=$root/target/lupin/src
+  export LUPIN_SRC
+}
