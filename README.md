@@ -14,7 +14,7 @@ tiered CI, a pinned reference emulator with a cell-for-cell harness, a survey,
 recorded corpus, and reference contracts for the emulator and protocol.
 `src/vt/parser.lu` decodes split UTF-8 and recognises bounded terminal
 sequences; its native test entry is `src/vt_parser_test.lu`, also runnable
-under lupin. The initial grid serves Unicode widths/combining marks, wide-pair
+under lupin from the staged source view below. The initial grid serves Unicode widths/combining marks, wide-pair
 repair, cursor/erase/edit/SGR, tabs/index/scroll operations, saved cursors,
 alternate-screen/reset/DEC-graphics/REP/alignment controls, bounded events,
 query answers, deterministic dumps, bounded primary-history retention and
@@ -127,9 +127,9 @@ in panes may write the clipboard too; by default they may not. `vt-dump` is a di
 | Linux development witness | x86-64, rootless containers, bounded memory and pinned CPUs |
 | macOS development witness | Apple Silicon arm64 |
 | PAX witness | x86-64 under QEMU; real hardware at W6 |
-| Compiler | wolf 0.2.42, whole release archives pinned by SHA-256 |
+| Compiler | wolf 0.2.46, whole release archives pinned by SHA-256 |
 | Reference interpreter | lupin 0.1.63, pinned the same way |
-| Standard library | wolf-std at commit `d58f9e1c`, the one the wolf archive bundles |
+| Standard library | wolf-std at commit `20e8daba`, the one the wolf archive bundles |
 | Reference emulator | xterm 390 (Ubuntu `390-1ubuntu3`), binary SHA-256 pinned; run headless under Xvfb |
 | Second black box | tmux 3.4 (Ubuntu `3.4-1ubuntu0.2`), binary SHA-256 pinned |
 | Oracle image | Ubuntu 24.04 by digest, packages as the Ubuntu snapshot archive held them at `20261101T000000Z`, each locked by size and SHA512 |
@@ -192,18 +192,23 @@ no signal blocked or ignored. Before the gate it shows both: a container that
 touches past its limit is ended by the kernel, and a command reads an empty
 signal mask (`tools/container-rows`).
 
+The compiled and checked tiers move the cells of a scrolling region with
+one `List.copy_within`. Lupin 0.1.63 does not have that method. Its gate
+runs the same package with just that cell move replaced by an overlap-safe
+scalar loop in `target/lupin/src`; it does not change the compiler's sources.
 The parser's additional entries can be run after staging the tools:
 
 ```sh
 root=$PWD
 python3 -I tools/vt/generate_version.py # also done by tools/gate before builds
 . tools/toolchain-env.sh
-"$LUPIN" run src/vt_parser_test.lu
-"$LUPIN" run src/vt_hostile_test.lu
-"$LUPIN" run src/vt_bench_test.lu
+stage_lupin_source
+"$LUPIN" run "$LUPIN_SRC/vt_parser_test.lu"
+"$LUPIN" run "$LUPIN_SRC/vt_hostile_test.lu"
+"$LUPIN" run "$LUPIN_SRC/vt_bench_test.lu"
 "$WOLF" build --deny-warnings src/vt_fixture_test.lu -o target/parser-fixture
 python3 -I tests/vt/parser_reference.py "$PWD/target/parser-fixture"
-python3 -I tests/vt/parser_reference.py "$LUPIN" run src/vt_fixture_test.lu
+python3 -I tests/vt/parser_reference.py "$LUPIN" run "$LUPIN_SRC/vt_fixture_test.lu"
 ```
 
 Nineteen extra synthetic reference screens are committed under
