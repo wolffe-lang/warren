@@ -9,7 +9,7 @@
 version = "0.2.46"
 repo = "wolffe-lang/wolf-lang"
 rev = "91f9361902e2d268e45423bcc7111dbe443d50e6"
-aarch64-apple-darwin = "9f96e9df14fb736d0f7db96a51a0ff2cfd1091f22c957be08f9f4de25d1f5c58"
+aarch64-apple-darwin = "0f96e9df14fb736d0f7db96a51a0ff2cfd1091f22c957be08f9f4de25d1f5c58"
 x86_64-unknown-linux-gnu = "d0820e1685eb11627ff79be19c803938299dc4a19777a43cb961efd0bf29c7f5"
 aarch64-unknown-linux-gnu = "b17ea3ba30741567112dc6043747b32683c8d027198c114503c00ca98f7733fc"
 
