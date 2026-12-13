@@ -1,6 +1,6 @@
 # Emulator-only origin-mode module record in the pinned oracle image.
 floor 35
-rig origin-bounds-step.sh sha256=fc79212b3e3abdb6871997c8faeeec9d16ea4b5bd4da485154f873d09a9f5ac3
+rig origin-bounds-step.sh sha256=70cbdc1ab864469e13468e8e052efd01cffd44d96a483acd2914f0d7ddc3b802
 step origin-pins tools=sha256sum,diff script=origin-bounds-step.sh -- pins
 step origin-unit tools=python3 script=origin-bounds-step.sh -- unit
 step origin-build tools=python3,cc script=origin-bounds-step.sh -- build
