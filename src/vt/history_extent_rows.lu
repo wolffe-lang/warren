@@ -1,0 +1,80 @@
+//! member: false
+//! The active primary extent ends on a cell boundary, not inside a wide pair.
+use std.env
+use std.io
+
+fn check_extents(pane: Vt) -> int {
+    assert(pane.cols > 1)
+    var row = 1
+    while row <= pane.rows {
+        let extent = pane.primary.extents[row - 1]
+        assert(extent >= 0 && extent <= pane.cols, "history-extent-range")
+        assert(history_line_cells(pane.primary, pane.cols, row, row) == extent, "history-extent-matches-walk")
+        var col = 0
+        let start = (row - 1) * pane.cols
+        while col < extent {
+            let width = pane.primary.cells[start + col].width
+            if width == 2 {
+                assert(col + 1 < extent && pane.primary.cells[start + col + 1].width == 0, "history-extent-wide-pair")
+                col += 2
+            } else {
+                assert(width == 1, "history-extent-no-orphan-tail")
+                col += 1
+            }
+        }
+        row += 1
+    }
+    pane.rows
+}
+
+fn check_edits(cols: int, history_cap: int) -> int {
+    var pane = new(cols, 4, history_cap)
+    var checked = check_extents(pane)
+    for text in ["中", "e\u{301}", "中中ab中", "\u{1b}[2Gx", "\u{1b}[3G\u{1b}[@", "\u{1b}[P",
+            "\u{1b}[2G\u{1b}[X", "\u{1b}[K", "\u{1b}[2J", "\u{1b}[1;1H中ab中",
+            "\r\n\r\n中\r\n中\r\n", "\u{1b}[2;4r\u{1b}[2;1H\u{1b}[L", "\u{1b}[M",
+            "\u{1b}[S", "\u{1b}[T", "\u{1b}[r\u{1b}[H\u{1b}[?7l中中\u{1b}[99G中", "\u{1b}[?7h"] {
+        feed(mut pane, text.bytes())
+        checked += check_extents(pane)
+    }
+    for width in [1, 2, cols, 9, 3, cols] {
+        assert(resize(mut pane, width, 5) == "", "history-extent-resize")
+        if width > 1 { checked += check_extents(pane) }
+        feed(mut pane, "a中b中c\r\n中d".bytes())
+        if width > 1 { checked += check_extents(pane) }
+    }
+    checked
+}
+
+fn coordinate_work_case(name: str, cols: int, text: str, cells: int) {
+    region frame(cap: 1048576) {
+        var pane = new(cols, 2, 0)
+        feed(mut pane, text.bytes())
+        var coordinate = LineCoordinate { id: 3, offset: 0, next_id: 7 }
+        io.write_line("BEGIN {name}")
+        advance_screen_coordinate(mut coordinate, pane.primary, cols, 1)
+        io.write_line("END-CASE {name}")
+        assert(coordinate.id == 3 && coordinate.offset == cells && coordinate.next_id == 7, "history-extent-coordinate")
+    }
+}
+
+fn main() -> int {
+    let args = env.args()
+    if args.len == 1 && args[0] == "work" {
+        coordinate_work_case("full-narrow", 80, "a".repeat(80), 80)
+        coordinate_work_case("full-wide", 80, "中".repeat(40), 80)
+        coordinate_work_case("short-wrap", 80, "a".repeat(79) + "中", 79)
+        coordinate_work_case("partial", 80, "e\u{301}中", 3)
+        coordinate_work_case("blank", 80, "", 0)
+        coordinate_work_case("one-column", 1, "中", 2)
+        return 0
+    }
+    var checked = 0
+    for cols in [2, 3, 5, 8, 80] {
+        for history_cap in [0, 4096] {
+            region frame(cap: 8388608) { checked += check_edits(cols, history_cap) }
+        }
+    }
+    io.write_line("PASS history-extent-property rows={checked}")
+    0
+}
