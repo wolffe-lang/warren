@@ -63,7 +63,9 @@ Why:
 - What the outer terminal can draw is the client's concern, not the
   program's. On PAX's console the client reduces colours to the console's
   sixteen and places every character itself; the program inside does not
-  need to know.
+  need to know. Over ssh, which seldom carries `COLORTERM`, the client
+  knows an RGB terminal by its own `TERM` name ([CLIENT](CLIENT.md),
+  Rendering).
 
 What it costs:
 
