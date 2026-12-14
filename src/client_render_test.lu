@@ -4,7 +4,9 @@
 //! rendition, colours, cursor), for full repaints and for deltas; colours
 //! are downsampled to the policy's depth; PAX's console policy, read by a
 //! one-cell-a-code-point model, keeps every later cell in its column and
-//! never sends RGB, indexed colours, OSC, DCS or APC.
+//! never sends RGB, indexed colours, OSC, DCS or APC. The depth comes from
+//! TERM and COLORTERM: a TERM known to take RGB is RGB without COLORTERM,
+//! which ssh does not carry.
 use client
 use proto
 use server
@@ -234,4 +236,86 @@ fn test_console_policy() {
         }
         i += 1
     }
+}
+
+// The terminal policy for a TERM with no COLORTERM, as ssh leaves a session
+// (warren#188): RGB, and the rest of the terminal policy as before.
+fn rgb_without_colorterm(term: str) -> bool {
+    let pol = client.policy_for(term, "", false)
+    pol.depth == 3 && !pol.explicit_wide && pol.marks && pol.sync && pol.shape
+}
+
+// Ghostty's own name, the only one of it a session over ssh carries.
+fn test_rgb_xterm_ghostty() {
+    assert(rgb_without_colorterm("xterm-ghostty"), "rgb-xterm-ghostty")
+}
+
+fn test_rgb_ghostty() {
+    assert(rgb_without_colorterm("ghostty"), "rgb-ghostty")
+}
+
+fn test_rgb_xterm_kitty() {
+    assert(rgb_without_colorterm("xterm-kitty"), "rgb-xterm-kitty")
+}
+
+fn test_rgb_wezterm() {
+    assert(rgb_without_colorterm("wezterm"), "rgb-wezterm")
+}
+
+// foot's two entries.
+fn test_rgb_foot() {
+    assert(rgb_without_colorterm("foot"), "rgb-foot")
+    assert(rgb_without_colorterm("foot-extra"), "rgb-foot-extra")
+}
+
+fn test_rgb_alacritty() {
+    assert(rgb_without_colorterm("alacritty"), "rgb-alacritty")
+}
+
+// ncurses' direct-colour entries, whatever terminal they name.
+fn test_rgb_direct_names() {
+    assert(rgb_without_colorterm("xterm-direct"), "rgb-xterm-direct")
+    assert(rgb_without_colorterm("xterm-direct256"), "rgb-xterm-direct256")
+    assert(rgb_without_colorterm("kitty-direct"), "rgb-kitty-direct")
+    assert(rgb_without_colorterm("tmux-direct"), "rgb-tmux-direct")
+}
+
+// A 256color name stays at indexed colour unless COLORTERM says RGB.
+fn test_256color_stays_indexed() {
+    let plain = client.policy_for("xterm-256color", "", false)
+    assert(plain.depth == 2, "indexed-xterm-256color")
+    let tmux = client.policy_for("tmux-256color", "", false)
+    assert(tmux.depth == 2, "indexed-tmux-256color")
+    let truecolor = client.policy_for("xterm-256color", "truecolor", false)
+    assert(truecolor.depth == 3, "rgb-colorterm-truecolor")
+    let bits = client.policy_for("xterm-256color", "24bit", false)
+    assert(bits.depth == 3, "rgb-colorterm-24bit")
+    let other = client.policy_for("xterm-256color", "1", false)
+    assert(other.depth == 2, "indexed-colorterm-other")
+}
+
+// A name no list knows keeps sixteen colours.
+fn test_unknown_name_stays_sixteen() {
+    let xterm = client.policy_for("xterm", "", false)
+    assert(xterm.depth == 1, "sixteen-xterm")
+    let screen = client.policy_for("screen", "", false)
+    assert(screen.depth == 1, "sixteen-screen")
+}
+
+// TERM=linux is the console policy, sixteen colours whatever COLORTERM says.
+fn test_linux_is_the_console_policy() {
+    let chosen = client.console_chosen("linux", "")
+    assert(chosen, "console-linux-chosen")
+    let pol = client.policy_for("linux", "truecolor", chosen)
+    assert(pol.depth == 1 && pol.explicit_wide && !pol.marks && !pol.sync && !pol.shape, "console-linux-policy")
+}
+
+// dumb and an empty TERM take no colour, whatever COLORTERM says.
+fn test_dumb_takes_no_colour() {
+    let dumb = client.policy_for("dumb", "", false)
+    assert(dumb.depth == 0 && !dumb.sync && !dumb.shape, "none-dumb")
+    let told = client.policy_for("dumb", "truecolor", false)
+    assert(told.depth == 0, "none-dumb-colorterm")
+    let empty = client.policy_for("", "", false)
+    assert(empty.depth == 0, "none-empty")
 }
