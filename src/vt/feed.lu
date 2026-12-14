@@ -125,7 +125,7 @@ fn write_glyph(mut screen: Screen, cols: int, row: int, col: int, cp: int,
         let at = (row - 1) * cols + col - 1
         blank_cell(mut screen, at + 1, background)
         screen.cells[at].width = 2
-        screen.cells[at + 1].width = 0
+        screen.cells[at + 1].width = 1
         screen.cells[at + 1].flags = flags as u16
         screen.cells[at + 1].foreground = foreground as i32
         screen.cells[at + 1].written = true
