@@ -28,13 +28,28 @@ pub fn console_chosen(term: str, render: str) -> bool {
     term == "linux"
 }
 
+// Whether TERM names a terminal that takes RGB though only COLORTERM
+// would say so, and ssh does not carry COLORTERM: Ghostty, kitty, WezTerm,
+// foot and Alacritty by their own names, or a name that begins with one
+// (`foot-extra`), as yew knows them.
+fn rgb_name(term: str) -> bool {
+    for name in ["xterm-ghostty", "ghostty", "xterm-kitty", "wezterm", "foot", "alacritty"] {
+        if term.starts_with(name) { return true }
+    }
+    false
+}
+
 /// The documented policies: a terminal emulator by its TERM and
 /// COLORTERM, and PAX's console (sixteen colours, one cell a code point,
-/// no marks, nothing it would not answer).
+/// no marks, nothing it would not answer). RGB with COLORTERM `truecolor`
+/// or `24bit`, or a TERM that takes it without saying so: `rgb_name`, or
+/// any ncurses direct-colour name (`-direct`). Else 256 for a `256color`
+/// name, sixteen for any other, none for `dumb` or no TERM.
 pub fn policy_for(term: str, colorterm: str, console: bool) -> Policy {
     if console { return Policy { depth: 1, explicit_wide: true, marks: false, sync: false, shape: false } }
     var depth = 1
     if term.contains("256color") { depth = 2 }
+    if term.contains("-direct") || rgb_name(term) { depth = 3 }
     if colorterm == "truecolor" || colorterm == "24bit" { depth = 3 }
     if term == "dumb" || term.len == 0 { depth = 0 }
     Policy { depth: depth, explicit_wide: false, marks: true, sync: depth > 0, shape: depth > 0 }
