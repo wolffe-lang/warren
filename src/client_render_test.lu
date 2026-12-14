@@ -319,3 +319,38 @@ fn test_dumb_takes_no_colour() {
     let empty = client.policy_for("", "", false)
     assert(empty.depth == 0, "none-empty")
 }
+
+// WARREN_COLORS forces the terminal policy's depth, whatever TERM and
+// COLORTERM say, and nothing else of the policy.
+fn test_colours_forced() {
+    let sixteen = client.policy_forced("xterm-ghostty", "", "16", false)
+    assert(sixteen.depth == 1 && sixteen.sync && sixteen.shape && sixteen.marks, "forced-16")
+    let indexed = client.policy_forced("xterm-ghostty", "", "256", false)
+    assert(indexed.depth == 2, "forced-256")
+    let rgb = client.policy_forced("xterm-256color", "", "truecolor", false)
+    assert(rgb.depth == 3, "forced-truecolor")
+    let plain = client.policy_forced("xterm", "", "truecolor", false)
+    assert(plain.depth == 3, "forced-truecolor-xterm")
+    let told = client.policy_forced("xterm-256color", "truecolor", "16", false)
+    assert(told.depth == 1, "forced-16-over-colorterm")
+}
+
+// Another value, or none, forces nothing.
+fn test_colours_other_values_force_nothing() {
+    for v in ["", "24bit", "Truecolor", "8", "0", "256color"] {
+        let pol = client.policy_forced("xterm-256color", "", v, false)
+        assert(pol.depth == 2, "forced-nothing")
+    }
+    let told = client.policy_forced("xterm", "truecolor", "", false)
+    assert(told.depth == 3, "forced-nothing-colorterm")
+}
+
+// The console keeps its policy, and dumb or no TERM no colour.
+fn test_colours_forced_keeps_console_and_dumb() {
+    let pol = client.policy_forced("linux", "", "truecolor", true)
+    assert(pol.depth == 1 && pol.explicit_wide && !pol.marks && !pol.sync && !pol.shape, "forced-console-kept")
+    let dumb = client.policy_forced("dumb", "", "truecolor", false)
+    assert(dumb.depth == 0 && !dumb.sync, "forced-dumb-kept")
+    let empty = client.policy_forced("", "", "256", false)
+    assert(empty.depth == 0, "forced-empty-kept")
+}
