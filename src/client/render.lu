@@ -33,7 +33,7 @@ pub fn console_chosen(term: str, render: str) -> bool {
 // foot and Alacritty by their own names, or a name that begins with one
 // (`foot-extra`), as yew knows them.
 fn rgb_name(term: str) -> bool {
-    for name in ["xterm-ghostty", "ghostty", "xterm-kitty", "wezterm", "foot", "alacritty"] {
+    for name in ["ghostty", "xterm-kitty", "wezterm", "foot", "alacritty"] {
         if term.starts_with(name) { return true }
     }
     false
