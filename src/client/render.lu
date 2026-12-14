@@ -48,8 +48,8 @@ fn rgb_name(term: str) -> bool {
 pub fn policy_for(term: str, colorterm: str, console: bool) -> Policy {
     if console { return Policy { depth: 1, explicit_wide: true, marks: false, sync: false, shape: false } }
     var depth = 1
-    if term.contains("256color") { depth = 2 }
-    if term.contains("-direct") || rgb_name(term) { depth = 3 }
+    if term.contains("256color") || term.contains("-direct") { depth = 2 }
+    if rgb_name(term) { depth = 3 }
     if colorterm == "truecolor" || colorterm == "24bit" { depth = 3 }
     if term == "dumb" || term.len == 0 { depth = 0 }
     Policy { depth: depth, explicit_wide: false, marks: true, sync: depth > 0, shape: depth > 0 }
