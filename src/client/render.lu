@@ -55,6 +55,19 @@ pub fn policy_for(term: str, colorterm: str, console: bool) -> Policy {
     Policy { depth: depth, explicit_wide: false, marks: true, sync: depth > 0, shape: depth > 0 }
 }
 
+/// `policy_for`'s policy with its depth forced by `WARREN_COLORS`
+/// (`colors`), as yew's YEW_COLORS: `truecolor` RGB, `256` indexed, `16`
+/// sixteen, whatever TERM and COLORTERM say. Any other value, or none,
+/// forces nothing; the console policy, and `dumb` or no TERM, keep theirs.
+pub fn policy_forced(term: str, colorterm: str, colors: str, console: bool) -> Policy {
+    var pol = policy_for(term, colorterm, console)
+    if console || term == "dumb" || term.len == 0 { return pol }
+    if colors == "truecolor" { pol.depth = 3 }
+    if colors == "256" { pol.depth = 2 }
+    if colors == "16" { pol.depth = 1 }
+    pol
+}
+
 fn text(mut out: List[byte], t: str) {
     for b in t.bytes() { (mut out).push(b) }
 }
