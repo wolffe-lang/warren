@@ -214,7 +214,7 @@ environment:
 
 | policy | when | colours | wide glyphs | marks | sync, cursor shape |
 |---|---|---|---|---|---|
-| terminal | default | RGB with `COLORTERM=truecolor` or `24bit`; 256 with `TERM` naming `256color`; else 16; none for `TERM=dumb` | the glyph, then the next cell placed | sent | yes |
+| terminal | default | RGB with `COLORTERM=truecolor` or `24bit`, or with a `TERM` known to take it (below); 256 with `TERM` naming `256color`; else 16; none for `TERM=dumb` or no `TERM` | the glyph, then the next cell placed | sent | yes |
 | console | `TERM=linux` with `WARREN_RENDER` unset (PAX's console, a Linux virtual console), or `WARREN_RENDER=console` | 16 | the glyph, then a blank for its continuation | left out, later cells keep their columns | no |
 
 `WARREN_RENDER`, when set, decides either way: `console` picks the console
@@ -223,6 +223,16 @@ terminal policy even under `TERM=linux`. Since a Linux virtual console says
 `TERM=linux` as PAX's console does, the console policy is its default too
 (sixteen colours, wide glyphs placed for one cell a code point, no OSC);
 `WARREN_RENDER=terminal` keeps the terminal policy there.
+
+ssh does not carry `COLORTERM` unless both ends are set up to, so a terminal
+that says RGB only there would get sixteen colours over ssh. The client
+therefore takes RGB from `TERM` alone for the terminals known to take it: a
+name that begins `xterm-ghostty`, `ghostty`, `xterm-kitty`, `wezterm`, `foot`
+or `alacritty`, and any name with `-direct` in it (ncurses' direct-colour
+entries, such as `xterm-direct`). A `256color` name stays at 256 colours
+unless `COLORTERM` says RGB, since terminals that cannot show RGB use that
+name too; `COLORTERM=truecolor` in the client's environment still raises one
+that can, for example `ssh -t HOST 'COLORTERM=truecolor warren new -A -s main'`.
 
 Colours a policy cannot show are downsampled: RGB to the nearest of the 6x6x6
 cube or the grey ramp, and either to the nearest of the sixteen. The console
