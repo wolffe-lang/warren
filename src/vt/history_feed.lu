@@ -21,7 +21,7 @@ fn commit_primary_coordinate(mut pane: Vt, row: int) {
 fn advance_screen_coordinate(mut coordinate: LineCoordinate, screen: Screen, cols: int, row: int) {
     // The extent contains only single cells and whole wide pairs (2 + 0).
     // A one-column screen can hold a naturally wide glyph in one physical cell.
-    let cells = if cols == 1 { history_line_cells(screen, cols, row, row) } else { screen.extents[row - 1] }
+    let cells = history_line_cells(screen, cols, row, row)
     // A row that fits the next fragment (the fragment limit and the room left
     // under the 2^32 offset) is cut nowhere: history_fragment_end from cell 0
     // returns the same count, so the walk below would advance by it once.
