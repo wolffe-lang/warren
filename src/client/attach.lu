@@ -244,7 +244,7 @@ pub fn attach(target: str, create: bool) -> int {
     }
     let termname = env.get("TERM") else ""
     let console = console_chosen(termname, env.get("WARREN_RENDER") else "")
-    let pol = policy_for(termname, env.get("COLORTERM") else "", console)
+    let pol = policy_forced(termname, env.get("COLORTERM") else "", env.get("WARREN_COLORS") else "", console)
     // Bit 3: the outer terminal takes OSC 52 clipboard writes; never the
     // console. The console takes the mouse alone (bit 2), as button-event
     // tracking (`enter_bytes`); no paste or focus reports.
