@@ -5603,6 +5603,397 @@ fn row_watch_bells_counted(mut r: Rig) -> str {
     ""
 }
 
+// ---- `warren subscribe` and `warren get` (docs/CLI.md, Events) ----
+
+// A program a row runs beside it under /bin/sh (the `warren` client, or a
+// script): sh starts it in the background, its output and error in files,
+// and writes its pid to one file and, once it ends, its status to another,
+// each whole (written under a temporary name, then renamed). So the row
+// never waits on a program that does not end. `slot` is sh's (-1 once sh is
+// reaped); `why` says why sh did not start.
+struct Sub { slot: int, out: str, err: str, pid: str, status: str, why: str }
+
+// The sh text. With `piped`, the program's output goes through `head -n 1`,
+// which leaves after the first line, so the program's next write meets a
+// closed pipe.
+fn sub_script(piped: bool) -> str {
+    let head = "w=$1; o=$2; e=$3; p=$4; s=$5; shift 5; "
+    let tail = "echo $! > \"$p.new\"; mv \"$p.new\" \"$p\"; wait $!; echo $? > \"$s.new\"; mv \"$s.new\" \"$s\""
+    if piped {
+        return head + "{{ \"$w\" \"$@\" 2> \"$e\" < /dev/null & " + tail + "; }} | head -n 1 > \"$o\""
+    }
+    head + "\"$w\" \"$@\" > \"$o\" 2> \"$e\" < /dev/null & " + tail
+}
+
+// Start `program` with `words` beside the row, its files named after `leaf`.
+fn sub_start(r: Rig, leaf: str, program: str, words: List[str], piped: bool) -> Sub {
+    var s = Sub { slot: 0 - 1, out: beside(r, leaf + ".out"), err: beside(r, leaf + ".err"), pid: beside(r, leaf + ".pid"),
+        status: beside(r, leaf + ".status"), why: "" }
+    for path in [s.out, s.err, s.pid, s.status] { fs.remove(path) else |_| {} }
+    var c = process.command("/bin/sh")
+    process.push_arg(mut c, "-c")
+    process.push_arg(mut c, sub_script(piped))
+    process.push_arg(mut c, "sh")
+    for a in [program, s.out, s.err, s.pid, s.status] { process.push_arg(mut c, a) }
+    for w in words { process.push_arg(mut c, w) }
+    let ch = process.start(c) else |e| {
+        s.why = "sh did not start: {e}"
+        return s
+    }
+    s.slot = ch.slot
+    s
+}
+
+// The `warren` client run beside the row with `words`.
+fn sub_warren(r: Rig, leaf: str, words: List[str]) -> Sub {
+    sub_start(r, leaf, r.warren, words, false)
+}
+
+// A file's text; bytes that are not UTF-8 are named, not lost.
+fn file_text(path: str) -> str {
+    let b = fs.read_bytes(path) else List[byte]()
+    str_from_utf8(b) else "<not UTF-8: {hex_of(b)}>"
+}
+
+fn sub_lines(s: Sub) -> List[str] {
+    var out = List[str]()
+    for l in file_text(s.out).lines() { (mut out).push(l) }
+    out
+}
+
+fn sub_first_err(s: Sub) -> str {
+    let lines = file_text(s.err).lines()
+    if lines.len == 0 { return "" }
+    lines[0]
+}
+
+// The program's status once sh has written it (sh is then reaped), or -1
+// when `ms` pass first.
+fn sub_status(mut s: Sub, ms: int) -> int {
+    let until = now_ms() + ms
+    while true {
+        let text = file_text(s.status)
+        if text.ends_with("\n") {
+            let st = text.trim().to_int() else 0 - 1
+            if s.slot >= 0 {
+                var ch = process.Child { slot: s.slot }
+                let _w = process.wait_status(take ch) else 0 - 1
+                s.slot = 0 - 1
+            }
+            return st
+        }
+        if now_ms() >= until { return 0 - 1 }
+        time.sleep(time.millis(10))
+    }
+    0 - 1
+}
+
+// End a program the row started: SIGKILL to the pid sh recorded for it, only
+// while no status is written, then reap sh (killed too if it lingers).
+fn sub_end(mut s: Sub) {
+    if s.slot < 0 { return }
+    if !fs.exists(s.status) {
+        let pid = file_text(s.pid).trim().to_int() else 0
+        if pid > 0 { signal.send(pid, signal.kill()) else |_| {} }
+    }
+    let _st = sub_status(mut s, 5000)
+    if s.slot >= 0 {
+        var ch = process.Child { slot: s.slot }
+        process.kill(mut ch) else |_| {}
+        let _w = process.wait_status(take ch) else 0 - 1
+        s.slot = 0 - 1
+    }
+}
+
+// "" once the program's output holds the line `want`; else why not: the
+// status and first error line of a program that ended first, or what it
+// printed in `ms`.
+fn sub_until(mut s: Sub, want: str, ms: int) -> str {
+    if s.why.len > 0 { return s.why }
+    let until = now_ms() + ms
+    while now_ms() < until {
+        for l in sub_lines(s) {
+            if l == want { return "" }
+        }
+        if fs.exists(s.status) {
+            for l in sub_lines(s) {
+                if l == want { return "" }
+            }
+            let st = sub_status(mut s, 1000)
+            return "no '{want}' (exit {st}: {sub_first_err(s)})"
+        }
+        time.sleep(time.millis(10))
+    }
+    "no '{want}' in {ms} ms:{joined(sub_lines(s))}"
+}
+
+// "" when the program ended with `status` (within 5 s) and wrote exactly
+// `err` on standard error; else what it did.
+fn sub_ended(mut s: Sub, status: int, err: str) -> str {
+    let st = sub_status(mut s, 5000)
+    let got = file_text(s.err)
+    if st == status && got == err { return "" }
+    if st < 0 { return "did not end in 5 s (expected {status}, '{err.trim()}'):{joined(sub_lines(s))}" }
+    "exit {st} '{got.trim()}', expected {status} '{err.trim()}'"
+}
+
+// A record as `--json` prints it (docs/CLI.md): the fields in their order,
+// an id given as "" written null, and `text` (escaped as VALUE is) in a JSON
+// string, where only a backslash and a quote need escaping.
+fn json_record(kind: str, what: str, s: str, t: str, p: str, c: str, n: int, text: str) -> str {
+    let quoted = text.replace("\\", "\\\\").replace("\"", "\\\"")
+    "{{\"schema\":1,\"kind\":\"{kind}\",\"what\":\"{what}\",\"session\":{json_id(s)},\"tab\":{json_id(t)},\"pane\":{json_id(p)},\"client\":{json_id(c)},\"number\":{n},\"text\":\"{quoted}\"}}"
+}
+
+fn json_id(id: str) -> str {
+    if id.len == 0 { return "null" }
+    "\"" + id + "\""
+}
+
+// `line` or `json`, as the row's form asks.
+fn form(json: bool, line: str, j: str) -> str {
+    if json { return j }
+    line
+}
+
+// Bytes from hexadecimal digits (two a byte).
+fn bytes_of_hex(text: str) -> List[byte] {
+    var out = List[byte]()
+    let b = text.bytes()
+    var i = 0
+    while i + 1 < b.len {
+        (mut out).push((hex_digit(b[i] as int) * 16 + hex_digit(b[i + 1] as int)) as byte)
+        i += 2
+    }
+    out
+}
+
+fn hex_digit(c: int) -> int {
+    if c >= 48 && c <= 57 { return c - 48 }
+    if c >= 97 && c <= 102 { return c - 87 }
+    if c >= 65 && c <= 70 { return c - 55 }
+    0
+}
+
+// One frame read whole from a stub's connection (its six-byte header and
+// payload), or none at the end of the stream, an error or the deadline.
+fn frame_from(mut s: net.Socket) -> List[byte] {
+    var got = List[byte]()
+    var want = 6
+    while got.len < want {
+        let part = net.read_bytes(mut s, want - got.len) else { return List[byte]() }
+        if part.len == 0 { return List[byte]() }
+        for b in part { (mut got).push(b) }
+        if got.len == 6 && want == 6 { want = 6 + le4(got, 0) }
+    }
+    got
+}
+
+fn stub_send(mut s: net.Socket, version: int, kind: int, payload: List[byte]) {
+    let r = proto.encode_in(version, kind, 0, payload)
+    if r.code != 0 {
+        print("STUB could not encode type {kind}: {r.code}")
+        return
+    }
+    net.write_bytes(mut s, r.bytes) else |e| { print("STUB write type {kind}: {e}") }
+}
+
+// The text of the stub's title event: one byte or sequence of each class
+// the escaping names (docs/CLI.md): a backslash, a space, a letter, C0 bytes
+// (NUL, tab, newline, ESC, 0x1f), DEL, four C1 controls as UTF-8 (U+0080,
+// U+009B, U+009D, U+009F), characters that stay as they are (U+00A0, é, €,
+// U+1F43A), and bytes that are not UTF-8: a lone continuation, FF, an
+// overlong C0 AF, a surrogate ED A0 80, F4 90 80 80 (past U+10FFFF), E2 82
+// cut short by `z`, a quote, and C3 cut short by the end.
+fn stub_title_hex() -> str {
+    "5c2041" + "00090a1b1f" + "7f" + "c280c29bc29dc29f" + "c2a0c3a9e282acf09f90ba" + "80ff" + "c0af" + "eda080" +
+        "f4908080" + "e2827a" + "22" + "c3"
+}
+
+// That text as a record's VALUE writes it: hand-written from the rule.
+fn stub_title_escaped() -> str {
+    "\\\\ A\\x00\\x09\\x0a\\x1b\\x1f\\x7f\\xc2\\x80\\xc2\\x9b\\xc2\\x9d\\xc2\\x9f\u{a0}\u{e9}\u{20ac}\u{1f43a}" +
+        "\\x80\\xff\\xc0\\xaf\\xed\\xa0\\x80\\xf4\\x90\\x80\\x80\\xe2\\x82z\"\\xc3"
+}
+
+// One connection to the stub peer.
+fn stub_serve(mut s: net.Socket, mode: str) {
+    let hello = frame_from(mut s)
+    if hello.len < 15 || (hello[4] as int) != 1 {
+        print("STUB no HELLO ({hello.len} bytes)")
+        return
+    }
+    let low = (hello[10] as int) + (hello[11] as int) * 256
+    let high = (hello[12] as int) + (hello[13] as int) * 256
+    let role = hello[14] as int
+    print("HELLO versions {low} to {high} role {role}")
+    if mode == "v1" {
+        if low > 1 {
+            // REFUSE version as the version 1 server sent it (src/server/loop.lu
+            // before version 2: terminal(130, 1, "no common protocol
+            // version"), framed by version 1's encode): byte for byte.
+            let refuse = bytes_of_hex("1e000000" + "82" + "00" + "0100" + "1a00" +
+                "6e6f20636f6d6d6f6e2070726f746f636f6c2076657273696f6e")
+            net.write_bytes(mut s, refuse) else |e| { print("STUB write REFUSE: {e}") }
+            print("STUB sent REFUSE version")
+            return
+        }
+        // A version 1 command HELLO: version 1's WELCOME, then wait for the
+        // peer to close (it sends no COMMAND).
+        var w = List[byte]()
+        proto.put(mut w, 1, 2)
+        proto.put(mut w, 2, 4)
+        proto.put(mut w, 4242, 4)
+        proto.put_text(mut w, "")
+        proto.put_text(mut w, "0.0.7")
+        stub_send(mut s, 1, 129, w)
+        let after = frame_from(mut s)
+        print("STUB after WELCOME 1: {after.len} bytes")
+        return
+    }
+    var events = 2047
+    if mode == "few" { events = 2047 - 512 }
+    var w = List[byte]()
+    proto.put(mut w, 2, 2)
+    proto.put(mut w, 5, 4)
+    proto.put(mut w, 4242, 4)
+    proto.put_text(mut w, "")
+    proto.put_text(mut w, "0.0.8")
+    proto.put(mut w, events, 4)
+    stub_send(mut s, 2, 129, w)
+    let sub = frame_from(mut s)
+    if sub.len < 6 || (sub[4] as int) != proto.MSG_SUBSCRIBE {
+        print("STUB no SUBSCRIBE ({sub.len} bytes)")
+        return
+    }
+    let got = proto.read_subscribe(sub[6..sub.len])
+    print("SUBSCRIBE id {got.id} kinds {got.kinds} target '{got.target}' initial {got.initial}")
+    if mode == "few" { return }
+    var reply = List[byte]()
+    proto.put(mut reply, got.id, 4)
+    proto.put(mut reply, 0, 1)
+    proto.put_bytes(mut reply, List[byte]())
+    proto.put_bytes(mut reply, List[byte]())
+    stub_send(mut s, 2, 136, reply)
+    stub_send(mut s, 2, proto.MSG_EVENT, proto.event_payload(5, 1, 1, 1, 1, 0, 0, bytes_of_hex(stub_title_hex())))
+    stub_send(mut s, 2, proto.MSG_EVENT, proto.event_payload(6, 1, 1, 1, 1, 0, 2, "/tmp/a b\\c".bytes()))
+    stub_send(mut s, 2, proto.MSG_EVENT, proto.event_payload(1, 2, 1, 0, 0, 0, 0, bytes_of_hex("77ff7a")))
+    stub_send(mut s, 2, proto.MSG_EVENT, proto.event_payload(11, 1, 0, 0, 0, 0, 7, List[byte]()))
+    stub_send(mut s, 2, proto.MSG_EVENT, proto.event_payload(7, 1, 1, 1, 1, 0, 2, List[byte]()))
+    var bye = List[byte]()
+    proto.put(mut bye, 3, 2)
+    proto.put_text(mut bye, "server stopping")
+    stub_send(mut s, 2, 135, bye)
+    print("STUB sent events and BYE 3")
+}
+
+// The stub peer the subscribe rows dial in place of a server (`--stub-peer
+// DIR MODE`): it listens on DIR/default and serves at most two connections,
+// one at a time, for at most 20 s, printing what each sent. `v1`: a version
+// 1 server's answers byte for byte (REFUSE version to a HELLO that names no
+// version 1; to one that does, version 1's WELCOME naming server version
+// 0.0.7). `events`: a version 2 server listing every kind, which answers
+// SUBSCRIBE with REPLY 0, then sends events whose text holds bytes no server
+// of this version makes, then BYE server-stopping. `few`: a version 2
+// server whose WELCOME lists every kind but layout (10).
+fn stub_peer(dir: str, mode: str) -> int {
+    fs.create_dir_all(dir) else |_| {}
+    let path = dir + "/default"
+    fs.remove(path) else |_| {}
+    var l = unix.listen(path) else |e| {
+        print("STUB listen-{e}")
+        return 1
+    }
+    print("STUB listening {mode}")
+    let until = now_ms() + 20000
+    var served = 0
+    while served < 2 && now_ms() < until {
+        net.set_listener_deadline(mut l, until - now_ms()) else |_| {}
+        var s = net.accept(mut l) else { break }
+        net.set_deadline(mut s, 3000) else |_| {}
+        stub_serve(mut s, mode)
+        net.close(take s) else |_| {}
+        served += 1
+    }
+    net.close_listener(take l) else |_| {}
+    print("STUB served {served}")
+    0
+}
+
+// A stub peer started for a row: its process and the file its lines go to.
+struct Stub { slot: int, log: str, why: str }
+
+fn stub_start(r: Rig, mode: str) -> Stub {
+    let log = beside(r, "stub-" + mode)
+    fs.remove_dir_all(r.dir) else |_| {}
+    env.set("WARREN_RUNTIME_DIR", r.dir) else { return Stub { slot: 0 - 1, log: log, why: "env" } }
+    var c = process.command(self_path())
+    process.push_arg(mut c, "--stub-peer")
+    process.push_arg(mut c, r.dir)
+    process.push_arg(mut c, mode)
+    let f = fs.create(log) else |e| { return Stub { slot: 0 - 1, log: log, why: "log-{e}" } }
+    process.set_stdout(mut c, f)
+    let ch = process.start(c) else |e| { return Stub { slot: 0 - 1, log: log, why: "stub-start-{e}" } }
+    if !until_file(socket(r), 5000) {
+        var gone = process.Child { slot: ch.slot }
+        process.kill(mut gone) else |_| {}
+        let _w = process.wait_status(take gone) else 0 - 1
+        return Stub { slot: 0 - 1, log: log, why: "the stub made no socket: " + file_text(log).trim() }
+    }
+    Stub { slot: ch.slot, log: log, why: "" }
+}
+
+// End the stub (it may be waiting for a connection that will not come) and
+// return what it printed.
+fn stub_end(mut st: Stub) -> str {
+    if st.slot >= 0 {
+        var ch = process.Child { slot: st.slot }
+        process.kill(mut ch) else |_| {}
+        let _w = process.wait_status(take ch) else 0 - 1
+        st.slot = 0 - 1
+    }
+    file_text(st.log)
+}
+
+// Whether the stub's log holds `line`.
+fn stub_has(log: str, line: str) -> bool {
+    for l in log.lines() {
+        if l == line { return true }
+    }
+    false
+}
+
+// The client id a WELCOME names, read from an attach's first message (-1
+// when that is not a WELCOME).
+fn welcome_client(mut p: client.Peer) -> int {
+    let m = client.next(mut p, 3000)
+    if m.kind != 129 { return 0 - 1 }
+    le4(m.body, 2)
+}
+
+// The usage's first line, which `warren` prints for a verb it does not know.
+fn usage_first() -> str {
+    "usage: warren                      attach, starting the server and session if needed"
+}
+
+// "" when the program ended with `status` (within 5 s) and wrote exactly
+// `err` on standard error; else what it did, its first error line.
+fn sub_check(mut s: Sub, label: str, status: int, err: str) -> str {
+    let st = sub_status(mut s, 5000)
+    let got = file_text(s.err)
+    if st == status && got == err { return "" }
+    let first = if err.lines().len > 0 then err.lines()[0] else ""
+    if st < 0 { return "{label}: did not end in 5 s (expected exit {status}: {first}):{joined(sub_lines(s))}" }
+    "{label}: exit {st}: {sub_first_err(s)}; expected exit {status}: {first}"
+}
+
+// One record, as the line or the object the row's form asks.
+fn sub_record(mut s: Sub, json: bool, line: str, j: str, after: str) -> str {
+    let w = sub_until(mut s, form(json, line, j), 5000)
+    if w.len > 0 { return "after {after}: {w}" }
+    ""
+}
+
 fn run_row(warren: str, name: str) -> str {
     var r = rig(warren, name)
     fresh_state(name)
@@ -5934,8 +6325,103 @@ fn self_path() -> str {
     here + "/" + a0
 }
 
+// The pane-side helper for subscribe-escapes and get-fields: its terminal
+// raw (so a newline it writes stays one byte), it sets its title to HEX's
+// bytes with OSC 2, then waits for its terminal to hang up.
+fn title_hex(hex: str) -> int {
+    let was = term.mode(fs.stdin()) else { return 1 }
+    term.set_mode(fs.stdin(), term.raw_bytes(was)) else { return 1 }
+    var b = List[byte]()
+    for c in "\u{1b}]2;".bytes() { (mut b).push(c) }
+    for c in bytes_of_hex(hex) { (mut b).push(c) }
+    (mut b).push(7 as byte)
+    var out = fs.stdout()
+    fs.write_chunk(mut out, b) else { return 1 }
+    var tty = fs.stdin()
+    while true {
+        let got = fs.read_chunk(mut tty, 256) else { break }
+        if got.len == 0 { break }
+    }
+    0
+}
+
+// The pane-side helper for subscribe-ready-then-get and titlebar-example:
+// each line typed into its terminal becomes its title (OSC 2); it ends when
+// its terminal hangs up.
+fn title_lines() -> int {
+    var tty = fs.stdin()
+    var out = fs.stdout()
+    var line = List[byte]()
+    while true {
+        let got = fs.read_chunk(mut tty, 256) else { break }
+        if got.len == 0 { break }
+        for c in got {
+            if c == 10 as byte || c == 13 as byte {
+                var b = List[byte]()
+                for x in "\u{1b}]2;".bytes() { (mut b).push(x) }
+                for x in line { (mut b).push(x) }
+                (mut b).push(7 as byte)
+                fs.write_chunk(mut out, b) else { return 1 }
+                (mut line).reset()
+            } else {
+                (mut line).push(c)
+            }
+        }
+    }
+    0
+}
+
+// The pane-side helper for subscribe-slow-reader: its terminal raw, it waits
+// for the file GO, then sets 40 titles of about 4,000 bytes each 20 ms apart
+// (each an event of its own, together more than a pipe holds, so that a
+// reader that stops reading blocks the client), then the 100,000 titles n0
+// to n99999 as fast as it can, then writes the file DONE; it ends when its
+// terminal hangs up.
+fn flood_titles(go: str, done: str) -> int {
+    let was = term.mode(fs.stdin()) else { return 1 }
+    term.set_mode(fs.stdin(), term.raw_bytes(was)) else { return 1 }
+    while !fs.exists(go) { time.sleep(time.millis(10)) }
+    var out = fs.stdout()
+    var k = 0
+    while k < 40 {
+        var b = List[byte]()
+        for c in "\u{1b}]2;b{k}-".bytes() { (mut b).push(c) }
+        var i = 0
+        while i < 3990 {
+            (mut b).push(120 as byte)
+            i += 1
+        }
+        (mut b).push(7 as byte)
+        fs.write_chunk(mut out, b) else { return 1 }
+        time.sleep(time.millis(20))
+        k += 1
+    }
+    var n = 0
+    while n < 100000 {
+        var b = List[byte]()
+        var j = 0
+        while j < 1000 && n < 100000 {
+            for c in "\u{1b}]2;n{n}\u{7}".bytes() { (mut b).push(c) }
+            n += 1
+            j += 1
+        }
+        fs.write_chunk(mut out, b) else { return 1 }
+    }
+    fs.write_text(done, "done\n") else { return 1 }
+    var tty = fs.stdin()
+    while true {
+        let got = fs.read_chunk(mut tty, 256) else { break }
+        if got.len == 0 { break }
+    }
+    0
+}
+
 fn main() -> int {
     let args = env.args()
+    if args.len == 2 && args[0] == "--title-hex" { return title_hex(args[1]) }
+    if args.len == 1 && args[0] == "--title-lines" { return title_lines() }
+    if args.len == 3 && args[0] == "--title-flood" { return flood_titles(args[1], args[2]) }
+    if args.len == 3 && args[0] == "--stub-peer" { return stub_peer(args[1], args[2]) }
     if args.len == 1 && args[0] == "--print-proc" { return print_proc() }
     if args.len == 1 && args[0] == "--print-env" { return print_env() }
     if args.len == 1 && args[0] == "--title-quotes" { return title_quotes() }
