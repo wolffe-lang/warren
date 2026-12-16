@@ -6389,6 +6389,59 @@ fn row_subscribe_ends(mut r: Rig) -> str {
     ""
 }
 
+// The rule that keeps a script from missing a change (docs/CLI.md): a
+// change made right after `ready` is printed as a record, and a `get` run
+// after `ready` never reads a value older than a record already printed.
+// Two hundred drives, each with a new subscriber: its `ready`, then the
+// pane's title set to d-N, then `warren get -t p1 title`.
+fn row_subscribe_ready_then_get(mut r: Rig) -> str {
+    let why = start_server(mut r, self_path() + " --title-lines")
+    if why.len > 0 { return why }
+    var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_kind(mut a, 131, 5000) { return "no first image" }
+    var by_get = 0
+    var record_first = 0
+    var i = 0
+    while i < 200 {
+        var s = sub_warren(r, "sub", split_words("subscribe -t work title"))
+        let d = ready_then_get(r, mut s, i)
+        sub_end(mut s)
+        if d.len > 1 { return "drive {i}: {d}" }
+        if d == "g" || d == "b" { by_get += 1 }
+        if d == "b" { record_first += 1 }
+        i += 1
+    }
+    print("MEASURE subscribe-ready-then-get drives=200 get-read-the-change={by_get} record-printed-before-get={record_first}")
+    client.hang_up(mut a)
+    ""
+}
+
+// One drive: "" when get read the title before the change and the record
+// came after, "g" when get read the change, "b" when the record was printed
+// before get ran (and get read the change); else why not.
+fn ready_then_get(r: Rig, mut s: Sub, i: int) -> str {
+    let ready = sub_until(mut s, "ready - - now", 5000)
+    if ready.len > 0 { return ready }
+    let t = typed(r, "p1", "d-{i}")
+    if t.len > 0 { return t }
+    let record = "title p1 s1 d-{i}"
+    var before = false
+    for l in sub_lines(s) {
+        if l == record { before = true }
+    }
+    let g = run_client(r, split_words("get -t p1 title"))
+    if g.status != 0 { return "get: exit {g.status}: {g.err.trim()}" }
+    let now = "d-{i}\n"
+    let old = if i == 0 then "\n" else "d-{i - 1}\n"
+    if g.out != now && g.out != old { return "get printed '{g.out.trim()}', neither d-{i} nor the title before it" }
+    if before && g.out != now { return "the record of d-{i} was printed before get ran, and get read '{g.out.trim()}'" }
+    let w = sub_until(mut s, record, 3000)
+    if w.len > 0 { return "no record of d-{i}, a change made after ready (get read '{g.out.trim()}'): {w}" }
+    if before { return "b" }
+    if g.out == now { return "g" }
+    ""
+}
+
 fn run_row(warren: str, name: str) -> str {
     var r = rig(warren, name)
     fresh_state(name)
@@ -6504,6 +6557,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "subscribe-json" { why = row_subscribe_json(mut r) }
     else if name == "subscribe-escapes" { why = row_subscribe_escapes(mut r) }
     else if name == "subscribe-ends" { why = row_subscribe_ends(mut r) }
+    else if name == "subscribe-ready-then-get" { why = row_subscribe_ready_then_get(mut r) }
     else if name == "runtime-dir-run-user" { why = row_runtime_dir_run_user(r) }
     else if name == "split-runs-command" { why = row_split_runs_command(mut r) }
     else if name == "split-prints-new-id" { why = row_split_prints_new_id(mut r) }
@@ -6535,7 +6589,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes subscribe-ends".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes subscribe-ends subscribe-ready-then-get".split(" ") {
         (mut x).push(n)
     }
     x
