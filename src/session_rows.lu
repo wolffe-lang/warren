@@ -2333,9 +2333,41 @@ fn saved_leaves(path: str) -> int {
 // state directory's `warren/sessions`, at 0600 in directories made at 0700,
 // with no temp file left, its text `layout save`'s with the session's table
 // (its name, start directory and size).
+// What a failed wait for a saved session prints after its reason, to tell a
+// save never attempted from one that failed or wrote other text: how long it
+// waited, what the sessions directory holds, and the server's trace lines
+// about saving (each pass that wrote, and each `not saved` with its cause).
+fn saved_evidence(trace: str, waited: int) -> str {
+    var t = " | waited {waited} ms"
+    let dir = (env.get("XDG_STATE_HOME") else "") + "/warren/sessions"
+    let names = fs.read_dir(dir) else |e| { return t + " | {dir}: {e}" + saved_trace(trace) }
+    t = t + " | {dir} holds"
+    if names.len == 0 { t = t + " nothing" }
+    for n in names {
+        let size = fs.read_text(dir + "/" + n) else ""
+        t = t + " {n} ({size.len} bytes)"
+    }
+    t + saved_trace(trace)
+}
+
+// The server trace's lines about saving, joined.
+fn saved_trace(trace: str) -> str {
+    var t = " | trace:"
+    var n = 0
+    for line in trace_lines(trace) {
+        if line.contains("saved") || line.contains("stopping") {
+            t = t + " " + line + ";"
+            n += 1
+        }
+    }
+    if n == 0 { t = t + " no line about saving" }
+    t
+}
+
 fn row_saved_on_change(mut r: Rig) -> str {
     let layouts = layout_home(r)
-    let why = start_server(mut r, "/bin/sh")
+    let trace = beside(r, "trace")
+    let why = start_traced(mut r, "/bin/sh", 60000, trace)
     if why.len > 0 { return why }
     var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
     if !client.until_text(mut a, "$", 5000) { return "no prompt: " + client.screen_text(a) }
@@ -2346,9 +2378,10 @@ fn row_saved_on_change(mut r: Rig) -> str {
     let text = fs.read_text(layouts + "/cmp.toml") else |e| { return "the layout did not read: {e}" }
     let want = with_session_table(text, "work", env.cwd() else "/", 80, 24)
     let path = state_file("work")
+    let began = now_ms()
     let w = until_saved_text(path, want, 3000)
     client.hang_up(mut a)
-    if w.len > 0 { return w }
+    if w.len > 0 { return w + saved_evidence(trace, now_ms() - began) }
     let info = fs.stat(path) else |e| { return "stat: {e}" }
     if info.mode % 512 != 384 { return "the file's mode is {info.mode % 512}, not 384 (0600)" }
     let state = env.get("XDG_STATE_HOME") else ""
