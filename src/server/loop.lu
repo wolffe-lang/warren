@@ -106,6 +106,12 @@ pub struct Server {
     // earliest time the next saving pass may run (SAVE_MS after the last).
     save_due: bool,
     save_next: int,
+    // The watchers (docs/SERVER.md section 9), made at start and reused; the
+    // ring of panes that left, which they read; and a count that moves at
+    // every change a watcher could be owed.
+    watchers: List[Watcher],
+    ring: Ring,
+    change: int,
 }
 
 fn now_ns() -> int {
@@ -180,6 +186,8 @@ fn close_conn(mut s: Server, index: int, why: str) {
     trace(s, "conn {index} wrote {s.conns[index].written} bytes in {s.conns[index].writes} writes over {s.turns - s.conns[index].first_turn} turns")
     trace(s, "conn {index} closed: {why}")
     if s.reply_conn == index { release_reply(mut s) }
+    let w = watcher_of(s, index)
+    if w >= 0 { s.watchers[w].conn = 0 - 1 }
 }
 
 // The reply buffer is free: its bytes stay (the storage is kept), and the
@@ -229,10 +237,14 @@ fn refuse_waiter(mut s: Server, index: int) {
     let ok = send(mut s.conns[index], 136, reply_payload(id, cmd.EXIT_REFUSED, "",
         "warren: {verb}: waited {s.reply_wait_ms} ms for the server's reply buffer, which another reply held\n"))
     trace(s, "conn {index} gave up waiting for the reply buffer")
-    s.conns[index].sent_kind = 136
-    s.conns[index].sent_code = cmd.EXIT_REFUSED
-    s.conns[index].phase = DRAINING
-    s.conns[index].deadline = now_ns() + DRAIN_MS * 1000000
+    if s.conns[index].phase == WATCHING {
+        s.conns[index].deadline = 0
+    } else {
+        s.conns[index].sent_kind = 136
+        s.conns[index].sent_code = cmd.EXIT_REFUSED
+        s.conns[index].phase = DRAINING
+        s.conns[index].deadline = now_ns() + DRAIN_MS * 1000000
+    }
     if !ok { close_conn(mut s, index, "the REPLY to {verb} could not be queued") }
 }
 
@@ -265,6 +277,7 @@ fn phase_name(phase: int) -> str {
     if phase == ATTACHED { return "attached" }
     if phase == COMMANDING { return "waiting for its COMMAND" }
     if phase == DRAINING { return "draining" }
+    if phase == WATCHING { return "watching" }
     "closed"
 }
 
@@ -347,6 +360,13 @@ fn after_write(mut s: Server, index: int) {
         s.conns[index].image_end = 0 - 1
     }
     refill_reply(mut s, index)
+    // A watcher's reply is written whole: the buffer is free, and its next
+    // message, held meanwhile, is read.
+    if s.conns[index].phase == WATCHING && holds_reply(s, index) && s.reply_len > 0 && s.reply_off >= s.reply_len &&
+        queued(s.conns[index]) == 0 {
+        release_reply(mut s)
+        s.again = true
+    }
     if s.conns[index].phase == DRAINING && queued(s.conns[index]) == 0 {
         close_conn(mut s, index, "{sent_name(s.conns[index].sent_kind, s.conns[index].sent_code)} sent")
         return
@@ -3091,10 +3111,15 @@ fn command_message(mut s: Server, index: int, kind: int, body: List[byte]) {
         trace(s, "conn {index} REPLY {wire.len} bytes, from the reply buffer")
     }
     trace(s, "memory projected {projected(s, 0)}, reply buffer {s.reply.len}")
-    s.conns[index].sent_kind = 136
-    s.conns[index].sent_code = status
-    s.conns[index].phase = DRAINING
-    s.conns[index].deadline = now_ns() + DRAIN_MS * 1000000
+    if s.conns[index].phase == WATCHING {
+        // A watcher stays for its next COMMAND or SUBSCRIBE.
+        s.conns[index].deadline = 0
+    } else {
+        s.conns[index].sent_kind = 136
+        s.conns[index].sent_code = status
+        s.conns[index].phase = DRAINING
+        s.conns[index].deadline = now_ns() + DRAIN_MS * 1000000
+    }
     if !ok { close_conn(mut s, index, "the REPLY to {verb} could not be queued") }
     if s.conns[index].stop_after || (!ok && v.kind == cmd.VERB_KILL_SERVER) { begin_stop(mut s, "kill-server") }
     if s.stop_owed {
@@ -3116,15 +3141,18 @@ fn message(mut s: Server, index: int, kind: int, body: List[byte]) {
             close_conn(mut s, index, "a HELLO whose magic or versions cannot be read (code {v.code})")
             return
         }
-        if v.minimum > 1 || v.maximum < 1 {
+        // Versions 1 and 2, the highest both name (PROTOCOL.md sections 1
+        // and 7); REFUSE version is encoded as section 1 fixes it.
+        let chosen = proto.negotiate(1, proto.VERSION_MAX, body)
+        if chosen.code == proto.VERSION {
             terminal(mut s, index, 130, 1, "no common protocol version")
             return
         }
-        let invalid = proto.validate(1, body)
-        if invalid != 0 {
-            close_conn(mut s, index, "a malformed HELLO (code {invalid})")
+        if chosen.code != 0 {
+            close_conn(mut s, index, "a malformed HELLO (code {chosen.code})")
             return
         }
+        s.conns[index].version = chosen.version
         var j = 0
         for b in body {
             if j < s.conns[index].hello.len { s.conns[index].hello[j] = b } else { (mut s.conns[index].hello).push(b) }
@@ -3138,7 +3166,7 @@ fn message(mut s: Server, index: int, kind: int, body: List[byte]) {
         }
         return
     }
-    if proto.validate(kind, body) != 0 {
+    if proto.validate_in(s.conns[index].version, kind, body) != 0 {
         protocol_error(mut s, index, "malformed message")
         return
     }
@@ -3150,12 +3178,16 @@ fn message(mut s: Server, index: int, kind: int, body: List[byte]) {
         attached_message(mut s, index, kind, body)
     } else if phase == COMMANDING {
         command_message(mut s, index, kind, body)
+    } else if phase == WATCHING {
+        watch_message(mut s, index, kind, body)
     }
 }
 
 /// Parse at most PARSE_BUDGET bytes of complete frames already received;
 /// an action waiting for a pane slot holds the client's later input.
 fn parse(mut s: Server, index: int) {
+    // A watcher's next message waits while its reply is in the reply buffer.
+    if s.conns[index].phase == WATCHING && holds_reply(s, index) { return }
     var spent = 0
     while s.conns[index].live && spent < PARSE_BUDGET && !s.conns[index].hello_ready && !s.conns[index].command_ready &&
         s.conns[index].pending == 0 {
@@ -4078,7 +4110,7 @@ fn layout_save_from_line(mut s: Server, index: int, word: str) {
 // ---- HELLO, after the frame that carried it ----
 
 fn welcome_conn(mut s: Server, index: int, session: str) -> bool {
-    send(mut s.conns[index], 129, welcome(s.conns[index].id, s.pid, session, s.version))
+    send(mut s.conns[index], 129, welcome_in(s.conns[index].version, s.conns[index].id, s.pid, session, s.version))
 }
 
 /// What a name may hold: compared as bytes, it may not be empty or hold
@@ -4313,6 +4345,26 @@ fn hello(mut s: Server, index: int) {
         close_conn(mut s, index, "a peer of uid {peer.uid}, not {s.uid}")
         return
     }
+    if h.role == proto.ROLE_WATCH {
+        s.conns[index].hello_ready = false
+        let w = free_watcher(s)
+        if w < 0 {
+            terminal(mut s, index, 130, 7, "resource limit: at most {MAX_WATCHERS} watchers")
+            return
+        }
+        s.conns[index].read_on = true
+        if !welcome_conn(mut s, index, "") {
+            close_conn(mut s, index, "the WELCOME could not be queued")
+            return
+        }
+        admit_watcher(mut s, w, index)
+        s.conns[index].phase = WATCHING
+        s.conns[index].deadline = 0
+        trace(s, "conn {index}: watching")
+        trace(s, "conn {index}: watcher own bytes {watcher_bytes(s.watchers[w])}")
+        flush(mut s, index)
+        return
+    }
     if h.role == 2 {
         s.conns[index].hello_ready = false
         s.conns[index].read_on = true
@@ -4390,6 +4442,102 @@ fn hello(mut s: Server, index: int) {
         tell(mut s, index, "warren.toml{at}: {s.settings.why}")
     }
     flush(mut s, index)
+}
+
+// ---- watchers (protocol version 2, docs/SERVER.md section 9) ----
+
+// Whether connection `index` holds the reply buffer.
+fn holds_reply(s: Server, index: int) -> bool {
+    s.reply_conn == index && s.reply_gen == s.conns[index].gen
+}
+
+// The watcher serving connection `index`, or -1.
+fn watcher_of(s: Server, index: int) -> int {
+    var w = 0
+    while w < s.watchers.len {
+        if s.watchers[w].conn == index && s.watchers[w].gen == s.conns[index].gen { return w }
+        w += 1
+    }
+    0 - 1
+}
+
+// A free watcher, or -1 when MAX_WATCHERS are held.
+fn free_watcher(s: Server) -> int {
+    var w = 0
+    while w < s.watchers.len {
+        let c = s.watchers[w].conn
+        if c < 0 || !s.conns[c].live || s.conns[c].gen != s.watchers[w].gen { return w }
+        w += 1
+    }
+    0 - 1
+}
+
+// Watcher `w` serves connection `index` from now: nothing subscribed, nothing
+// sent, the ring read to its end.
+fn admit_watcher(mut s: Server, w: int, index: int) {
+    s.watchers[w].conn = index
+    s.watchers[w].gen = s.conns[index].gen
+    s.watchers[w].kinds = 0
+    s.watchers[w].session = 0
+    s.watchers[w].seen = 0 - 1
+    s.watchers[w].read = s.ring.next
+    forget_sent(mut s.watchers[w])
+}
+
+// One message on a watch connection: COMMAND and PING as a command
+// connection's, SUBSCRIBE; anything else is a protocol error.
+fn watch_message(mut s: Server, index: int, kind: int, body: List[byte]) {
+    if kind == 11 || kind == 12 {
+        command_message(mut s, index, kind, body)
+        return
+    }
+    if kind == proto.MSG_SUBSCRIBE {
+        subscribe(mut s, index, body)
+        return
+    }
+    protocol_error(mut s, index, "wrong role")
+}
+
+// The first kind of `kinds` this server does not report, or 0.
+fn unlisted_kind(kinds: int) -> int {
+    var k = 1
+    while k <= 32 {
+        let bit = kind_bit(k)
+        if kinds & bit != 0 && WATCH_KINDS & bit == 0 { return k }
+        k += 1
+    }
+    0
+}
+
+// A SUBSCRIBE: every kind must be one this server lists and the target must
+// lead somewhere, else REPLY 1 names the first fault and nothing changes.
+// Accepted, it replaces the subscription, then REPLY 0.
+fn subscribe(mut s: Server, index: int, body: List[byte]) {
+    let sub = proto.read_subscribe(body)
+    let w = watcher_of(s, index)
+    if sub.code != 0 || w < 0 {
+        protocol_error(mut s, index, "malformed SUBSCRIBE")
+        return
+    }
+    var why = ""
+    let unlisted = unlisted_kind(sub.kinds)
+    if unlisted > 0 { why = "kind {unlisted} is not one this server reports" }
+    var target = 0
+    if why.len == 0 && sub.target.len > 0 {
+        let r = cmd.resolve(snapshot(s), sub.target, 0)
+        if r.ok { target = r.session } else { why = "{r.why}: {sub.target}" }
+    }
+    if why.len > 0 {
+        trace(s, "conn {index}: SUBSCRIBE refused: {why}")
+        let refused = send(mut s.conns[index], 136, reply_payload(sub.id, 1, "", "warren: subscribe: {why}\n"))
+        if !refused { close_conn(mut s, index, "the REPLY to SUBSCRIBE could not be queued") }
+        return
+    }
+    s.watchers[w].kinds = sub.kinds
+    s.watchers[w].session = target
+    trace(s, "conn {index}: SUBSCRIBE kinds {sub.kinds}")
+    let ok = send(mut s.conns[index], 136, reply_payload(sub.id, 0, "", ""))
+    if !ok { close_conn(mut s, index, "the REPLY to SUBSCRIBE could not be queued") }
 }
 
 fn shell_argv() -> List[str] {
@@ -5097,6 +5245,7 @@ pub fn serve() -> int {
         budget: budget, uid: env.euid() else 0 - 1,
         peer_unreadable: (env.get("WARREN_PEER_CREDENTIALS") else "") == "unreadable", inherited: inherited, keys: keys,
         clock_hour: 0, clock_minute: 0, clock_next: 0, host_name: host, save_due: false, save_next: 0,
+        watchers: watcher_pool(), ring: new_ring(), change: 0,
     }
     read_clock(mut s)
     // Saved sessions are made before the socket is there: the first client
