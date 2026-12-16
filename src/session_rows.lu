@@ -5172,8 +5172,9 @@ fn row_watch_pane_lifecycle(mut r: Rig) -> str {
 }
 
 // Every other kind once: a title, a directory, a bell, a split's layout and
-// focus, a tab made, renamed and selected, activity in a tab not shown, a
-// client attached and detached, and a session ended.
+// pane, a focus moved, a tab made, renamed and selected, activity in a tab not
+// shown, a client attached and detached, and a session ended. A verb that does
+// not move the focus or the active tab sends no event of them.
 fn row_watch_kinds(mut r: Rig) -> str {
     let why = start_server(mut r, "/bin/sh")
     if why.len > 0 { return why }
@@ -5198,23 +5199,40 @@ fn row_watch_kinds(mut r: Rig) -> str {
     let b1 = lines_until(mut w, "bell:1 ", " p2 ", 5000)
     let mb = missing(b1, "bell:1 ", " p2 c0 n", "a bell")
     if mb.len > 0 { return mb }
+    // A verb runs as if its target had the focus, then puts the session's
+    // focus and active tab back unless moving them is its point (CLI.md):
+    // split-right and new-tab change the layout and the tabs, not the focus.
     let sp = ask(r, "split-right -t work", "")
     if sp.out != "p3\n" { return "split-right printed '{sp.out.trim()}'" }
-    let l1 = lines_until(mut w, "focus:1 ", " p3 ", 3000)
+    let l1 = lines_until(mut w, "pane:1 ", " p3 ", 3000)
     let ml = missing(l1, "layout:1 ", "", "split-right")
     if ml.len > 0 { return ml }
-    let mf = missing(l1, "focus:1 ", " p3 ", "split-right")
+    let mp = missing(l1, "pane:1 ", " p3 ", "split-right")
+    if mp.len > 0 { return mp }
+    if has_line(l1, "focus:1 ", "") { return "after split-right: a focus event, though the verb keeps the focus:{joined(l1)}" }
+    let nx = ask(r, "focus-next -t work", "")
+    if nx.status != 0 { return "focus-next: {nx.status} {nx.err.trim()}" }
+    let f1 = lines_until(mut w, "focus:1 ", " p3 ", 3000)
+    let mf = missing(f1, "focus:1 ", " p3 ", "focus-next")
     if mf.len > 0 { return mf }
     let nt = ask(r, "new-tab -t work", "")
     if nt.out != "p4\n" { return "new-tab printed '{nt.out.trim()}'" }
-    let n1 = lines_until(mut w, "focus:1 ", " p4 ", 3000)
+    let n1 = lines_until(mut w, "tab:1 ", " n2 ", 3000)
     let mn = missing(n1, "tab:1 ", " n2 ", "new-tab")
     if mn.len > 0 { return mn }
+    if has_line(n1, "tab:4 ", "") { return "after new-tab: a tab selected, though the verb keeps the active tab:{joined(n1)}" }
     let rt = ask(r, "rename-tab -t p4 logs", "")
     if rt.status != 0 { return "rename-tab: {rt.status} {rt.err.trim()}" }
     let r1 = lines_until(mut w, "tab:2 ", " logs", 3000)
     let mr = missing(r1, "tab:2 ", " n2 logs", "rename-tab")
     if mr.len > 0 { return mr }
+    let sel2 = ask(r, "select-tab -t work 2", "")
+    if sel2.status != 0 { return "select-tab 2: {sel2.status} {sel2.err.trim()}" }
+    let s2 = lines_until(mut w, "focus:1 ", " p4 ", 3000)
+    let ms2 = missing(s2, "tab:4 ", " n2 logs", "select-tab 2")
+    if ms2.len > 0 { return ms2 }
+    let mf2 = missing(s2, "focus:1 ", " p4 ", "select-tab 2")
+    if mf2.len > 0 { return mf2 }
     let sel = ask(r, "select-tab -t work 1", "")
     if sel.status != 0 { return "select-tab: {sel.status} {sel.err.trim()}" }
     let s1 = lines_until(mut w, "tab:4 ", " n1 ", 3000)
