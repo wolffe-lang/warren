@@ -3950,10 +3950,16 @@ fn row_flood(mut r: Rig) -> str {
 struct FloodEcho { worst: int, why: str }
 
 fn flood_echo(mut r: Rig, watched: bool) -> FloodEcho {
+    let half = if watched then "watched" else "unwatched"
+    // Each drive's server starts from a state directory of its own: one that
+    // the first drive's server saved its sessions into would make the second
+    // restore them, `quiet` among them, with a shell started anew and none of
+    // the prompt this drive sets.
+    fresh_state("watcher-flood-echo-" + half)
     let why = start_server(mut r, "/bin/sh")
     if why.len > 0 { return FloodEcho { worst: 0 - 1, why: why } }
     var q = attach(r, 80, 24, "quiet", 1) else |e| { return FloodEcho { worst: 0 - 1, why: "dial-{e}" } }
-    if !client.until_line(mut q, "$", 5000) { return FloodEcho { worst: 0 - 1, why: "no quiet prompt" } }
+    if !client.until_line(mut q, "$", 5000) { return FloodEcho { worst: 0 - 1, why: "no quiet prompt: " + client.screen_text(q).trim() } }
     var w = client.no_peer(0 - 1)
     if watched {
         w = watch_dial(r, 2) else |e| { return FloodEcho { worst: 0 - 1, why: "dial-{e}" } }
@@ -3961,7 +3967,7 @@ fn flood_echo(mut r: Rig, watched: bool) -> FloodEcho {
         if sub.len > 0 { return FloodEcho { worst: 0 - 1, why: sub } }
     }
     var f = attach(r, 80, 24, "flood", 1) else |e| { return FloodEcho { worst: 0 - 1, why: "dial-{e}" } }
-    if !client.until_line(mut f, "$", 5000) { return FloodEcho { worst: 0 - 1, why: "no flood prompt" } }
+    if !client.until_line(mut f, "$", 5000) { return FloodEcho { worst: 0 - 1, why: "no flood prompt: " + client.screen_text(f).trim() } }
     let flood = "i=0; while :; do printf '\\033]2;n%d\\007' $i; [ $((i % 10)) -eq 0 ] && printf '\\007'; i=$((i+1)); done\r"
     let _i = client.input(f, flood)
     let until = now_ms() + 5000
