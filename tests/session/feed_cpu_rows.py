@@ -13,6 +13,7 @@ case prints one PASS or FAIL line; the row ends with its own and exits 1 on any 
 """
 import hashlib
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -187,6 +188,19 @@ def main():
     want = ('reported, not held', 'three hosted runs', 'two watchers')
     missing = [w for w in want if not blocks or w not in blocks[0]]
     case('readme-names-the-watched-report', len(blocks) == 1 and not missing, 'blocks=%d missing=%s' % (len(blocks), missing))
+
+    # --watched drives no tmux, so it runs where there is none: its setup with nothing on PATH, and a warren that
+    # ends at once so that no drive is measured, reports that and exits 0.
+    with tempfile.TemporaryDirectory() as t:
+        empty = Path(t) / 'empty'
+        empty.mkdir()
+        argv = [sys.executable, '-I', str(ROOT / 'tools' / 'session' / 'feed_cpu.py'), '--warren', 'head=/bin/false',
+                '--watched', '2', '--mib', '1', '--rounds', '1', '--warmup', '0', '--out', str(Path(t) / 'out')]
+        done = subprocess.run(argv, env={'PATH': str(empty), 'HOME': t, 'LC_ALL': 'C'}, cwd=t,
+                              capture_output=True, text=True, timeout=120)
+        want = 'REPORT feed-cpu-with-watchers: 3 of 3 drives not measured or left a server; no figures'
+        case('watched-needs-no-tmux', done.returncode == 0 and want in done.stdout.splitlines(),
+             'exit=%d stdout=%r stderr=%r' % (done.returncode, done.stdout[-300:], done.stderr[-300:]))
 
     failed = [name for name, ok in results if not ok]
     if failed:
