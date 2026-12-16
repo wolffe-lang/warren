@@ -1,0 +1,170 @@
+//! member: true
+//! What `warren get` reads and prints (docs/CLI.md, Events): the snapshot a
+//! `list --json` line describes, so that the client resolves a target by
+//! the server's own rule (`resolve`), and each field of the pane the target
+//! selects, one a line, escaped as a record's VALUE is. Pure.
+use std.json
+
+/// The names `warren get` takes, in docs/CLI.md's order: a pane's, its tab's
+/// and its session's.
+pub fn field_names() -> str {
+    "id title cwd cwd_source pid cols rows float tab.id tab.name tab.index session.id session.name session.cols session.rows session.clients"
+}
+
+/// Whether `get` takes the field `name`.
+pub fn field_known(name: str) -> bool {
+    for n in field_names().split(" ") {
+        if n == name { return true }
+    }
+    false
+}
+
+/// A snapshot read from a listing: `ok` false when the text is no listing.
+pub struct ListingRead { ok: bool, snapshot: Snapshot }
+
+fn bad_listing() -> ListingRead {
+    ListingRead { ok: false, snapshot: Snapshot { sessions: List[SessionView]() } }
+}
+
+// An object's id field (`s1`, `t2`, `p3`) as its number, or 0.
+fn id_field(v: json.Value, key: str) -> int {
+    let f = json.get(v, key) else { return 0 }
+    let text = json.as_str(f) else ""
+    parse_id(text).n
+}
+
+fn int_field(v: json.Value, key: str, none: int) -> int {
+    let f = json.get(v, key) else { return none }
+    json.as_int(f) else none
+}
+
+fn text_field(v: json.Value, key: str) -> str {
+    let f = json.get(v, key) else { return "" }
+    json.as_str(f) else ""
+}
+
+fn flag_field(v: json.Value, key: str) -> bool {
+    let f = json.get(v, key) else { return false }
+    json.as_bool(f) else false
+}
+
+fn pane_of(p: json.Value) -> PaneView {
+    PaneView { id: id_field(p, "id"), col: int_field(p, "col", 0), row: int_field(p, "row", 0),
+        cols: int_field(p, "cols", 0), rows: int_field(p, "rows", 0), pid: int_field(p, "pid", 0 - 1),
+        title: text_field(p, "title"), cwd: text_field(p, "cwd"), cwd_source: text_field(p, "cwd_source") }
+}
+
+// A tab of the listing: its tiled panes in tree order, its floats in the
+// order the tab made them (their `index`), and its stack (the floats in the
+// order they are drawn, which is the listing's).
+fn tab_of(t: json.Value) -> TabView {
+    var tiled = List[PaneView]()
+    var floats = List[PaneView]()
+    var order = List[int]()
+    var stack = List[int]()
+    let pv = json.get(t, "panes") else json.null()
+    for p in json.as_arr(pv) else List[json.Value]() {
+        if flag_field(p, "float") {
+            (mut floats).push(pane_of(p))
+            (mut order).push(int_field(p, "index", 0))
+            (mut stack).push(id_field(p, "id"))
+        } else {
+            (mut tiled).push(pane_of(p))
+        }
+    }
+    // The floats by their index (a handful; an insertion sort).
+    var made = List[PaneView]()
+    var taken = List[bool]()
+    for _f in floats { (mut taken).push(false) }
+    var k = 0
+    while k < floats.len {
+        var best = 0 - 1
+        var i = 0
+        while i < floats.len {
+            if !taken[i] && (best < 0 || order[i] < order[best]) { best = i }
+            i += 1
+        }
+        taken[best] = true
+        (mut made).push(copy floats[best])
+        k += 1
+    }
+    TabView { id: id_field(t, "id"), name: text_field(t, "name"), focus: id_field(t, "focus"),
+        zoomed: flag_field(t, "zoomed"), panes: tiled, floats: made, floats_shown: flag_field(t, "floats_shown"),
+        stack: stack }
+}
+
+/// The snapshot a `list --json` line (schema 3, docs/CLI.md) describes.
+pub fn snapshot_of(text: str) -> ListingRead {
+    let all = json.parse(text.trim()) else { return bad_listing() }
+    let sv = json.get(all, "sessions") else { return bad_listing() }
+    let list = json.as_arr(sv) else { return bad_listing() }
+    var sessions = List[SessionView]()
+    for s in list {
+        var tabs = List[TabView]()
+        let tv = json.get(s, "tabs") else { return bad_listing() }
+        for t in json.as_arr(tv) else List[json.Value]() { (mut tabs).push(tab_of(t)) }
+        (mut sessions).push(SessionView { id: id_field(s, "id"), name: text_field(s, "name"),
+            cols: int_field(s, "cols", 0), rows: int_field(s, "rows", 0), clients: int_field(s, "clients", 0),
+            active: id_field(s, "active_tab"), tabs: tabs })
+    }
+    ListingRead { ok: true, snapshot: Snapshot { sessions: sessions } }
+}
+
+// One field of pane `p` (a float when `float`) of tab `t`, the tab's
+// `index`th of session `s`: its text, before escaping. A pane whose program
+// has ended has an empty pid.
+fn field_value(s: SessionView, index: int, t: TabView, p: PaneView, float: bool, name: str) -> str {
+    if name == "id" { return format_id(ID_PANE, p.id) }
+    if name == "title" { return p.title }
+    if name == "cwd" { return p.cwd }
+    if name == "cwd_source" { return p.cwd_source }
+    if name == "pid" { return if p.pid < 0 then "" else "{p.pid}" }
+    if name == "cols" { return "{p.cols}" }
+    if name == "rows" { return "{p.rows}" }
+    if name == "float" { return if float then "true" else "false" }
+    if name == "tab.id" { return format_id(ID_TAB, t.id) }
+    if name == "tab.name" { return t.name }
+    if name == "tab.index" { return "{index}" }
+    if name == "session.id" { return format_id(ID_SESSION, s.id) }
+    if name == "session.name" { return s.name }
+    if name == "session.cols" { return "{s.cols}" }
+    if name == "session.rows" { return "{s.rows}" }
+    if name == "session.clients" { return "{s.clients}" }
+    ""
+}
+
+/// What `warren get` prints for `fields` of the pane `r` led to in `snap`:
+/// one line a field, in the order given, each escaped as a record's VALUE
+/// (records.lu); nothing when the snapshot has no such pane.
+pub fn field_lines(snap: Snapshot, r: Resolved, fields: List[str]) -> List[byte] {
+    var out = List[byte]()
+    for s in snap.sessions {
+        if s.id == r.session {
+            var index = 0
+            for t in s.tabs {
+                index += 1
+                if t.id == r.tab {
+                    for p in t.panes {
+                        if p.id == r.pane {
+                            for f in fields {
+                                put_escaped(mut out, field_value(s, index, t, p, false, f).bytes())
+                                (mut out).push(10 as byte)
+                            }
+                            return out
+                        }
+                    }
+                    for p in t.floats {
+                        if p.id == r.pane {
+                            for f in fields {
+                                put_escaped(mut out, field_value(s, index, t, p, true, f).bytes())
+                                (mut out).push(10 as byte)
+                            }
+                            return out
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}

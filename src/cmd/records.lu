@@ -1,0 +1,274 @@
+//! member: true
+//! What `warren subscribe` prints for each event (docs/CLI.md, Events): one
+//! record a line, `KIND ID SESSION VALUE`, or one JSON object a line with
+//! `--json`, VALUE's text escaped so that it is one line and drives no
+//! terminal. Pure: the record of an EVENT is a function of its fields.
+use proto
+
+/// The event kind a word names (`session` to `layout`, and `lost`), or 0.
+pub fn kind_of(word: str) -> int {
+    var k = 1
+    while k <= proto.EVENT_KINDS {
+        if proto.event_name(k) == word { return k }
+        k += 1
+    }
+    0
+}
+
+/// The kind words `subscribe` takes, in kind order (`lost` aside: it is
+/// always printed).
+pub fn kind_words() -> str {
+    "session tab pane focus title cwd bell activity client layout"
+}
+
+fn push_text(mut out: List[byte], text: str) {
+    for b in text.bytes() { (mut out).push(b) }
+}
+
+fn push_hex(mut out: List[byte], v: int) {
+    let digits = "0123456789abcdef".bytes()
+    (mut out).push(92 as byte)
+    (mut out).push(120 as byte)
+    (mut out).push(digits[v / 16])
+    (mut out).push(digits[v % 16])
+}
+
+// The length of the valid UTF-8 sequence at `at` (1 to 4), or 0 when the
+// byte there starts none: strictly, as the protocol reads a `str` (no
+// overlong form, no surrogate, nothing past U+10FFFF, no sequence cut
+// short).
+fn utf8_length(t: List[byte], at: int) -> int {
+    let b = t[at] as int
+    if b < 128 { return 1 }
+    var n = 0
+    var low = 128
+    var high = 191
+    if b >= 194 && b <= 223 {
+        n = 2
+    } else if b >= 224 && b <= 239 {
+        n = 3
+        if b == 224 { low = 160 }
+        if b == 237 { high = 159 }
+    } else if b >= 240 && b <= 244 {
+        n = 4
+        if b == 240 { low = 144 }
+        if b == 244 { high = 143 }
+    } else {
+        return 0
+    }
+    if at + n > t.len { return 0 }
+    let second = t[at + 1] as int
+    if second < low || second > high { return 0 }
+    var k = 2
+    while k < n {
+        let c = t[at + k] as int
+        if c < 128 || c > 191 { return 0 }
+        k += 1
+    }
+    n
+}
+
+/// Append `text` to `out` as a record's VALUE writes it: a backslash as
+/// `\\`; each byte below 0x20, 0x7f, both bytes of a C1 control (U+0080 to
+/// U+009F, C2 80 to C2 9F) and each byte that is not part of valid UTF-8 as
+/// `\xNN`, two lowercase hex digits; every other byte as it is. Reading the
+/// result left to right, `\\` is a backslash and `\x` and two hex digits a
+/// byte, which gives `text` back.
+pub fn put_escaped(mut out: List[byte], text: List[byte]) {
+    var i = 0
+    while i < text.len {
+        let b = text[i] as int
+        let n = utf8_length(text, i)
+        if n == 0 {
+            push_hex(mut out, b)
+            i += 1
+        } else if n == 1 {
+            if b == 92 {
+                (mut out).push(92 as byte)
+                (mut out).push(92 as byte)
+            } else if b < 32 || b == 127 {
+                push_hex(mut out, b)
+            } else {
+                (mut out).push(text[i])
+            }
+            i += 1
+        } else if n == 2 && b == 194 && (text[i + 1] as int) < 160 {
+            push_hex(mut out, b)
+            push_hex(mut out, text[i + 1] as int)
+            i += 2
+        } else {
+            var k = 0
+            while k < n {
+                (mut out).push(text[i + k])
+                k += 1
+            }
+            i += n
+        }
+    }
+}
+
+/// `text` escaped as a record's VALUE writes it.
+pub fn escaped(text: List[byte]) -> List[byte] {
+    var out = List[byte]()
+    put_escaped(mut out, text)
+    out
+}
+
+// An id as a record writes it: `sN`, `tN`, `pN` or `cN`, or `-` for none.
+fn id_word(prefix: str, n: int) -> str {
+    if n <= 0 { return "-" }
+    prefix + "{n}"
+}
+
+/// The word of an event's `what`: created, renamed, ended (session);
+/// created, renamed, closed, selected (tab); created, closed, ended (pane);
+/// attached, detached (client); "" for the kinds that have one value.
+pub fn what_word(kind: int, what: int) -> str {
+    if kind == proto.EVENT_SESSION {
+        if what == 1 { return "created" }
+        if what == 2 { return "renamed" }
+        if what == 3 { return "ended" }
+    }
+    if kind == proto.EVENT_TAB {
+        if what == 1 { return "created" }
+        if what == 2 { return "renamed" }
+        if what == 3 { return "closed" }
+        if what == 4 { return "selected" }
+    }
+    if kind == proto.EVENT_PANE {
+        if what == 1 { return "created" }
+        if what == 2 { return "closed" }
+        if what == 3 { return "ended" }
+    }
+    if kind == proto.EVENT_CLIENT {
+        if what == 1 { return "attached" }
+        if what == 2 { return "detached" }
+    }
+    ""
+}
+
+// Where a directory was learnt, as a cwd record names it.
+fn source_word(n: int) -> str {
+    if n == 1 { return "osc7" }
+    if n == 2 { return "proc" }
+    if n == 3 { return "start" }
+    "{n}"
+}
+
+// A record's ID: the session, tab, pane or client the kind is about.
+fn record_id(e: proto.EventRecord) -> str {
+    if e.kind == proto.EVENT_SESSION { return id_word("s", e.session) }
+    if e.kind == proto.EVENT_TAB || e.kind == proto.EVENT_ACTIVITY || e.kind == proto.EVENT_LAYOUT {
+        return id_word("t", e.tab)
+    }
+    if e.kind == proto.EVENT_CLIENT { return id_word("c", e.client) }
+    if e.kind == proto.EVENT_LOST { return "-" }
+    id_word("p", e.pane)
+}
+
+// A record's VALUE, its text escaped (docs/CLI.md's table): words joined by
+// single spaces, an empty text leaving no space before it.
+fn record_value(e: proto.EventRecord) -> List[byte] {
+    var out = List[byte]()
+    let word = what_word(e.kind, e.what)
+    var text = false
+    if e.kind == proto.EVENT_SESSION {
+        push_text(mut out, word)
+        text = true
+    } else if e.kind == proto.EVENT_TAB {
+        push_text(mut out, word)
+        if e.what != 3 {
+            push_text(mut out, " {e.number}")
+            text = true
+        }
+    } else if e.kind == proto.EVENT_PANE {
+        push_text(mut out, word + " " + id_word("t", e.tab))
+        if e.what == 3 { push_text(mut out, " {e.number}") }
+    } else if e.kind == proto.EVENT_FOCUS {
+        push_text(mut out, id_word("t", e.tab))
+    } else if e.kind == proto.EVENT_TITLE {
+        put_escaped(mut out, e.text)
+    } else if e.kind == proto.EVENT_CWD {
+        push_text(mut out, source_word(e.number))
+        text = true
+    } else if e.kind == proto.EVENT_BELL || e.kind == proto.EVENT_LOST {
+        push_text(mut out, "{e.number}")
+    } else if e.kind == proto.EVENT_CLIENT {
+        push_text(mut out, word)
+        if e.what == 1 { push_text(mut out, " {e.number / 65536}x{e.number % 65536}") }
+    }
+    if text && e.text.len > 0 {
+        (mut out).push(32 as byte)
+        put_escaped(mut out, e.text)
+    }
+    out
+}
+
+/// An EVENT's record as a line, its newline included: `KIND ID SESSION
+/// VALUE`, VALUE and the space before it left out when VALUE is empty.
+pub fn record_line(e: proto.EventRecord) -> List[byte] {
+    var out = List[byte]()
+    push_text(mut out, proto.event_name(e.kind) + " " + record_id(e) + " " + id_word("s", e.session))
+    let value = record_value(e)
+    if value.len > 0 {
+        (mut out).push(32 as byte)
+        for b in value { (mut out).push(b) }
+    }
+    (mut out).push(10 as byte)
+    out
+}
+
+// A JSON string holding `escaped` (VALUE's escaping leaves no control byte,
+// so only a backslash and a quote need JSON's own).
+fn push_json_text(mut out: List[byte], escaped_text: List[byte]) {
+    (mut out).push(34 as byte)
+    for b in escaped_text {
+        if b == 92 as byte || b == 34 as byte { (mut out).push(92 as byte) }
+        (mut out).push(b)
+    }
+    (mut out).push(34 as byte)
+}
+
+fn push_json_id(mut out: List[byte], prefix: str, n: int) {
+    if n <= 0 {
+        push_text(mut out, "null")
+    } else {
+        push_text(mut out, "\"" + prefix + "{n}\"")
+    }
+}
+
+// One object, its fields in schema 1's order, every one present.
+fn json_object(kind: str, what: str, session: int, tab: int, pane: int, client: int, number: int,
+    text: List[byte]) -> List[byte] {
+    var out = List[byte]()
+    push_text(mut out, "{{\"schema\":1,\"kind\":\"" + kind + "\",\"what\":\"" + what + "\",\"session\":")
+    push_json_id(mut out, "s", session)
+    push_text(mut out, ",\"tab\":")
+    push_json_id(mut out, "t", tab)
+    push_text(mut out, ",\"pane\":")
+    push_json_id(mut out, "p", pane)
+    push_text(mut out, ",\"client\":")
+    push_json_id(mut out, "c", client)
+    push_text(mut out, ",\"number\":{number},\"text\":")
+    push_json_text(mut out, escaped(text))
+    push_text(mut out, "}}\n")
+    out
+}
+
+/// An EVENT's record as `--json` writes it, its newline included: schema 1,
+/// the kind and its what word, the ids (null for none), the EVENT's number
+/// and its text escaped as VALUE is.
+pub fn record_json(e: proto.EventRecord) -> List[byte] {
+    json_object(proto.event_name(e.kind), what_word(e.kind, e.what), e.session, e.tab, e.pane, e.client, e.number,
+        e.text)
+}
+
+/// The `ready` record (after the initial state with `initial`), in either
+/// form, its newline included.
+pub fn ready_record(initial: bool, json: bool) -> List[byte] {
+    let what = if initial then "initial" else "now"
+    if json { return json_object("ready", what, 0, 0, 0, 0, 0, List[byte]()) }
+    var out = List[byte]()
+    push_text(mut out, "ready - - " + what + "\n")
+    out
+}
