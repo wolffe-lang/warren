@@ -4847,6 +4847,13 @@ fn watch_write(mut s: Server, index: int) {
     if !s.conns[index].live || s.conns[index].phase != WATCHING { return }
     let w = watcher_of(s, index)
     if w < 0 || s.watchers[w].seen == s.change { return }
+    var spins = 0
+    while s.conns[index].live && queued(s.conns[index]) > 0 && spins < 200 {
+        flush(mut s, index)
+        time.sleep(time.millis(10))
+        spins += 1
+    }
+    if !s.conns[index].live { return }
     if queued(s.conns[index]) > 0 || holds_reply(s, index) || s.conns[index].command_ready { return }
     var out = List[byte]()
     let done = watch_compare(mut s, w, mut out, WRITE_BUDGET, false)
