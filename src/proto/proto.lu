@@ -240,7 +240,7 @@ fn hello(mut r: Reader, version: int) {
     let hi = number(mut r, 2)
     check(mut r, lo <= hi)
     let role = number(mut r, 1)
-    check(mut r, role == 1 || role == 2 || (version >= 2 && role == ROLE_WATCH && lo >= 2))
+    check(mut r, role == 1 || role == 2 || (version >= 2 && role == ROLE_WATCH))
     dimensions(mut r, role >= 2)
     range(mut r, 1, 0, 3)
     range(mut r, 4, 0, 31)
