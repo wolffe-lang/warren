@@ -18,7 +18,8 @@ use proto
 /// `clips` counts the CLIPBOARD messages taken. `version` is the protocol
 /// version the connection reads and writes: 1 unless its caller sets the
 /// highest its HELLO named, in which case the WELCOME settles it at the
-/// version the server chose.
+/// version the server chose. `read_max` is the most one read of the socket
+/// takes (64 KiB unless its caller sets less).
 pub struct Peer {
     fd: int,
     version: int,
@@ -45,6 +46,7 @@ pub struct Peer {
     // when its last fragment comes; `chain_kind` 0 when none is open.
     chain: List[byte],
     chain_kind: int,
+    read_max: int,
 }
 
 /// A peer that holds nothing: no connection (`fd` -1), nothing received.
@@ -52,7 +54,7 @@ pub fn no_peer(fd: int) -> Peer {
     Peer { fd: fd, version: 1, rx: List[byte](), rx_off: 0, rx_len: 0, image: proto.image(), frames: 0,
         full_frames: 0, last_base: 0, title: List[byte](), bells: 0, ended: false, end_kind: 0, end_code: 0,
         end_text: List[byte](), welcome_session: List[byte](), auto_ack: true, pongs: 0,
-        clipboard: List[byte](), clips: 0, chain: List[byte](), chain_kind: 0 }
+        clipboard: List[byte](), clips: 0, chain: List[byte](), chain_kind: 0, read_max: 65536 }
 }
 
 /// A text a peer keeps, as a `str` ("" when its bytes are not UTF-8).
@@ -164,7 +166,7 @@ fn fill(mut p: Peer, wait_ms: int) -> int {
     if ev.ready.len == 0 { return 0 }
     var s = net.Socket { fd: p.fd }
     var ended = false
-    let got = net.read_bytes(mut s, 65536) else |_| {
+    let got = net.read_bytes(mut s, p.read_max) else |_| {
         ended = true
         List[byte]()
     }
