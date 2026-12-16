@@ -4306,8 +4306,7 @@ fn hello(mut s: Server, index: int) {
         unix.Credentials { pid: 0 - 1, uid: s.uid, gid: 0 - 1 }
     }
     if unread {
-        close_conn(mut s, index, "a peer whose credentials could not be read")
-        return
+        trace(s, "conn {index}: its peer's credentials could not be read")
     }
     if peer.uid != s.uid {
         close_conn(mut s, index, "a peer of uid {peer.uid}, not {s.uid}")
