@@ -5994,6 +5994,150 @@ fn sub_record(mut s: Sub, json: bool, line: str, j: str, after: str) -> str {
     ""
 }
 
+// The drive of subscribe-lines and subscribe-json, watch-kinds' own through
+// `warren subscribe`: every kind and every one of its words once, each record
+// waited for as exactly the line or the object it must be. Sessions spare
+// (s1) and work (s2); work's tabs t2 and t3, its panes p2 to p5.
+fn kinds_drive(mut r: Rig, json: bool) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var spare = attach(r, 80, 24, "spare", 1) else |e| { return "dial-{e}" }
+    if !client.until_text(mut spare, "$", 5000) { return "spare: no prompt" }
+    var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_text(mut a, "$", 5000) { return "no prompt" }
+    var words = split_words("subscribe session tab pane focus title cwd bell activity client layout")
+    if json { (mut words).push("--json") }
+    var s = sub_warren(r, "sub", words)
+    let d = kinds_steps(r, a, mut s, json)
+    if d.len > 0 {
+        sub_end(mut s)
+        return d
+    }
+    let k = ask(r, "kill-server", "")
+    if k.status != 0 { return "kill-server: {k.status} {k.err.trim()}" }
+    let _st = server_ended(mut r)
+    let e = sub_check(mut s, "at kill-server", 0, "warren: subscribe: the server stopped\n")
+    sub_end(mut s)
+    client.hang_up(mut a)
+    client.hang_up(mut spare)
+    e
+}
+
+fn kinds_steps(r: Rig, a: client.Peer, mut s: Sub, json: bool) -> str {
+    let m0 = sub_record(mut s, json, "ready - - now", json_record("ready", "now", "", "", "", "", 0, ""), "the start")
+    if m0.len > 0 { return m0 }
+    let _t = client.input(a, "printf '\\033]2;%s\\007' T-one\r")
+    let m1 = sub_record(mut s, json, "title p2 s2 T-one", json_record("title", "", "s2", "t2", "p2", "", 0, "T-one"), "a title")
+    if m1.len > 0 { return m1 }
+    let told = beside(r, "told")
+    fs.create_dir_all(told) else |e| { return "mkdir: {e}" }
+    let _d = client.input(a, osc7_report("", told) + "\r")
+    let m2 = sub_record(mut s, json, "cwd p2 s2 osc7 " + told, json_record("cwd", "", "s2", "t2", "p2", "", 1, told), "an OSC 7 report")
+    if m2.len > 0 { return m2 }
+    let _b = client.input(a, "printf '\\007'\r")
+    let m3 = sub_record(mut s, json, "bell p2 s2 1", json_record("bell", "", "s2", "t2", "p2", "", 1, ""), "a bell")
+    if m3.len > 0 { return m3 }
+    let sp = ask(r, "split-right -t work", "")
+    if sp.out != "p3\n" { return "split-right printed '{sp.out.trim()}'" }
+    let m4 = sub_record(mut s, json, "pane p3 s2 created t2", json_record("pane", "created", "s2", "t2", "p3", "", 0, ""), "split-right")
+    if m4.len > 0 { return m4 }
+    let m5 = sub_record(mut s, json, "layout t2 s2", json_record("layout", "", "s2", "t2", "", "", 0, ""), "split-right")
+    if m5.len > 0 { return m5 }
+    let nx = ask(r, "focus-next -t work", "")
+    if nx.status != 0 { return "focus-next: {nx.status} {nx.err.trim()}" }
+    let m6 = sub_record(mut s, json, "focus p3 s2 t2", json_record("focus", "", "s2", "t2", "p3", "", 0, ""), "focus-next")
+    if m6.len > 0 { return m6 }
+    let nt = ask(r, "new-tab -t work", "")
+    if nt.out != "p4\n" { return "new-tab printed '{nt.out.trim()}'" }
+    let m7 = sub_record(mut s, json, "tab t3 s2 created 2", json_record("tab", "created", "s2", "t3", "", "", 2, ""), "new-tab")
+    if m7.len > 0 { return m7 }
+    let m8 = sub_record(mut s, json, "pane p4 s2 created t3", json_record("pane", "created", "s2", "t3", "p4", "", 0, ""), "new-tab")
+    if m8.len > 0 { return m8 }
+    let rt = ask(r, "rename-tab -t p4 logs", "")
+    if rt.status != 0 { return "rename-tab: {rt.status} {rt.err.trim()}" }
+    let m9 = sub_record(mut s, json, "tab t3 s2 renamed 2 logs", json_record("tab", "renamed", "s2", "t3", "", "", 2, "logs"), "rename-tab")
+    if m9.len > 0 { return m9 }
+    let s2 = ask(r, "select-tab -t work 2", "")
+    if s2.status != 0 { return "select-tab 2: {s2.status} {s2.err.trim()}" }
+    let m10 = sub_record(mut s, json, "tab t3 s2 selected 2 logs", json_record("tab", "selected", "s2", "t3", "", "", 2, "logs"), "select-tab 2")
+    if m10.len > 0 { return m10 }
+    let m11 = sub_record(mut s, json, "focus p4 s2 t3", json_record("focus", "", "s2", "t3", "p4", "", 0, ""), "select-tab 2")
+    if m11.len > 0 { return m11 }
+    let s1 = ask(r, "select-tab -t work 1", "")
+    if s1.status != 0 { return "select-tab 1: {s1.status} {s1.err.trim()}" }
+    let m12 = sub_record(mut s, json, "tab t2 s2 selected 1", json_record("tab", "selected", "s2", "t2", "", "", 1, ""), "select-tab 1")
+    if m12.len > 0 { return m12 }
+    // Output in the tab not shown, p4's: its prompt may already have come
+    // after the select; else a key makes more.
+    let act = form(json, "activity t3 s2", json_record("activity", "", "s2", "t3", "", "", 0, ""))
+    if sub_until(mut s, act, 500).len > 0 {
+        let keys = ask(r, "send-keys -t p4 Enter", "")
+        if keys.status != 0 { return "send-keys: {keys.status} {keys.err.trim()}" }
+    }
+    let m13 = sub_record(mut s, json, "activity t3 s2", json_record("activity", "", "s2", "t3", "", "", 0, ""), "output in a tab not shown")
+    if m13.len > 0 { return m13 }
+    var second = attach(r, 80, 24, "work", 0) else |e| { return "dial-{e}" }
+    let cid = welcome_client(mut second)
+    if cid <= 0 { return "the second client: no WELCOME" }
+    let m14 = sub_record(mut s, json, "client c{cid} s2 attached 80x24", json_record("client", "attached", "s2", "", "", "c{cid}", 5242904, ""), "a client attached")
+    if m14.len > 0 { return m14 }
+    client.hang_up(mut second)
+    let m15 = sub_record(mut s, json, "client c{cid} s2 detached", json_record("client", "detached", "s2", "", "", "c{cid}", 0, ""), "a client hung up")
+    if m15.len > 0 { return m15 }
+    let s5 = ask_words(r, carets("split-right^-t^work^--^/bin/sh^-c^sleep 1; exit 3"), "")
+    if s5.out != "p5\n" { return "split-right -- CMD printed '{s5.out.trim()}' ({s5.status})" }
+    let m16 = sub_record(mut s, json, "pane p5 s2 created t2", json_record("pane", "created", "s2", "t2", "p5", "", 0, ""), "split-right -- CMD")
+    if m16.len > 0 { return m16 }
+    let ended = form(json, "pane p5 s2 ended t2 3", json_record("pane", "ended", "s2", "t2", "p5", "", 3, ""))
+    let m17 = sub_until(mut s, ended, 8000)
+    if m17.len > 0 { return "after a program that exits 3: " + m17 }
+    let cl = ask(r, "close-pane -t p3", "")
+    if cl.status != 0 { return "close-pane: {cl.status} {cl.err.trim()}" }
+    let m18 = sub_record(mut s, json, "pane p3 s2 closed t2", json_record("pane", "closed", "s2", "t2", "p3", "", 0, ""), "close-pane")
+    if m18.len > 0 { return m18 }
+    let ns = ask(r, "new-session other", "")
+    if ns.status != 0 { return "new-session: {ns.status} {ns.err.trim()}" }
+    let m19 = sub_record(mut s, json, "session s3 s3 created other", json_record("session", "created", "s3", "", "", "", 0, "other"), "new-session")
+    if m19.len > 0 { return m19 }
+    let rn = ask(r, "rename-session -t other other2", "")
+    if rn.status != 0 { return "rename-session: {rn.status} {rn.err.trim()}" }
+    let m20 = sub_record(mut s, json, "session s3 s3 renamed other2", json_record("session", "renamed", "s3", "", "", "", 0, "other2"), "rename-session")
+    if m20.len > 0 { return m20 }
+    let ks = ask(r, "kill-session -t work", "")
+    if ks.status != 0 { return "kill-session: {ks.status} {ks.err.trim()}" }
+    let m21 = sub_record(mut s, json, "session s2 s2 ended work", json_record("session", "ended", "s2", "", "", "", 0, "work"), "kill-session")
+    if m21.len > 0 { return m21 }
+    let m22 = sub_record(mut s, json, "tab t3 s2 closed", json_record("tab", "closed", "s2", "t3", "", "", 0, ""), "kill-session")
+    if m22.len > 0 { return m22 }
+    let m23 = sub_record(mut s, json, "pane p4 s2 closed t3", json_record("pane", "closed", "s2", "t3", "p4", "", 0, ""), "kill-session")
+    if m23.len > 0 { return m23 }
+    // Every line is one record of a known kind.
+    for l in sub_lines(s) {
+        if !is_record(l, json) { return "a line that is no record: '{l}'" }
+    }
+    ""
+}
+
+// Whether a line is a record of a kind `subscribe` prints, in its form.
+fn is_record(l: str, json: bool) -> bool {
+    for k in split_words("session tab pane focus title cwd bell activity client layout lost ready") {
+        if json && l.starts_with("{{\"schema\":1,\"kind\":\"" + k + "\",") { return true }
+        if !json && l.starts_with(k + " ") { return true }
+    }
+    false
+}
+
+// The line records: every kind and every word of each, byte for byte.
+fn row_subscribe_lines(mut r: Rig) -> str {
+    kinds_drive(mut r, false)
+}
+
+// The same drive with --json: each record an object with its fields in
+// their order, byte for byte.
+fn row_subscribe_json(mut r: Rig) -> str {
+    kinds_drive(mut r, true)
+}
+
 fn run_row(warren: str, name: str) -> str {
     var r = rig(warren, name)
     fresh_state(name)
@@ -6105,6 +6249,8 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "watch-reused-slot" { why = row_watch_reused_slot(mut r) }
     else if name == "watch-bells-counted" { why = row_watch_bells_counted(mut r) }
     else if name == "watcher-flood-echo" { why = row_watcher_flood_echo(mut r) }
+    else if name == "subscribe-lines" { why = row_subscribe_lines(mut r) }
+    else if name == "subscribe-json" { why = row_subscribe_json(mut r) }
     else if name == "runtime-dir-run-user" { why = row_runtime_dir_run_user(r) }
     else if name == "split-runs-command" { why = row_split_runs_command(mut r) }
     else if name == "split-prints-new-id" { why = row_split_prints_new_id(mut r) }
@@ -6136,7 +6282,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json".split(" ") {
         (mut x).push(n)
     }
     x
