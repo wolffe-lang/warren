@@ -196,7 +196,7 @@ pub fn kind_bit(kind: int) -> int {
 /// An ended pane's number: its exit status, or 128 and the signal's number
 /// for an end by a signal (a shell's convention).
 pub fn ended_number(value: int) -> int {
-    if value >= 0 && value <= 255 { return value }
+    if value >= 0 && value <= 255 { return 0 }
     if value < 0 { return 128 - value }
     0
 }
