@@ -3942,6 +3942,58 @@ fn row_flood(mut r: Rig) -> str {
     ""
 }
 
+// One drive of watcher-flood-echo: a `quiet` session with an attached
+// client, a `flood` session whose pane writes titles and a bell every tenth
+// without end, detached, and, when `watched`, a watcher subscribed to every
+// kind that never reads. The worst of 120 keystrokes' echoes in `quiet`, in
+// microseconds, as flood-beside-quiet times them; or -1 and why.
+struct FloodEcho { worst: int, why: str }
+
+fn flood_echo(mut r: Rig, watched: bool) -> FloodEcho {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return FloodEcho { worst: 0 - 1, why: why } }
+    var q = attach(r, 80, 24, "quiet", 1) else |e| { return FloodEcho { worst: 0 - 1, why: "dial-{e}" } }
+    if !client.until_line(mut q, "$", 5000) { return FloodEcho { worst: 0 - 1, why: "no quiet prompt" } }
+    var w = client.no_peer(0 - 1)
+    if watched {
+        w = watch_dial(r, 2) else |e| { return FloodEcho { worst: 0 - 1, why: "dial-{e}" } }
+        let sub = subscribed(mut w, 2047)
+        if sub.len > 0 { return FloodEcho { worst: 0 - 1, why: sub } }
+    }
+    var f = attach(r, 80, 24, "flood", 1) else |e| { return FloodEcho { worst: 0 - 1, why: "dial-{e}" } }
+    if !client.until_line(mut f, "$", 5000) { return FloodEcho { worst: 0 - 1, why: "no flood prompt" } }
+    let flood = "i=0; while :; do printf '\\033]2;n%d\\007' $i; [ $((i % 10)) -eq 0 ] && printf '\\007'; i=$((i+1)); done\r"
+    let _i = client.input(f, flood)
+    let until = now_ms() + 5000
+    while f.title.len == 0 && now_ms() < until { let _s = client.step(mut f, 100) }
+    if f.title.len == 0 { return FloodEcho { worst: 0 - 1, why: "the flood set no title" } }
+    let _d = client.send(f, 10, List[byte]())
+    client.hang_up(mut f)
+    time.sleep(time.millis(200))
+    let times = keystrokes(mut q, 120, 25)
+    if times.len == 0 { return FloodEcho { worst: 0 - 1, why: "a keystroke beside the watched flood was not shown" } }
+    let label = if watched then "keys-beside-title-flood watchers=1" else "keys-beside-title-flood watchers=0"
+    let worst = report(label, times)
+    client.hang_up(mut q)
+    if watched { client.hang_up(mut w) }
+    let st = stop_server(mut r)
+    if st != 0 { return FloodEcho { worst: 0 - 1, why: "server exit {st}" } }
+    FloodEcho { worst: worst, why: "" }
+}
+
+// A watcher that never reads is never waited for (docs/SERVER.md section 9):
+// beside it and a pane flooding titles and bells, another session's
+// keystrokes echo within flood-beside-quiet's bound, the worst at most 2 s.
+// The same drive with no watcher is printed beside it, not held.
+fn row_watcher_flood_echo(mut r: Rig) -> str {
+    let watched = flood_echo(mut r, true)
+    if watched.why.len > 0 { return watched.why }
+    let unwatched = flood_echo(mut r, false)
+    if unwatched.why.len > 0 { return "the unwatched drive: " + unwatched.why }
+    if watched.worst > 2000000 { return "a keystroke beside the watched flood took {watched.worst} us (bound 2 s)" }
+    ""
+}
+
 fn rss_kb(pid: int) -> int {
     let text = fs.read_text("/proc/{pid}/status") else { return 0 - 1 }
     for line in text.lines() {
@@ -5606,6 +5658,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "watcher-projection" { why = row_watcher_projection(mut r) }
     else if name == "watch-reused-slot" { why = row_watch_reused_slot(mut r) }
     else if name == "watch-bells-counted" { why = row_watch_bells_counted(mut r) }
+    else if name == "watcher-flood-echo" { why = row_watcher_flood_echo(mut r) }
     else if name == "runtime-dir-run-user" { why = row_runtime_dir_run_user(r) }
     else if name == "split-runs-command" { why = row_split_runs_command(mut r) }
     else if name == "split-prints-new-id" { why = row_split_prints_new_id(mut r) }
@@ -5637,7 +5690,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo".split(" ") {
         (mut x).push(n)
     }
     x

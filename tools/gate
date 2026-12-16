@@ -276,7 +276,7 @@ session_rows() (
     restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file
     pane-environment credentials-unread-attach credentials-unread-command
     watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds
-    watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted)
+    watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo)
   if [ "$mode" = linux ]; then rows+=(pane-signals-and-handles threads rss-flat pane-cwd-from-proc); fi
   rm -rf target/rows && mkdir -p target/rows && cd target/rows
   "$root/target/native/session-rows" "$root/target/native/warren" "${rows[@]}"
