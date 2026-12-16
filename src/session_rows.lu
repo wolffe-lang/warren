@@ -3876,6 +3876,13 @@ fn percentile(sorted: List[int], pct: int) -> int {
 // Type count characters at the quiet session's prompt, one at a time, each
 // timed from the KEY's send to the image showing it; Ctrl-U every 40.
 fn keystrokes(mut q: client.Peer, count: int, gap_ms: int) -> List[int] {
+    var starts = List[int]()
+    keystrokes_at(mut q, count, gap_ms, mut starts)
+}
+
+// As keystrokes; `starts` gets each key's send, in ms from the first's.
+fn keystrokes_at(mut q: client.Peer, count: int, gap_ms: int, mut starts: List[int]) -> List[int] {
+    let first = now_ms()
     var times = List[int]()
     var typed = ""
     var n = 0
@@ -3883,6 +3890,7 @@ fn keystrokes(mut q: client.Peer, count: int, gap_ms: int) -> List[int] {
         if gap_ms > 0 { time.sleep(time.millis(gap_ms)) }
         let ch = "abcdefghijklmnopqrstuvwxyz"[n % 26..n % 26 + 1]
         let t0 = time.monotonic_ns()
+        (mut starts).push(now_ms() - first)
         let _k = client.key(q, 0, 0, 97 + n % 26)
         typed = typed + ch
         if !client.until_line(mut q, "$ " + typed, 10000) {
@@ -3956,7 +3964,9 @@ fn flood_echo(mut r: Rig, watched: bool) -> FloodEcho {
     // restore them, `quiet` among them, with a shell started anew and none of
     // the prompt this drive sets.
     fresh_state("watcher-flood-echo-" + half)
-    let why = start_server(mut r, "/bin/sh")
+    let diag = (env.get("WARREN_ROWS_DIAG") else "").len > 0
+    let trace = beside(r, "trace-" + half)
+    let why = if diag then start_traced(mut r, "/bin/sh", 60000, trace) else start_server(mut r, "/bin/sh")
     if why.len > 0 { return FloodEcho { worst: 0 - 1, why: why } }
     var q = attach(r, 80, 24, "quiet", 1) else |e| { return FloodEcho { worst: 0 - 1, why: "dial-{e}" } }
     if !client.until_line(mut q, "$", 5000) { return FloodEcho { worst: 0 - 1, why: "no quiet prompt: " + client.screen_text(q).trim() } }
@@ -3976,10 +3986,25 @@ fn flood_echo(mut r: Rig, watched: bool) -> FloodEcho {
     let _d = client.send(f, 10, List[byte]())
     client.hang_up(mut f)
     time.sleep(time.millis(200))
-    let times = keystrokes(mut q, 120, 25)
+    let server_pid = process.pid(process.Child { slot: r.server }) else 0 - 1
+    let before = host_figures(server_pid)
+    let began = now_ms()
+    var starts = List[int]()
+    let times = keystrokes_at(mut q, 120, 25, mut starts)
+    let wall = now_ms() - began
+    let after = host_figures(server_pid)
     if times.len == 0 { return FloodEcho { worst: 0 - 1, why: "a keystroke beside the watched flood was not shown" } }
     let label = if watched then "keys-beside-title-flood watchers=1" else "keys-beside-title-flood watchers=0"
     let worst = report(label, times)
+    // Every key over 100 ms, by its place in the drive and when it was sent.
+    var k = 0
+    while k < times.len {
+        if times[k] > 100000 { print("SLOW {label} key={k} us={times[k]} sent-at-ms={starts[k]}") }
+        k += 1
+    }
+    if diag {
+        print("MEASURE flood-echo-host {label} keys-wall-ms={wall} load-before='{before.load}' load-after='{after.load}' server-cpu-ticks={after.ticks - before.ticks} server-nonvoluntary-switches={after.involuntary - before.involuntary} server-voluntary-switches={after.voluntary - before.voluntary}{saved_trace(trace)}")
+    }
     client.hang_up(mut q)
     if watched { client.hang_up(mut w) }
     let st = stop_server(mut r)
@@ -3998,6 +4023,30 @@ fn row_watcher_flood_echo(mut r: Rig) -> str {
     if unwatched.why.len > 0 { return "the unwatched drive: " + unwatched.why }
     if watched.worst > 2000000 { return "a keystroke beside the watched flood took {watched.worst} us (bound 2 s)" }
     ""
+}
+
+// What a drive reads of its host and its server, where /proc has it (else
+// -1s and an empty load): the load averages, the server's CPU ticks over all
+// its threads, and its context switches given up and taken from it.
+struct HostFigures { load: str, ticks: int, voluntary: int, involuntary: int }
+
+fn host_figures(pid: int) -> HostFigures {
+    let load = (fs.read_text("/proc/loadavg") else "").trim()
+    var ticks = 0 - 1
+    let tasks = fs.read_dir("/proc/{pid}/task") else List[str]()
+    if tasks.len > 0 { ticks = 0 }
+    for t in tasks {
+        let stat = fs.read_text("/proc/{pid}/task/{t}/stat") else ""
+        // Fields after the command's closing parenthesis: utime is the 12th
+        // of them, stime the 13th.
+        let close = stat.find(") ") else 0 - 1
+        if close >= 0 {
+            let f = stat[close + 2..stat.len].words()
+            if f.len > 12 { ticks += (f[11].to_int() else 0) + (f[12].to_int() else 0) }
+        }
+    }
+    HostFigures { load: load, ticks: ticks, voluntary: status_field(pid, "voluntary_ctxt_switches:"),
+        involuntary: status_field(pid, "nonvoluntary_ctxt_switches:") }
 }
 
 fn rss_kb(pid: int) -> int {
