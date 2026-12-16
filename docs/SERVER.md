@@ -1075,21 +1075,35 @@ for each session slot its id, its name's hash and its layout generation, its
 focused pane and its tabs' activity marks; for each pane slot its id, title
 generation, directory source and hash and bells counted; for each tab its id,
 session, index and name hash; for each connection slot whether it was sent
-as attached. These are fixed arrays, made with the connection, at most 4,096
-bytes, and never grow. A server-wide counter moves at every change a watcher
-could be owed; a watcher whose last look is older, with room in its socket,
-is compared against the tables at the turn's end, and what differs is written
-as events, at most `WRITE_BUDGET` bytes a turn, the rest left for the next
-turn the socket takes more. A slow watcher therefore misses intermediate
+as attached. These are fixed tables, 3,456 bytes a watcher, made for all
+eight when the server starts and reused by each watch connection after; they
+never grow. A server-wide count moves at every change a watcher could be
+owed: any turn that read something other than a pane's output, and a pane's
+title, bell, reported directory, activity mark or end. At the turn's end a
+watcher whose last whole comparison is older, whose queue is empty and whose
+reply is not being written is compared against the tables, and what differs
+is written as events, at most `WRITE_BUDGET` bytes a turn, the rest left for
+the next turn its socket takes more. A slow watcher therefore misses intermediate
 values and never the latest, and one that never reads holds only its socket's
 buffer and these arrays.
 
 **Closed and ended panes** cannot be compared once their slot is reused, so
 the server keeps the last 64 of them in one ring of its own (id, session, tab,
 closed or ended, and the status): each watcher holds the position it has read
-to. A watcher more than 64 behind is sent `lost` with the number it missed,
-and moves to the ring's oldest. A pane made and ended between two of a
-watcher's reads is reported by its end alone.
+to. A pane is ended when its program's end ended it (its master ended first),
+and closed otherwise: by a key or verb, with its tab, or with its session. An
+ended pane's number is its program's exit status, or 128 and the signal's
+number; while that status is owed (the program has not been reaped) the
+watcher's ring waits, at most `CLOSING_MS`, then sends 0. A watcher more than
+64 behind is sent `lost` with the number it missed, and moves to the ring's
+oldest. A pane made and ended between two of a watcher's reads is reported by
+its end alone.
+
+**Values.** A directory is sent once for each pane from wherever it is
+learnt (an OSC 7 report, `/proc`, the start directory), and after that each
+time the pane's program reports another. A session's end carries its name; a
+tab's close carries no name, and its number is 0. A focus event names the
+session's active tab and its focused pane.
 
 **Initial state.** An accepted SUBSCRIBE with *initial* sets the watcher's
 sent values to nothing for the kinds that are state, so that the same
