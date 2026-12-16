@@ -6561,6 +6561,114 @@ fn row_subscribe_slow_reader(mut r: Rig) -> str {
     ""
 }
 
+// A listing object's string field, or "<none>".
+fn listed_str(v: json.Value, key: str) -> str {
+    let f = json.get(v, key) else { return "<none>" }
+    json.as_str(f) else "<none>"
+}
+
+// A listing object's number field, or -1.
+fn listed_int(v: json.Value, key: str) -> int {
+    let f = json.get(v, key) else { return 0 - 1 }
+    json.as_int(f) else 0 - 1
+}
+
+// The fields `warren get` prints, each against what `list --json` lists,
+// escaped as VALUE is; one line per field, in the order asked; a tab's and a
+// session's target select their focused pane; the refusals.
+fn row_get_fields(mut r: Rig) -> str {
+    // The pane's title: `a\b`, a tab, `c`.
+    let why = start_server(mut r, self_path() + " --title-hex 615c620963")
+    if why.len > 0 { return why }
+    var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_kind(mut a, 131, 5000) { return "no first image" }
+    let until = now_ms() + 5000
+    var set = false
+    while !set && now_ms() < until {
+        let l = listed(r)
+        set = l.status == 0 && l.out.contains("\"title\":\"a\\\\b\\u0009c\"")
+        if !set { time.sleep(time.millis(50)) }
+    }
+    if !set { return "the pane's title was never set: " + listed(r).out.trim() }
+    let all = "id title cwd cwd_source pid cols rows float tab.id tab.name tab.index session.id session.name session.cols session.rows session.clients"
+    let every = split_words("get -t p1 " + all)
+    let f0 = run_client(r, every)
+    if f0.status != 0 {
+        let lines = f0.err.lines()
+        return "get -t p1 (every field): (exit {f0.status}: {if lines.len > 0 then lines[0] else ""})"
+    }
+    var rs = split_words("rename-session -t work")
+    (mut rs).push("w\u{9b}k")
+    let a1 = ask_words(r, rs, "")
+    if a1.status != 0 { return "rename-session: {a1.status} {a1.err.trim()}" }
+    var rt = split_words("rename-tab -t p1")
+    (mut rt).push("a\u{7f}b\\c")
+    let a2 = ask_words(r, rt, "")
+    if a2.status != 0 { return "rename-tab: {a2.status} {a2.err.trim()}" }
+    let nf = ask(r, "new-float -t p1 -d", "")
+    if nf.out != "p2\n" { return "new-float printed '{nf.out.trim()}' ({nf.status} {nf.err.trim()})" }
+    let l = listed(r)
+    if l.status != 0 { return l.err }
+    let tree = json.parse(l.out) else { return "the listing did not parse: " + l.out }
+    let sessions = json.get(tree, "sessions") else { return "no sessions" }
+    let ses = json.at(sessions, 0) else { return "no session" }
+    let tabs = json.get(ses, "tabs") else { return "no tabs" }
+    let tab = json.at(tabs, 0) else { return "no tab" }
+    let panes = json.get(tab, "panes") else { return "no panes" }
+    let pane = json.at(panes, 0) else { return "no pane" }
+    let cwd = listed_str(pane, "cwd")
+    let source = listed_str(pane, "cwd_source")
+    let pid = listed_int(pane, "pid")
+    let cols = listed_int(pane, "cols")
+    let rows = listed_int(pane, "rows")
+    let scols = listed_int(ses, "cols")
+    let srows = listed_int(ses, "rows")
+    let clients = listed_int(ses, "clients")
+    let want = "p1\na\\\\b\\x09c\n{cwd}\n{source}\n{pid}\n{cols}\n{rows}\nfalse\nt1\na\\x7fb\\\\c\n1\ns1\nw\\xc2\\x9bk\n{scols}\n{srows}\n{clients}\n"
+    let g1 = run_client(r, every)
+    if g1.status != 0 || g1.out != want || g1.err.len > 0 {
+        return "get -t p1 (every field): exit {g1.status} '{g1.err.trim()}', printed{joined(g1.out.lines())}; expected{joined(want.lines())}"
+    }
+    // Targets: a float, a tab and a session (their focused pane), a session
+    // by its name, and none (the one session's focused pane).
+    var by_name = split_words("get -t")
+    (mut by_name).push("w\u{9b}k")
+    (mut by_name).push("id")
+    let cases = [["get -t p2 id float", "p2\ntrue\n"], ["get -t t1 id", "p1\n"],
+        ["get -t s1 tab.index session.id", "1\ns1\n"], ["get id", "p1\n"]]
+    for cw in cases {
+        let g = run_client(r, split_words(cw[0]))
+        if g.status != 0 || g.out != cw[1] { return "{cw[0]}: exit {g.status} '{g.err.trim()}', printed '{g.out.trim()}'" }
+    }
+    let gn = run_client(r, by_name)
+    if gn.status != 0 || gn.out != "p1\n" { return "get -t (the session's name) id: exit {gn.status} '{gn.err.trim()}', printed '{gn.out.trim()}'" }
+    // Refusals: nothing printed on standard output.
+    let refusals = [["get -t p1 nosuch", "1", "warren: get: unknown field: nosuch\n"],
+        ["get -t p1 title nosuch", "1", "warren: get: unknown field: nosuch\n"],
+        ["get -t nosuch title", "1", "warren: get: no-such-session: nosuch\n"]]
+    for cw in refusals {
+        let g = run_client(r, split_words(cw[0]))
+        if "{g.status}" != cw[1] || g.out.len > 0 || g.err != cw[2] {
+            return "{cw[0]}: exit {g.status} '{g.err.trim()}' printed '{g.out.trim()}'; expected exit {cw[1]} '{cw[2].trim()}'"
+        }
+    }
+    for words in ["get", "get -t p1"] {
+        let g = run_client(r, split_words(words))
+        if g.status != 2 || g.out.len > 0 || !g.err.starts_with("usage: warren get") { return "'{words}': exit {g.status} '{g.err.trim()}'" }
+    }
+    let other = ask(r, "new-session other", "")
+    if other.status != 0 { return "new-session: {other.status} {other.err.trim()}" }
+    let amb = run_client(r, split_words("get id"))
+    if amb.status != 1 || amb.err != "warren: get: ambiguous\n" { return "get id with two sessions: exit {amb.status} '{amb.err.trim()}'" }
+    client.hang_up(mut a)
+    let k = ask(r, "kill-server", "")
+    if k.status != 0 { return "kill-server: {k.status} {k.err.trim()}" }
+    let _st = server_ended(mut r)
+    let none = run_client(r, split_words("get id"))
+    if none.status != 3 || none.err != "warren: no server is running\n" { return "get with no server: exit {none.status} '{none.err.trim()}'" }
+    ""
+}
+
 fn run_row(warren: str, name: str) -> str {
     var r = rig(warren, name)
     fresh_state(name)
@@ -6678,6 +6786,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "subscribe-ends" { why = row_subscribe_ends(mut r) }
     else if name == "subscribe-ready-then-get" { why = row_subscribe_ready_then_get(mut r) }
     else if name == "subscribe-slow-reader" { why = row_subscribe_slow_reader(mut r) }
+    else if name == "get-fields" { why = row_get_fields(mut r) }
     else if name == "runtime-dir-run-user" { why = row_runtime_dir_run_user(r) }
     else if name == "split-runs-command" { why = row_split_runs_command(mut r) }
     else if name == "split-prints-new-id" { why = row_split_prints_new_id(mut r) }
@@ -6709,7 +6818,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes subscribe-ends subscribe-ready-then-get".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes subscribe-ends subscribe-ready-then-get get-fields".split(" ") {
         (mut x).push(n)
     }
     x
