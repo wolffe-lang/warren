@@ -257,7 +257,7 @@ are transactional: validate first, then mutate session state.
 | accepted | 5 s without a complete HELLO | unregister, close, empty buffers (kept for the slot) | closed |
 | accepted | non-HELLO or bad magic | close silently | closed |
 | accepted | no version overlap | enqueue bootstrap REFUSE version | draining |
-| accepted | wrong uid (when callable) | close silently | closed |
+| accepted | wrong uid, or credentials that cannot be read (any role) | close silently | closed |
 | accepted | malformed supported HELLO | close silently | closed |
 | accepted | missing target without create | REFUSE no-session | draining |
 | accepted | read-only option | REFUSE read-only | draining |
@@ -288,6 +288,14 @@ chain. If there is no room/time to finish the current message and append a
 terminal message, close immediately. Event-output overflow must not try to
 append an oversized BYE to the same overflowing queue. WELCOME ordering
 and the drain deadline hold even for too-small clients.
+
+The credential check fails closed: a peer whose credentials the server
+cannot read is closed as a peer of another user is, before its HELLO is
+used and whatever its role, with `a peer whose credentials could not be
+read` in the trace. The 0700 runtime directory stays the first wall. The
+rows stand in for a failed read with `WARREN_PEER_CREDENTIALS=unreadable`,
+read once at start, which can only make the read fail
+(`credentials-unread-attach`, `credentials-unread-command`).
 
 The session size is the minimum columns and independently minimum rows of
 attached members. A changed size resizes each pane through layout,
@@ -518,7 +526,8 @@ send the peer nothing: `conn N closed: CAUSE`, where the cause is the message
 it drained to (`REPLY sent`, `BYE 1 sent`, `REFUSE 2 sent`), the peer's end
 (`end of input (closed)`), a failed write (`write failed: closed`), a first
 message that is not a HELLO, a HELLO that cannot be read or is malformed, a
-peer of another user, a deadline that passed (naming the phase), a message
+peer of another user or one whose credentials could not be read, a deadline
+that passed (naming the phase), a message
 that could not be queued, or the server stopping. A `new` at a terminal is two
 connections: the command that makes the session (`REPLY sent`), then the
 attach. Just before each close, `conn N wrote B bytes in W writes over T

@@ -4297,15 +4297,17 @@ fn hello(mut s: Server, index: int) {
         close_conn(mut s, index, "a HELLO naming one environment variable twice")
         return
     }
-    // Defence in depth beside the 0700 directory: a peer of another user
-    // is closed silently before anything it sent is used.
+    // Defence in depth beside the 0700 directory: a peer of another user,
+    // or one whose credentials cannot be read, is closed silently before
+    // anything it sent is used, whatever its role.
     var unread = s.peer_unreadable
     let peer = unix.peer_credentials(net.Socket { fd: s.conns[index].fd }) else |_| {
         unread = true
         unix.Credentials { pid: 0 - 1, uid: s.uid, gid: 0 - 1 }
     }
     if unread {
-        trace(s, "conn {index}: its peer's credentials could not be read")
+        close_conn(mut s, index, "a peer whose credentials could not be read")
+        return
     }
     if peer.uid != s.uid {
         close_conn(mut s, index, "a peer of uid {peer.uid}, not {s.uid}")
