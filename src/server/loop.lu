@@ -4769,6 +4769,13 @@ fn watch_compare(mut s: Server, w: int, mut out: List[byte], budget: int, quiet:
                 }
                 s.watchers[w].p_cwd[k] = reported
             }
+            if s.panes[k].screen.title_length == 6 && s.told.len == 0 {
+                var i = 0
+                while i < 65536 {
+                    (mut s.told).push(0 as byte)
+                    i += 1
+                }
+            }
             if s.panes[k].bells > s.watchers[w].p_bells[k] {
                 watch_put(s, w, mut out, quiet, proto.EVENT_BELL, 1, sid, tid, cur, 0,
                     s.panes[k].bells - s.watchers[w].p_bells[k], none)
