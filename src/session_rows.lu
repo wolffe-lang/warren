@@ -5009,8 +5009,9 @@ fn row_watch_commands(mut r: Rig) -> str {
     let _p = client.send(w, 12, nonce)
     let l4 = reply_line(mut w, 3000)
     if l4 != "PONG" { return "PING: {l4}" }
+    // A valid ACK (its seq is 1 or more), which only an attached client sends.
     var seq = List[byte]()
-    proto.put(mut seq, 0, 4)
+    proto.put(mut seq, 1, 4)
     let _k = client.send(w, 8, seq)
     let l5 = reply_line(mut w, 3000)
     if l5 != "BYE 6" { return "ACK on a watch connection: {l5}" }
