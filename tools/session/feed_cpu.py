@@ -365,10 +365,15 @@ def main():
     if len(builds) != len(args.warren) or {'tmux', 'tmux-again'} & set(builds):
         parser.error('each --warren needs a distinct NAME, and tmux and tmux-again are taken')
     held = args.warren[0].split('=', 1)[0]
-    version = subprocess.run(['tmux', '-V'], capture_output=True, text=True).stdout.strip()
-    if version != 'tmux 3.4' and not args.watched:
-        print('FAIL feed-cpu-vs-tmux: tmux is %r, not the pinned tmux 3.4' % version, flush=True)
-        return 1
+    # Only the comparison with tmux needs tmux: --watched drives warren alone.
+    if not args.watched:
+        try:
+            version = subprocess.run(['tmux', '-V'], capture_output=True, text=True).stdout.strip()
+        except OSError:
+            version = 'not on PATH'
+        if version != 'tmux 3.4':
+            print('FAIL feed-cpu-vs-tmux: tmux is %r, not the pinned tmux 3.4' % version, flush=True)
+            return 1
     args.out.mkdir(parents=True, exist_ok=True)
     if args.file:
         if not args.file_sha256:
@@ -391,8 +396,9 @@ def main():
         feed.write_bytes(data)
         print('FILE %s bytes=%d sha256=%s %s' % (feed.name, len(data), digest,
               "#138's" if args.mib is None else "the first %d MiB of #138's, not held" % args.mib), flush=True)
-    print('TMUX history=%s' % ('default (2,000; -f /dev/null)' if args.tmux_history is None else args.tmux_history),
-          flush=True)
+    if not args.watched:
+        print('TMUX history=%s' % ('default (2,000; -f /dev/null)' if args.tmux_history is None else args.tmux_history),
+              flush=True)
     binary_of = dict(builds, **{'tmux': None, 'tmux-again': None})
     if args.single:
         if args.single not in binary_of or not args.go_file:
