@@ -641,6 +641,10 @@ fn spawn_pane_in(mut s: Server, si: int, k: int, id: int, cols: int, rows: int, 
     s.panes[k].damage = s.panes[k].damage + 1
     s.panes[k].shown = false
     s.panes[k].sync_since = 0
+    // A watcher compares these with what it last sent for the slot: they
+    // count this pane's program's titles and rings, never an earlier pane's.
+    s.panes[k].title_gen = 0
+    s.panes[k].bells = 0
     // The words as given, in the slot's own bytes (a turn's region may not
     // leave a str in the server).
     (mut s.panes[k].argv).reset()

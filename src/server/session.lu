@@ -31,8 +31,8 @@ use vt
 /// a layout leaf's `cwd`, a split's inherited directory, else its session's),
 /// counted the same way: a pane's directory when nothing reports one.
 /// `title_gen` moves each time its program's title changes; `bells` counts
-/// its program's bells, for watchers (never reset: a watcher counts from
-/// what it was last sent).
+/// its program's rings, for watchers (a watcher counts from what it was last
+/// sent). Both start at 0 for each pane a slot holds.
 pub struct Pane {
     live: bool,
     id: int,
