@@ -532,6 +532,7 @@ fn end_session(mut s: Server, si: int) {
     var k = 0
     while k < s.panes.len {
         if s.panes[k].live && s.panes[k].session == si && s.panes[k].session_gen == s.sessions[si].generation {
+            ring_put(mut s, k, layout.tab_of(s.sessions[si].layout, s.panes[k].id))
             let key = s.panes[k].key
             forget_key(mut s, key)
             s.panes[k].key = 0 - 1
@@ -693,6 +694,7 @@ fn drop_pane(mut s: Server, k: int) {
 /// last tab ends the session instead.
 fn close_pane(mut s: Server, si: int, k: int) {
     let id = s.panes[k].id
+    let tab = layout.tab_of(s.sessions[si].layout, id)
     var empty = false
     layout.close(mut s.sessions[si].layout, id) else |e| {
         empty = "{e}" == "session_empty"
@@ -701,6 +703,7 @@ fn close_pane(mut s: Server, si: int, k: int) {
         end_session(mut s, si)
         return
     }
+    ring_put(mut s, k, tab)
     drop_pane(mut s, k)
     layout_changed(mut s, si)
     title_to_members(mut s, si)
@@ -877,6 +880,7 @@ fn mark_tab(mut s: Server, si: int, tab: int, bits: int) {
         if s.sessions[si].mark_tab[i] == tab {
             let was = s.sessions[si].mark_bits[i]
             if was | bits == was { return }
+            s.change += 1
             s.sessions[si].mark_bits[i] = was | bits
             s.sessions[si].bar_gen = s.sessions[si].bar_gen + 1
             session_changed(mut s, si, now_ns())
@@ -885,6 +889,7 @@ fn mark_tab(mut s: Server, si: int, tab: int, bits: int) {
         if free < 0 && (s.sessions[si].mark_bits[i] == 0 || !tab_exists(s, si, s.sessions[si].mark_tab[i])) { free = i }
         i += 1
     }
+    s.change += 1
     if free >= 0 {
         s.sessions[si].mark_tab[free] = tab
         s.sessions[si].mark_bits[free] = bits
@@ -1579,7 +1584,10 @@ fn close_tab(mut s: Server, si: int) {
     }
     for id in ids {
         let k = slot_of(s, id)
-        if k >= 0 { drop_pane(mut s, k) }
+        if k >= 0 {
+            ring_put(mut s, k, tab)
+            drop_pane(mut s, k)
+        }
     }
     layout_changed(mut s, si)
     focus_moved(mut s, si, from)
@@ -4498,6 +4506,354 @@ fn watch_message(mut s: Server, index: int, kind: int, body: List[byte]) {
     protocol_error(mut s, index, "wrong role")
 }
 
+// A budget no comparison reaches: the initial state and quiet snapshots.
+const WATCH_ALL: int = 1073741824
+
+// Whether watcher `w` asked for events of `kind` about session `session`
+// (`lost` is sent whatever was asked).
+fn watch_wants(s: Server, w: int, kind: int, session: int) -> bool {
+    if kind == proto.EVENT_LOST { return true }
+    if s.watchers[w].kinds & kind_bit(kind) == 0 { return false }
+    s.watchers[w].session == 0 || s.watchers[w].session == session
+}
+
+// One event for watcher `w`, appended to `out` when it asked for it; a quiet
+// comparison appends nothing.
+fn watch_put(s: Server, w: int, mut out: List[byte], quiet: bool, kind: int, what: int, session: int, tab: int,
+    pane: int, client: int, number: int, text: List[byte]) {
+    if quiet || !watch_wants(s, w, kind, session) { return }
+    for b in event_wire(kind, what, session, tab, pane, client, number, text) { (mut out).push(b) }
+}
+
+// Pane slot `k` leaves (closed by a key or verb, or ended by its program
+// when its master already ended): put in the ring, with its program's status
+// or, while that is owed, its child's slot.
+fn ring_put(mut s: Server, k: int, tab: int) {
+    let si = s.panes[k].session
+    var sid = 0
+    if si >= 0 && si < s.sessions.len { sid = s.sessions[si].id }
+    let e = s.ring.next % WATCH_RING
+    let ended = s.panes[k].master < 0
+    s.ring.id[e] = s.panes[k].id
+    s.ring.session[e] = sid
+    s.ring.tab[e] = if tab > 0 then tab else 0
+    s.ring.what[e] = if ended then 3 else 2
+    s.ring.status[e] = 0
+    s.ring.child[e] = 0 - 1
+    if ended {
+        if s.panes[k].child_live { s.ring.child[e] = s.panes[k].child } else { s.ring.status[e] = s.panes[k].status }
+    }
+    s.ring.at[e] = now_ns()
+    s.ring.next = s.ring.next + 1
+    s.change += 1
+}
+
+// A child the ring owed a status to ended with `value`.
+fn ring_status(mut s: Server, child: int, value: int) {
+    var e = 0
+    while e < WATCH_RING {
+        if s.ring.child[e] == child {
+            s.ring.child[e] = 0 - 1
+            s.ring.status[e] = value
+            s.change += 1
+        }
+        e += 1
+    }
+}
+
+// The ring's records watcher `w` has not read: `lost` first when it is more
+// than WATCH_RING behind. 0 all read; 1 out of budget; 2 waiting for an ended
+// pane's status (at most the closing deadline).
+fn watch_ring(mut s: Server, w: int, mut out: List[byte], budget: int, quiet: bool) -> int {
+    let next = s.ring.next
+    var r = s.watchers[w].read
+    if next - r > WATCH_RING {
+        watch_put(s, w, mut out, quiet, proto.EVENT_LOST, 1, 0, 0, 0, 0, next - WATCH_RING - r, List[byte]())
+        r = next - WATCH_RING
+        s.watchers[w].read = r
+    }
+    while r < next {
+        if out.len >= budget { return 1 }
+        let e = r % WATCH_RING
+        let what = s.ring.what[e]
+        if what == 3 && s.ring.child[e] >= 0 && now_ns() < s.ring.at[e] + CLOSING_MS * 1000000 { return 2 }
+        var number = 0
+        if what == 3 && s.ring.child[e] < 0 { number = ended_number(s.ring.status[e]) }
+        watch_put(s, w, mut out, quiet, proto.EVENT_PANE, what, s.ring.session[e], s.ring.tab[e], s.ring.id[e], 0,
+            number, List[byte]())
+        r += 1
+        s.watchers[w].read = r
+    }
+    0
+}
+
+// Whether session id `sid` is live and holds tab `tab`.
+fn tab_alive(s: Server, sid: int, tab: int) -> bool {
+    let si = session_with_id(s, sid)
+    if si < 0 { return false }
+    tab_exists(s, si, tab)
+}
+
+// The entry of watcher `w`'s tab table holding tab `tab`, or -1.
+fn sent_tab(s: Server, w: int, tab: int) -> int {
+    var j = 0
+    while j < s.watchers[w].t_id.len {
+        if s.watchers[w].t_id[j] == tab { return j }
+        j += 1
+    }
+    0 - 1
+}
+
+// A free entry of watcher `w`'s tab table, or -1.
+fn free_tab(s: Server, w: int) -> int {
+    sent_tab(s, w, 0)
+}
+
+// The position of tab `tab` in session slot `si`'s tabs, or -1.
+fn tab_position(s: Server, si: int, tab: int) -> int {
+    var p = 0
+    while p < s.sessions[si].layout.tabs.len {
+        if s.sessions[si].layout.tabs[p].id == tab { return p }
+        p += 1
+    }
+    0 - 1
+}
+
+// Where a pane's directory was learnt, as EVENT numbers it.
+fn dir_source(source: str) -> int {
+    if source == "osc7" { return 1 }
+    if source == "proc" { return 2 }
+    3
+}
+
+// Compare what watcher `w` was sent with the server's state and append what
+// differs to `out`, as events, until `budget` bytes; each value is taken as
+// sent only when its event is appended (or, in a quiet comparison, at once).
+// 0 when everything was compared, 1 out of budget, 2 an ended pane's status
+// is still owed.
+fn watch_compare(mut s: Server, w: int, mut out: List[byte], budget: int, quiet: bool) -> int {
+    let ringed = watch_ring(mut s, w, mut out, budget, quiet)
+    if ringed == 1 { return 1 }
+    let none = List[byte]()
+    // Sessions ended, made and renamed.
+    var si = 0
+    while si < s.sessions.len && si < MAX_SESSIONS {
+        if out.len >= budget { return 1 }
+        let cur = if s.sessions[si].live then s.sessions[si].id else 0
+        let was = s.watchers[w].s_id[si]
+        if was != 0 && was != cur {
+            if s.sessions[si].id == was {
+                watch_put(s, w, mut out, quiet, proto.EVENT_SESSION, 3, was, 0, 0, 0, 0,
+                    s.sessions[si].name[0..s.sessions[si].name_len])
+            } else {
+                watch_put(s, w, mut out, quiet, proto.EVENT_SESSION, 3, was, 0, 0, 0, 0, none)
+            }
+            s.watchers[w].s_id[si] = 0
+        }
+        if cur != 0 {
+            let h = watch_hash(s.sessions[si].name, s.sessions[si].name_len)
+            if s.watchers[w].s_id[si] == 0 {
+                watch_put(s, w, mut out, quiet, proto.EVENT_SESSION, 1, cur, 0, 0, 0, 0,
+                    s.sessions[si].name[0..s.sessions[si].name_len])
+                s.watchers[w].s_id[si] = cur
+                s.watchers[w].s_name[si] = h
+                s.watchers[w].s_layout[si] = s.sessions[si].layout_gen
+                s.watchers[w].s_focus[si] = 0
+                s.watchers[w].s_tab[si] = s.sessions[si].layout.active
+            } else if s.watchers[w].s_name[si] != h {
+                watch_put(s, w, mut out, quiet, proto.EVENT_SESSION, 2, cur, 0, 0, 0, 0,
+                    s.sessions[si].name[0..s.sessions[si].name_len])
+                s.watchers[w].s_name[si] = h
+            }
+        }
+        si += 1
+    }
+    // Tabs closed.
+    var j = 0
+    while j < s.watchers[w].t_id.len {
+        let tid = s.watchers[w].t_id[j]
+        if tid != 0 && !tab_alive(s, s.watchers[w].t_session[j], tid) {
+            if out.len >= budget { return 1 }
+            watch_put(s, w, mut out, quiet, proto.EVENT_TAB, 3, s.watchers[w].t_session[j], tid, 0, 0, 0, none)
+            s.watchers[w].t_id[j] = 0
+        }
+        j += 1
+    }
+    // Tabs made and renamed, and activity in them.
+    si = 0
+    while si < s.sessions.len && si < MAX_SESSIONS {
+        if s.sessions[si].live {
+            let sid = s.sessions[si].id
+            var p = 0
+            while p < s.sessions[si].layout.tabs.len {
+                if out.len >= budget { return 1 }
+                let tid = s.sessions[si].layout.tabs[p].id
+                let h = watch_hash(s.sessions[si].layout.tabs[p].name, s.sessions[si].layout.tabs[p].name.len)
+                let marks = marks_of(s, si, tid)
+                var e = sent_tab(s, w, tid)
+                if e < 0 {
+                    e = free_tab(s, w)
+                    if e >= 0 {
+                        watch_put(s, w, mut out, quiet, proto.EVENT_TAB, 1, sid, tid, 0, 0, p + 1,
+                            s.sessions[si].layout.tabs[p].name)
+                        s.watchers[w].t_id[e] = tid
+                        s.watchers[w].t_session[e] = sid
+                        s.watchers[w].t_index[e] = p + 1
+                        s.watchers[w].t_name[e] = h
+                        s.watchers[w].t_marks[e] = marks
+                    }
+                } else {
+                    if s.watchers[w].t_name[e] != h {
+                        watch_put(s, w, mut out, quiet, proto.EVENT_TAB, 2, sid, tid, 0, 0, p + 1,
+                            s.sessions[si].layout.tabs[p].name)
+                        s.watchers[w].t_name[e] = h
+                    }
+                    s.watchers[w].t_index[e] = p + 1
+                    if marks & MARK_ACTIVITY != 0 && s.watchers[w].t_marks[e] & MARK_ACTIVITY == 0 {
+                        watch_put(s, w, mut out, quiet, proto.EVENT_ACTIVITY, 1, sid, tid, 0, 0, 0, none)
+                    }
+                    s.watchers[w].t_marks[e] = marks
+                }
+                p += 1
+            }
+        }
+        si += 1
+    }
+    // Panes made, and their titles, directories and bells.
+    var k = 0
+    while k < s.panes.len && k < MAX_PANES {
+        if out.len >= budget { return 1 }
+        let psi = s.panes[k].session
+        var cur = 0
+        if s.panes[k].live && psi >= 0 && psi < s.sessions.len && s.sessions[psi].live &&
+            s.sessions[psi].generation == s.panes[k].session_gen {
+            cur = s.panes[k].id
+        }
+        let was = s.watchers[w].p_id[k]
+        if was != 0 && was != cur {
+            // Gone: its close or end is the ring's.
+            s.watchers[w].p_id[k] = 0
+            s.watchers[w].p_title[k] = 0
+            s.watchers[w].p_cwd[k] = 0
+        }
+        if cur != 0 {
+            let sid = s.sessions[psi].id
+            let found = layout.tab_of(s.sessions[psi].layout, cur)
+            let tid = if found > 0 then found else 0
+            if s.watchers[w].p_id[k] == 0 {
+                watch_put(s, w, mut out, quiet, proto.EVENT_PANE, 1, sid, tid, cur, 0, 0, none)
+                s.watchers[w].p_id[k] = cur
+                s.watchers[w].p_title[k] = 0
+                s.watchers[w].p_cwd[k] = 0
+                s.watchers[w].p_bells[k] = s.panes[k].bells
+            }
+            if s.panes[k].title_gen != s.watchers[w].p_title[k] {
+                watch_put(s, w, mut out, quiet, proto.EVENT_TITLE, 1, sid, tid, cur, 0, 0,
+                    s.panes[k].screen.title_storage[0..s.panes[k].screen.title_length])
+                s.watchers[w].p_title[k] = s.panes[k].title_gen
+            }
+            let reported = watch_hash(s.panes[k].screen.cwd_storage, s.panes[k].screen.cwd_length)
+            if s.watchers[w].p_cwd[k] == 0 {
+                // Its directory once, from whatever it was learnt from; the
+                // other sources cost a read, so only for a watcher that asked.
+                if !quiet && watch_wants(s, w, proto.EVENT_CWD, sid) {
+                    let d = pane_dir(s, k)
+                    watch_put(s, w, mut out, quiet, proto.EVENT_CWD, 1, sid, tid, cur, 0, dir_source(d.source),
+                        d.path.bytes())
+                }
+                s.watchers[w].p_cwd[k] = reported
+            } else if s.watchers[w].p_cwd[k] != reported {
+                if s.panes[k].screen.cwd_length > 0 {
+                    watch_put(s, w, mut out, quiet, proto.EVENT_CWD, 1, sid, tid, cur, 0, 1,
+                        s.panes[k].screen.cwd_storage[0..s.panes[k].screen.cwd_length])
+                }
+                s.watchers[w].p_cwd[k] = reported
+            }
+            if s.panes[k].bells > s.watchers[w].p_bells[k] {
+                watch_put(s, w, mut out, quiet, proto.EVENT_BELL, 1, sid, tid, cur, 0,
+                    s.panes[k].bells - s.watchers[w].p_bells[k], none)
+                s.watchers[w].p_bells[k] = s.panes[k].bells
+            }
+        }
+        k += 1
+    }
+    // Each session's active tab, layout and focus.
+    si = 0
+    while si < s.sessions.len && si < MAX_SESSIONS {
+        if s.sessions[si].live && s.watchers[w].s_id[si] == s.sessions[si].id {
+            if out.len >= budget { return 1 }
+            let sid = s.sessions[si].id
+            let active = s.sessions[si].layout.active
+            if active != s.watchers[w].s_tab[si] {
+                let p = tab_position(s, si, active)
+                if p >= 0 {
+                    watch_put(s, w, mut out, quiet, proto.EVENT_TAB, 4, sid, active, 0, 0, p + 1,
+                        s.sessions[si].layout.tabs[p].name)
+                }
+                s.watchers[w].s_tab[si] = active
+            }
+            if s.sessions[si].layout_gen != s.watchers[w].s_layout[si] {
+                watch_put(s, w, mut out, quiet, proto.EVENT_LAYOUT, 1, sid, active, 0, 0, 0, none)
+                s.watchers[w].s_layout[si] = s.sessions[si].layout_gen
+            }
+            let f = focus_id(s, si)
+            let focus = if f > 0 then f else 0
+            if focus != s.watchers[w].s_focus[si] {
+                if focus > 0 { watch_put(s, w, mut out, quiet, proto.EVENT_FOCUS, 1, sid, active, focus, 0, 0, none) }
+                s.watchers[w].s_focus[si] = focus
+            }
+        }
+        si += 1
+    }
+    // Clients attached and detached.
+    var i = 0
+    while i < s.conns.len && i < MAX_CONNECTIONS {
+        if out.len >= budget { return 1 }
+        var cur = 0
+        var sid = 0
+        let ci = s.conns[i].session
+        if s.conns[i].live && s.conns[i].member && s.conns[i].phase == ATTACHED && ci >= 0 && ci < s.sessions.len &&
+            s.sessions[ci].live {
+            cur = s.conns[i].id
+            sid = s.sessions[ci].id
+        }
+        let was = s.watchers[w].c_id[i]
+        if was != 0 && (was != cur || s.watchers[w].c_session[i] != sid) {
+            watch_put(s, w, mut out, quiet, proto.EVENT_CLIENT, 2, s.watchers[w].c_session[i], 0, 0, was, 0, none)
+            s.watchers[w].c_id[i] = 0
+            s.watchers[w].c_session[i] = 0
+        }
+        if cur != 0 && s.watchers[w].c_id[i] == 0 {
+            watch_put(s, w, mut out, quiet, proto.EVENT_CLIENT, 1, sid, 0, 0, cur,
+                s.conns[i].cols * 65536 + s.conns[i].rows, none)
+            s.watchers[w].c_id[i] = cur
+            s.watchers[w].c_session[i] = sid
+        }
+        i += 1
+    }
+    ringed
+}
+
+// At a turn's end: a watcher whose last whole comparison is older than the
+// latest change, whose queue is empty and whose reply is not being written,
+// is compared and written at most WRITE_BUDGET bytes of events. A watcher
+// that does not read keeps its queue full and is not compared: what it is
+// owed waits in what it was last sent, never in more memory.
+fn watch_write(mut s: Server, index: int) {
+    if !s.conns[index].live || s.conns[index].phase != WATCHING { return }
+    let w = watcher_of(s, index)
+    if w < 0 || s.watchers[w].seen == s.change { return }
+    if queued(s.conns[index]) > 0 || holds_reply(s, index) || s.conns[index].command_ready { return }
+    var out = List[byte]()
+    let done = watch_compare(mut s, w, mut out, WRITE_BUDGET, false)
+    if out.len > 0 && !enqueue(mut s.conns[index], out, false) {
+        terminal(mut s, index, 135, 5, "too slow")
+        return
+    }
+    if done == 0 { s.watchers[w].seen = s.change }
+    if done == 1 { s.again = true }
+}
+
 // The first kind of `kinds` this server does not report, or 0.
 fn unlisted_kind(kinds: int) -> int {
     var k = 1
@@ -4536,6 +4892,24 @@ fn subscribe(mut s: Server, index: int, body: List[byte]) {
     s.watchers[w].kinds = sub.kinds
     s.watchers[w].session = target
     trace(s, "conn {index}: SUBSCRIBE kinds {sub.kinds}")
+    // Everything as it is now, as sent; with initial, the sessions, tabs and
+    // panes there are as never sent, so that the same comparison writes them
+    // (as created, with each focus, directory and set title) before the REPLY.
+    var none = List[byte]()
+    let _q = watch_compare(mut s, w, mut none, WATCH_ALL, true)
+    s.watchers[w].read = s.ring.next
+    if sub.initial {
+        watch_clear(mut s.watchers[w].s_id)
+        watch_clear(mut s.watchers[w].t_id)
+        watch_clear(mut s.watchers[w].p_id)
+        var first = List[byte]()
+        let _i = watch_compare(mut s, w, mut first, WATCH_ALL, false)
+        if first.len > 0 && !enqueue(mut s.conns[index], first, false) {
+            terminal(mut s, index, 135, 5, "too slow")
+            return
+        }
+    }
+    s.watchers[w].seen = s.change
     let ok = send(mut s.conns[index], 136, reply_payload(sub.id, 0, "", ""))
     if !ok { close_conn(mut s, index, "the REPLY to SUBSCRIBE could not be queued") }
 }
@@ -4579,6 +4953,7 @@ fn read_master(mut s: Server, k: int, now: int) {
     let si = s.panes[k].session
     if end {
         trace(s, "pane {k} master ended")
+        s.change += 1
         let key = s.panes[k].key
         forget_key(mut s, key)
         s.panes[k].key = 0 - 1
@@ -4593,7 +4968,11 @@ fn read_master(mut s: Server, k: int, now: int) {
         s.panes[k].streaming = false
         return
     }
+    let reported = watch_hash(s.panes[k].screen.cwd_storage, s.panes[k].screen.cwd_length)
     vt.feed(mut s.panes[k].screen, got)
+    // A report of the pane's directory, a title or a bell is a change a
+    // watcher may be owed.
+    if watch_hash(s.panes[k].screen.cwd_storage, s.panes[k].screen.cwd_length) != reported { s.change += 1 }
     s.panes[k].last_output = now
     s.panes[k].read_turn = s.turns
     s.panes[k].streaming = read_streams(got.len, s.master_read, s.panes[k].read_peak)
@@ -4609,7 +4988,14 @@ fn read_master(mut s: Server, k: int, now: int) {
     let active = in_active_tab(s, k)
     var titled = false
     for ev in events {
-        if ev.kind == 1 { titled = true }
+        if ev.kind == 1 {
+            titled = true
+            s.change += 1
+        }
+        if ev.kind == 2 {
+            s.panes[k].bells = s.panes[k].bells + 1
+            s.change += 1
+        }
         var i = 0
         while i < s.conns.len {
             if s.conns[i].live && s.conns[i].member && s.conns[i].session == si {
@@ -4676,6 +5062,7 @@ fn reap(mut s: Server) {
                 if s.orphans[i] == c.child.slot {
                     s.orphans[i] = 0 - 1
                     trace(s, "a closed pane's child ended status {c.status.value}")
+                    ring_status(mut s, c.child.slot, c.status.value)
                 }
                 i += 1
             }
@@ -5107,6 +5494,14 @@ fn turn(mut s: Server) -> bool {
             (mut gens).push(0)
         }
     }
+    // Anything but a pane's output (a client's message, a new connection, a
+    // signal, a timer) may change what a watcher is owed; a pane's output
+    // counts its own changes (read_master).
+    var touched = ev.ready.len == 0
+    for kind in kinds {
+        if kind != KEY_MASTER { touched = true }
+    }
+    if touched { s.change += 1 }
     // Masters first, in rotating order; then connections; then the listener.
     var pass = 0
     while pass < 3 {
@@ -5165,6 +5560,7 @@ fn turn(mut s: Server) -> bool {
     i = 0
     while i < s.conns.len {
         compose_for(mut s, i, now_ns())
+        watch_write(mut s, i)
         if s.conns[i].live && queued(s.conns[i]) > 0 && !s.conns[i].write_on { flush(mut s, i) }
         i += 1
     }
