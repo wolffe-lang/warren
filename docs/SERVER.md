@@ -175,10 +175,11 @@ field of `Pane` and `Vt`, and a field added without a line there fails the
 `reuse-fields` step by name. `vt-reuse-equals-new` holds a reused pane to a new
 one after every kind of stream.
 
-**On PAX**, a server takes three of the machine's 64 thread slots (its main
-thread and two the runtime starts for signals and children; measured under
-QEMU), and every wolf program inside a pane takes two (pax#354 is the
-machine-wide limit). A Unix stream holds 4096 bytes in each direction, so a
+**On PAX**, a server takes three thread slots (its main thread and two the
+runtime starts for signals and children; measured under QEMU), and every wolf
+program inside a pane takes two. The machine's table held 64 slots when this
+was measured (pax#354); pax#361 raised it to 1,024, so slots no longer bind a
+session there: memory per process does. A Unix stream holds 4096 bytes in each direction, so a
 repaint always spans several writes, and a client takes those bytes a wake
 at a time: a pane that writes events (clipboard writes, bells) as fast as
 it can outruns every client there, and each is detached as too slow (the
@@ -314,8 +315,9 @@ A pane owns its master, readiness key/generation, child handle and status,
 emulator, screen damage, capped scrollback, 64 KiB input queue plus offset,
 and at most one closing deadline. The parent's slave copy is closed as soon
 as child startup completes; retaining it prevents EOF. The child inherits
-only intended descriptors. PAX has 64 thread slots and wolf processes take
-two: do not launch helpers or threads for relaying, timers or reaping.
+only intended descriptors. A wolf process takes two of PAX's thread slots
+and memory of its own: do not launch helpers or threads for relaying, timers
+or reaping.
 
 | State | Event | Actions | Next |
 |---|---|---|---|
