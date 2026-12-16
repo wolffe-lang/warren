@@ -61,6 +61,9 @@ pub fn no_float_drag() -> FloatDrag {
 pub struct Conn {
     live: bool,
     fd: int,
+    /// The protocol version its HELLO chose: 1 until then, and for a version
+    /// 1 peer always.
+    version: int,
     key: int,
     gen: int,
     phase: int,
@@ -167,11 +170,14 @@ pub const COMMANDING: int = 2
 pub const DRAINING: int = 3
 /// Phase 4: closed; the slot is free.
 pub const CLOSED: int = 4
+/// Phase 5: a watch connection (protocol version 2): COMMANDs and
+/// SUBSCRIBEs, each answered, and the events it subscribed to.
+pub const WATCHING: int = 5
 
 /// A new slot.
 pub fn new_conn() -> Conn {
     Conn {
-        live: false, fd: 0 - 1, key: 0 - 1, gen: 0, phase: CLOSED, member: false, session: 0 - 1,
+        live: false, fd: 0 - 1, version: 1, key: 0 - 1, gen: 0, phase: CLOSED, member: false, session: 0 - 1,
         id: 0, deadline: 0,
         rx: List[byte](), rx_off: 0, rx_len: 0, paste: List[byte](), paste_len: 0, paste_active: false,
         tx: List[byte](), tx_off: 0, tx_len: 0, image_start: 0, image_end: 0 - 1, image_seq: 0,
@@ -225,6 +231,7 @@ pub fn empty_conn(mut c: Conn) {
 pub fn reset_conn(mut c: Conn, fd: int, id: int, now: int) {
     c.live = true
     c.fd = fd
+    c.version = 1
     c.key = 0 - 1
     c.gen = c.gen + 1
     c.phase = ACCEPTED
@@ -354,7 +361,7 @@ pub fn next_frame(mut c: Conn) -> Parsed {
         i += 1
     }
     let n = (head[0] as int) + (head[1] as int) * 256 + (head[2] as int) * 65536 + (head[3] as int) * 16777216
-    let probe = proto.decode(head)
+    let probe = proto.decode_in(c.version, head)
     if probe.code != 0 && probe.code != proto.SHORT {
         return Parsed { code: probe.code, kind: 0, flags: 0, body: List[byte]() }
     }
@@ -431,10 +438,10 @@ fn append_wire(mut c: Conn, wire: List[byte], frame: bool) -> bool {
     true
 }
 
-/// Encode and queue one unfragmented message. False when it is invalid
-/// (a bug, never sent) or the event queue is full.
+/// Encode and queue one unfragmented message, at the connection's version.
+/// False when it is invalid (a bug, never sent) or the event queue is full.
 pub fn send(mut c: Conn, kind: int, payload: List[byte]) -> bool {
-    let r = proto.encode(kind, 0, payload)
+    let r = proto.encode_in(c.version, kind, 0, payload)
     if r.code != 0 { return false }
     enqueue(mut c, r.bytes, false)
 }
@@ -487,12 +494,19 @@ pub fn wrote(mut c: Conn, n: int) {
 
 /// A WELCOME payload.
 pub fn welcome(id: int, pid: int, session: str, version: str) -> List[byte] {
+    welcome_in(1, id, pid, session, version)
+}
+
+/// A WELCOME payload for a connection that chose `proto_version`: version
+/// 2's lists the event kinds after the server's version.
+pub fn welcome_in(proto_version: int, id: int, pid: int, session: str, version: str) -> List[byte] {
     var b = List[byte]()
-    proto.put(mut b, 1, 2)
+    proto.put(mut b, proto_version, 2)
     proto.put(mut b, id, 4)
     proto.put(mut b, pid, 4)
     proto.put_text(mut b, session)
     proto.put_text(mut b, version)
+    if proto_version >= 2 { proto.put(mut b, WATCH_KINDS, 4) }
     b
 }
 
