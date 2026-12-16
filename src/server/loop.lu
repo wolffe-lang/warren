@@ -91,6 +91,9 @@ pub struct Server {
     master_read: int,
     budget: int,
     uid: int,
+    // A row's stand-in for a peer whose credentials cannot be read
+    // (WARREN_PEER_CREDENTIALS=unreadable): it only makes the read fail.
+    peer_unreadable: bool,
     inherited: List[int],
     keys: config.Keys,
     clock_hour: int,
@@ -4296,8 +4299,13 @@ fn hello(mut s: Server, index: int) {
     }
     // Defence in depth beside the 0700 directory: a peer of another user
     // is closed silently before anything it sent is used.
+    var unread = s.peer_unreadable
     let peer = unix.peer_credentials(net.Socket { fd: s.conns[index].fd }) else |_| {
+        unread = true
         unix.Credentials { pid: 0 - 1, uid: s.uid, gid: 0 - 1 }
+    }
+    if unread {
+        trace(s, "conn {index}: its peer's credentials could not be read")
     }
     if peer.uid != s.uid {
         close_conn(mut s, index, "a peer of uid {peer.uid}, not {s.uid}")
@@ -5084,7 +5092,8 @@ pub fn serve() -> int {
         version: vt.package_version(), again: false, need_slot: false, need_pane: false, need_view: false, settings: load_settings(), want_cols: 0,
         want_rows: 0, rotate: 0, trace: env.has("WARREN_TRACE"), turns: 0, frames: 0, prompt_frames: 0,
         master_read: master_read,
-        budget: budget, uid: env.euid() else 0 - 1, inherited: inherited, keys: keys,
+        budget: budget, uid: env.euid() else 0 - 1,
+        peer_unreadable: (env.get("WARREN_PEER_CREDENTIALS") else "") == "unreadable", inherited: inherited, keys: keys,
         clock_hour: 0, clock_minute: 0, clock_next: 0, host_name: host, save_due: false, save_next: 0,
     }
     read_clock(mut s)
