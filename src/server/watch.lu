@@ -3,6 +3,7 @@
 //! tables each holds, made once when the server starts and reused by every
 //! watch connection after, and the ring of closed and ended panes they read.
 //! Every size here is fixed; nothing grows while the server runs.
+
 use proto
 
 /// One watcher: the connection slot it serves (-1 when free) and that
@@ -106,9 +107,25 @@ pub fn watcher_pool() -> List[Watcher] {
 
 /// The bytes one watcher's tables hold (eight an entry).
 pub fn watcher_bytes(w: Watcher) -> int {
-    8 * (w.s_id.len + w.s_name.len + w.s_layout.len + w.s_focus.len + w.s_tab.len + w.t_id.len + w.t_session.len +
-        w.t_index.len + w.t_name.len + w.t_marks.len + w.p_id.len + w.p_title.len + w.p_cwd.len + w.p_bells.len +
-        w.c_id.len + w.c_session.len)
+    8 *
+        (
+            w.s_id.len +
+                w.s_name.len +
+                w.s_layout.len +
+                w.s_focus.len +
+                w.s_tab.len +
+                w.t_id.len +
+                w.t_session.len +
+                w.t_index.len +
+                w.t_name.len +
+                w.t_marks.len +
+                w.p_id.len +
+                w.p_title.len +
+                w.p_cwd.len +
+                w.p_bells.len +
+                w.c_id.len +
+                w.c_session.len
+        )
 }
 
 /// Every entry of a table back to 0, in place.
@@ -159,7 +176,7 @@ pub fn watch_hash(b: List[byte], n: int) -> int {
     var h = 0
     var i = 0
     while i < n && i < b.len {
-        h = (h * 257 + (b[i] as int) + 1) % 4294967291
+        h = (h * 257 + b[i] as int + 1) % 4294967291
         i += 1
     }
     h + 1
@@ -185,8 +202,16 @@ pub fn ended_number(value: int) -> int {
 }
 
 /// One EVENT's wire bytes at version 2; text past EVENT_TEXT_MAX is cut there.
-pub fn event_wire(kind: int, what: int, session: int, tab: int, pane: int, client: int, number: int,
-    text: List[byte]) -> List[byte] {
+pub fn event_wire(
+    kind: int,
+    what: int,
+    session: int,
+    tab: int,
+    pane: int,
+    client: int,
+    number: int,
+    text: List[byte],
+) -> List[byte] {
     var body = List[byte]()
     var i = 0
     while i < text.len && i < proto.EVENT_TEXT_MAX {
