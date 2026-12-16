@@ -5643,70 +5643,111 @@ fn row_watcher_live_bytes(mut r: Rig) -> str {
     ""
 }
 
-// The pane's program for watcher-never-reads-flat: it waits for `go1`, writes
-// 1,000 titles with a bell every tenth and writes `done` into `done1`; then
-// the same with 100,000 titles, `go2` and `done2`; then it sleeps.
-fn flood_script(go1: str, done1: str, go2: str, done2: str) -> str {
+// The pane's program for the never-reads rows: for each stage it waits for
+// `go-N`, writes titles with a bell every tenth, numbered on from the last
+// stage's, to 1,000, then 100,000, then 1,000,000 in all, and writes `done`
+// into `done-N`; then it sleeps.
+fn flood_script(r: Rig) -> str {
     let titles = "do printf '\\033]2;n%d\\007' $i; [ $((i % 10)) -eq 0 ] && printf '\\007'; i=$((i+1)); done\n"
-    "while [ ! -f '" + go1 + "' ]; do sleep 0.1; done\n" + "i=0; while [ $i -lt 1000 ]; " + titles + "echo done > '" +
-        done1 + "'\n" + "while [ ! -f '" + go2 + "' ]; do sleep 0.1; done\n" + "i=0; while [ $i -lt 100000 ]; " + titles +
-        "echo done > '" + done2 + "'\nexec sleep 600\n"
+    var text = "i=0\n"
+    for stage in ["1|1000", "2|100000", "3|1000000"] {
+        let parts = stage.split("|")
+        text = text + "while [ ! -f '" + out_file(r, "go-" + parts[0]) + "' ]; do sleep 0.1; done\n" + "while [ $i -lt " +
+            parts[1] + " ]; " + titles + "echo done > '" + out_file(r, "done-" + parts[0]) + "'\n"
+    }
+    text + "exec sleep 600\n"
 }
 
-// A watcher subscribed to every kind that never reads, beside a pane that
-// writes 100,000 titles and a bell every tenth, with no client attached, so
-// that nothing but the watcher is owed what the pane does: the server's live
-// bytes after the first 1,000 titles and after all of them are equal to the
-// byte, and its resident size within 64 KiB. The watcher's connection is
-// still open when it reads at the end.
-fn row_watcher_never_reads_flat(mut r: Rig) -> str {
+// The server's live bytes (the counter writing every change) and resident
+// size after each stage of the flood, or why not.
+struct FloodFlat {
+    live: List[int],
+    rss: List[int],
+    why: str,
+}
+
+fn flood_refused(why: str) -> FloodFlat {
+    FloodFlat { live: List[int](), rss: List[int](), why: why }
+}
+
+// A pane that writes 1,000, then 100,000, then 1,000,000 titles with a bell
+// every tenth, with no client attached, beside one watcher subscribed to every
+// kind that never reads (`watched`) or none: the server read after each stage.
+// The watcher's connection must still be open when it reads at the end.
+fn flood_flat(mut r: Rig, watched: bool) -> FloodFlat {
     let so = env.get("WARREN_LIVE_SO") else ""
-    if so.len == 0 { return "WARREN_LIVE_SO names no counter" }
-    if !has_proc() { return "no /proc here" }
+    if so.len == 0 { return flood_refused("WARREN_LIVE_SO names no counter") }
+    if !has_proc() { return flood_refused("no /proc here") }
     let live = out_file(r, "live-bytes")
-    let go1 = out_file(r, "go-1")
-    let done1 = out_file(r, "done-1")
-    let go2 = out_file(r, "go-2")
-    let done2 = out_file(r, "done-2")
-    fs.remove(go1) else |_| {}
-    fs.remove(done1) else |_| {}
-    fs.remove(go2) else |_| {}
-    fs.remove(done2) else |_| {}
+    for n in ["1", "2", "3"] {
+        fs.remove(out_file(r, "go-" + n)) else |_| {}
+        fs.remove(out_file(r, "done-" + n)) else |_| {}
+    }
     let script = out_file(r, "flood.sh")
-    fs.write_text(script, flood_script(go1, done1, go2, done2)) else |e| { return "the script: {e}" }
-    env.set("LD_PRELOAD", so) else { return "env" }
-    env.set("WARREN_LIVE_FILE", live) else { return "env" }
+    fs.write_text(script, flood_script(r)) else |e| { return flood_refused("the script: {e}") }
+    env.set("LD_PRELOAD", so) else { return flood_refused("env") }
+    env.set("WARREN_LIVE_FILE", live) else { return flood_refused("env") }
+    env.set("WARREN_LIVE_STEP", "1") else { return flood_refused("env") }
     let why = start_server(mut r, "/bin/sh " + script)
     env.unset("LD_PRELOAD") else |_| {}
     env.unset("WARREN_LIVE_FILE") else |_| {}
-    if why.len > 0 { return why }
+    env.unset("WARREN_LIVE_STEP") else |_| {}
+    if why.len > 0 { return flood_refused(why) }
     let pid = server_pid(r)
-    var a = attach(r, 80, 24, "", 1) else |e| { return "dial-{e}" }
-    if !client.until_kind(mut a, 131, 5000) { return "no image" }
+    var a = attach(r, 80, 24, "", 1) else |e| { return flood_refused("dial-{e}") }
+    if !client.until_kind(mut a, 131, 5000) { return flood_refused("no image") }
     client.hang_up(mut a)
-    var w = watch_dial(r) else |e| { return "dial-{e}" }
-    let sub = watch_initial(mut w)
-    if sub.len > 0 { return sub }
-    fs.write_text(go1, "go\n") else |e| { return "go-1: {e}" }
-    if !until_file(done1, "done", 60000) { return "the first 1,000 titles did not end" }
-    let la = quiet_live(live)
-    let ra = status_field(pid, "VmRSS")
-    fs.write_text(go2, "go\n") else |e| { return "go-2: {e}" }
-    if !until_file(done2, "done", 300000) { return "100,000 titles did not end" }
-    let lb = quiet_live(live)
-    let rb = status_field(pid, "VmRSS")
-    print("MEASURE watcher-never-reads-flat live-bytes 1000={la} 100000={lb} server-rss-kb 1000={ra} 100000={rb}")
-    if la < 0 || lb < 0 { return "the counter could not be read ({live})" }
-    if ra < 1 || rb < 1 { return "no VmRSS for the server ({ra} {rb})" }
-    let m = client.next(mut w, 2000)
-    if m.kind == 0 && m.code != 0 { return "the watcher's connection ended (code {m.code})" }
-    if m.kind == 135 { return "the watcher was sent BYE" }
-    client.hang_up(mut w)
+    var w = client.no_peer(0 - 1)
+    if watched {
+        w = watch_dial(r) else |e| { return flood_refused("dial-{e}") }
+        let sub = watch_initial(mut w)
+        if sub.len > 0 { return flood_refused(sub) }
+    }
+    var got = FloodFlat { live: List[int](), rss: List[int](), why: "" }
+    for stage in ["1|60000", "2|300000", "3|900000"] {
+        let parts = stage.split("|")
+        let wait = parts[1].to_int() else 60000
+        fs.write_text(out_file(r, "go-" + parts[0]), "go\n") else |e| { return flood_refused("go-{parts[0]}: {e}") }
+        if !until_file(out_file(r, "done-" + parts[0]), "done", wait) { return flood_refused("stage {parts[0]} did not end") }
+        (mut got.live).push(quiet_live(live))
+        (mut got.rss).push(status_field(pid, "VmRSS"))
+    }
+    if watched {
+        let m = client.next(mut w, 2000)
+        if m.kind == 0 && m.code != 0 { return flood_refused("the watcher's connection ended (code {m.code})") }
+        if m.kind == 135 { return flood_refused("the watcher was sent BYE") }
+        client.hang_up(mut w)
+    }
     let st = stop_server(mut r)
-    if st != 0 { return "server exit {st}" }
-    if lb != la { return "live bytes {la} after 1,000 titles and {lb} after 100,000: {lb - la} more" }
-    if rb - ra > 64 { return "resident {ra} kB after 1,000 titles and {rb} kB after 100,000: past 64 kB more" }
+    if st != 0 { return flood_refused("server exit {st}") }
+    got
+}
+
+// What the never-reads rows hold: after the first 100,000 titles (by which
+// the turn's largest read has been seen), 900,000 more leave the server's
+// live bytes equal to the byte and its resident size within 64 KiB. The
+// figure after the first 1,000 is printed beside them, not held.
+fn flood_held(name: str, f: FloodFlat) -> str {
+    if f.why.len > 0 { return f.why }
+    print("MEASURE {name} live-bytes 1000={f.live[0]} 100000={f.live[1]} 1000000={f.live[2]} first-to-100000={f.live[1] - f.live[0]} server-rss-kb 1000={f.rss[0]} 100000={f.rss[1]} 1000000={f.rss[2]}")
+    if f.live[0] < 0 || f.live[1] < 0 || f.live[2] < 0 { return "the counter could not be read" }
+    if f.rss[1] < 1 || f.rss[2] < 1 { return "no VmRSS for the server ({f.rss[1]} {f.rss[2]})" }
+    if f.live[2] != f.live[1] { return "live bytes {f.live[1]} after 100,000 titles and {f.live[2]} after 1,000,000: {f.live[2] - f.live[1]} more" }
+    if f.rss[2] - f.rss[1] > 64 { return "resident {f.rss[1]} kB after 100,000 titles and {f.rss[2]} kB after 1,000,000: past 64 kB more" }
     ""
+}
+
+// A watcher subscribed to every kind that never reads, beside the flood, with
+// no client attached so that nothing but the watcher is owed what the pane
+// does: the server stays flat (flood_held).
+fn row_watcher_never_reads_flat(mut r: Rig) -> str {
+    flood_held("watcher-never-reads-flat", flood_flat(mut r, true))
+}
+
+// The same flood with no watcher: the control that says which of the
+// server's bytes are the watcher's. Run by name, not in the gate's list.
+fn row_flood_flat_unwatched(mut r: Rig) -> str {
+    flood_held("flood-flat-unwatched", flood_flat(mut r, false))
 }
 
 fn run_row(warren: str, name: str) -> str {
@@ -5876,6 +5917,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "float-live-bound" { why = row_float_live_bound(mut r) }
     else if name == "watcher-live-bytes" { why = row_watcher_live_bytes(mut r) }
     else if name == "watcher-never-reads-flat" { why = row_watcher_never_reads_flat(mut r) }
+    else if name == "flood-flat-unwatched" { why = row_flood_flat_unwatched(mut r) }
     else if name == "activity-marks" { why = row_activity_marks(mut r) }
     else if name == "clock" { why = row_clock(mut r) }
     else if name == "clock-tick" { why = row_clock_tick(mut r) }
