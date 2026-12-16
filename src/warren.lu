@@ -4,7 +4,8 @@
 //! `attach [-t NAME]` attaches to an existing session; `new [-d] [-s NAME]`
 //! makes one (and attaches unless -d); every verb of the server's table
 //! (`kill-server`, `list-sessions`, `list --json`, the command line's verbs
-//! with `-t TARGET`) asks the server; `server` runs one in the foreground;
+//! with `-t TARGET`) asks the server; `subscribe` prints the server's
+//! events as they come; `server` runs one in the foreground;
 //! `vt-dump` works without a server; `modules` lists the modules and their
 //! milestones; `--version` (alone) prints `warren` and the package version.
 use std.io
@@ -45,6 +46,8 @@ fn main() -> int {
     }
     if args[0] == "new" { return new_verb(args) }
     if args[0] == "modules" && args.len == 1 { return modules() }
+    // The watch role's verb (docs/CLI.md, Events).
+    if args[0] == "subscribe" { return client.subscribe(args) }
     // Every verb of the server's table (docs/CLI.md) goes to the server,
     // which reads its arguments and answers with its exit status.
     for verb in cmd.verb_names() {

@@ -1,0 +1,292 @@
+//! member: true
+//! `warren subscribe` (docs/CLI.md, Events): a watch connection (protocol
+//! version 2's role 3) that asks for the kinds named, then reads one message
+//! at a time and writes its record before it reads the next, so its own
+//! memory is one message and, while its output is blocked, it reads nothing
+//! and the server keeps only the latest values for it.
+use std.env
+use std.fs
+use proto
+use server
+use cmd
+
+// How a subscription's turn ended it (ON: it did not).
+const ON: int = 0
+const STOPPED: int = 1
+const TARGET_ENDED: int = 2
+const OUTPUT_CLOSED: int = 3
+const GONE: int = 4
+const REFUSED: int = 5
+const CLOSED: int = 6
+const MALFORMED: int = 7
+
+// The id of the one SUBSCRIBE a subscription sends.
+const SUBSCRIPTION: int = 1
+
+/// What a subscription keeps between its turns besides the peer: the kinds
+/// asked for (bit k-1 for kind k), whether a target was named, the form,
+/// whether the initial state was asked for, and the text a refusal or a BYE
+/// carried (bytes, emptied and refilled in place).
+struct Watch { asked: int, targeted: bool, json: bool, initial: bool, note: List[byte] }
+
+fn subscribe_usage() -> int {
+    eprint("usage: warren subscribe [-t TARGET] [--initial] [--json] KIND...")
+    eprint("       KIND: {cmd.kind_words()} (lost is always printed)")
+    2
+}
+
+// Bit k-1, for kind k.
+fn kind_bit(kind: int) -> int {
+    var b = 1
+    var i = 1
+    while i < kind {
+        b = b * 2
+        i += 1
+    }
+    b
+}
+
+fn keep_bytes(mut to: List[byte], from: List[byte]) {
+    (mut to).reset()
+    for b in from { (mut to).push(b) }
+}
+
+/// `warren subscribe [-t TARGET] [--initial] [--json] KIND...`: one record a
+/// line as each event comes (docs/CLI.md). Exits 0 when the server stops,
+/// when the target's session ends (after its record) or when its output is
+/// closed; 1 when the server went away without stopping, refused the
+/// subscription or a kind, or is older and has no events; 3 with no server;
+/// 2 for a usage error. A word that is no kind is refused (1) before any
+/// server is asked.
+pub fn subscribe(args: List[str]) -> int {
+    var target = ""
+    var targeted = false
+    var initial = false
+    var json = false
+    var asked = 0
+    var named = 0
+    var unknown = ""
+    var i = 1
+    while i < args.len {
+        let a = args[i]
+        if a == "-t" {
+            if targeted || i + 1 >= args.len { return subscribe_usage() }
+            target = args[i + 1]
+            targeted = true
+            i += 2
+            continue
+        }
+        if a == "--initial" {
+            if initial { return subscribe_usage() }
+            initial = true
+        } else if a == "--json" {
+            if json { return subscribe_usage() }
+            json = true
+        } else if a.len > 1 && a.starts_with("-") {
+            return subscribe_usage()
+        } else {
+            let k = cmd.kind_of(a)
+            if k == 0 {
+                if unknown.len == 0 { unknown = a }
+            } else {
+                asked = asked | kind_bit(k)
+                named += 1
+            }
+        }
+        i += 1
+    }
+    if unknown.len > 0 {
+        eprint("warren: subscribe: unknown kind: {unknown}")
+        return 1
+    }
+    if named == 0 { return subscribe_usage() }
+    let sock = server.socket_path(server.runtime_dir())
+    let long = server.socket_path_problem(sock)
+    if long.len > 0 {
+        eprint("warren: the {long}")
+        return 1
+    }
+    var p = dial(sock) else |_| {
+        eprint("warren: no server is running")
+        return 3
+    }
+    // One message at a time: a read takes at most a little under one EVENT,
+    // into buffers made now at the size every EVENT fits.
+    p.version = 2
+    p.read_max = 4096
+    (mut p.rx).reserve(16384)
+    (mut p.chain).reserve(8192)
+    let none = List[str]()
+    let hello = hello_ranged(2, 2, proto.ROLE_WATCH, 0, 0, 0, 0, env.get("TERM") else "", "", 0, env.cwd() else "/", none,
+        none)
+    if !send(p, 1, hello) {
+        hang_up(mut p)
+        eprint("warren: subscribe: the server closed the connection before the hello")
+        return 1
+    }
+    let welcomed = welcome_of(mut p, sock, asked)
+    if welcomed >= 0 {
+        hang_up(mut p)
+        return welcomed
+    }
+    // With a target, its session's records too: its `ended` ends the run.
+    var mask = asked
+    if targeted { mask = mask | kind_bit(proto.EVENT_SESSION) }
+    if !send(p, proto.MSG_SUBSCRIBE, proto.subscribe_payload(SUBSCRIPTION, mask, target, initial)) {
+        hang_up(mut p)
+        eprint("warren: subscribe: the subscription could not be sent")
+        return 1
+    }
+    var w = Watch { asked: asked, targeted: targeted, json: json, initial: initial, note: List[byte]() }
+    // One message a turn, each turn in a region of its own: what a turn
+    // reads and writes is freed when it ends. The peer and the Watch outlive
+    // every turn and are changed in place.
+    var why = ON
+    while why == ON {
+        region turn {
+            why = subscribe_turn(mut p, mut w)
+        }
+    }
+    hang_up(mut p)
+    subscription_end(why, w)
+}
+
+// The server's first answer: -1 for a version 2 WELCOME listing every kind
+// asked for; else the exit status, its line already written.
+fn welcome_of(mut p: Peer, sock: str, asked: int) -> int {
+    let m = next(mut p, 10000)
+    if m.kind == 130 {
+        let code = le(m.body, 0, 2)
+        var text = List[byte]()
+        keep_text(mut text, m.body, 2)
+        if code == 1 {
+            eprint(old_server_line(sock))
+            return 1
+        }
+        eprint("warren: subscribe: the server refused: {kept_text(text)}")
+        return 1
+    }
+    if m.kind == 135 {
+        let code = le(m.body, 0, 2)
+        var text = List[byte]()
+        keep_text(mut text, m.body, 2)
+        if code == 3 {
+            eprint("warren: subscribe: the server stopped")
+            return 0
+        }
+        eprint("warren: subscribe: the server closed the connection: {kept_text(text)}")
+        return 1
+    }
+    if m.kind == 0 && m.code == 1 {
+        eprint("warren: subscribe: the server went away without stopping")
+        return 1
+    }
+    if m.kind == 0 && m.code == 0 {
+        eprint("warren: subscribe: the server did not answer")
+        return 1
+    }
+    if m.kind != 129 || p.version != 2 {
+        eprint("warren: subscribe: the server sent a malformed message")
+        return 1
+    }
+    let listed = proto.welcome_events(m.body)
+    var k = 1
+    while k <= proto.EVENT_KINDS {
+        if asked & kind_bit(k) != 0 && listed & kind_bit(k) == 0 {
+            eprint("warren: subscribe: the running server does not report {proto.event_name(k)}")
+            return 1
+        }
+        k += 1
+    }
+    0 - 1
+}
+
+// A version 1 server answers a watch HELLO with REFUSE version: its own
+// version, from the WELCOME a version 1 command HELLO gets (the connection
+// is closed with no COMMAND), named in the line that says what to do.
+fn old_server_line(sock: str) -> str {
+    let v = old_server_version(sock)
+    let named = if v.len > 0 then v else "an older version"
+    "warren: subscribe: the running server ({named}) has no events; restart it with warren kill-server; saved sessions come back"
+}
+
+fn old_server_version(sock: str) -> str {
+    var q = dial(sock) else |_| { return "" }
+    let none = List[str]()
+    let _h = send(q, 1, hello_with(2, 0, 0, 0, 0, env.get("TERM") else "", "", 0, env.cwd() else "/", none, none))
+    let m = next(mut q, 3000)
+    hang_up(mut q)
+    if m.kind != 129 || m.body.len < 14 { return "" }
+    let at = 12 + le(m.body, 10, 2)
+    if at + 2 > m.body.len { return "" }
+    let n = le(m.body, at, 2)
+    if at + 2 + n > m.body.len { return "" }
+    str_from_utf8(m.body[at + 2..at + 2 + n]) else ""
+}
+
+// One turn: the next message, and its record written before any other is
+// read. An event of a kind not asked for is not printed (`lost` always is);
+// with a target, its session's `ended` is printed and ends the run.
+fn subscribe_turn(mut p: Peer, mut w: Watch) -> int {
+    let m = next(mut p, 60000)
+    if m.kind == 0 {
+        if m.code == 0 { return ON }
+        if m.code == 1 { return GONE }
+        return MALFORMED
+    }
+    if m.kind == proto.MSG_EVENT {
+        let e = proto.read_event(m.body)
+        if e.code != 0 { return MALFORMED }
+        let target_ended = w.targeted && e.kind == proto.EVENT_SESSION && e.what == 3
+        if e.kind == proto.EVENT_LOST || w.asked & kind_bit(e.kind) != 0 || target_ended {
+            let record = if w.json then cmd.record_json(e) else cmd.record_line(e)
+            var out = fs.stdout()
+            fs.write_chunk(mut out, record) else { return OUTPUT_CLOSED }
+        }
+        if target_ended { return TARGET_ENDED }
+        return ON
+    }
+    if m.kind == 136 {
+        if m.body.len < 13 || le(m.body, 0, 4) != SUBSCRIPTION { return ON }
+        if (m.body[4] as int) != 0 {
+            let out_len = le(m.body, 5, 4)
+            let err_len = le(m.body, 9 + out_len, 4)
+            keep_bytes(mut w.note, m.body[13 + out_len..13 + out_len + err_len])
+            return REFUSED
+        }
+        var out = fs.stdout()
+        fs.write_chunk(mut out, cmd.ready_record(w.initial, w.json)) else { return OUTPUT_CLOSED }
+        return ON
+    }
+    if m.kind == 135 {
+        keep_text(mut w.note, m.body, 2)
+        if le(m.body, 0, 2) == 3 { return STOPPED }
+        return CLOSED
+    }
+    if m.kind == 137 { return ON }
+    MALFORMED
+}
+
+// The exit status of a subscription that ended `why`, its line written.
+fn subscription_end(why: int, w: Watch) -> int {
+    if why == STOPPED {
+        eprint("warren: subscribe: the server stopped")
+        return 0
+    }
+    if why == TARGET_ENDED || why == OUTPUT_CLOSED { return 0 }
+    if why == GONE {
+        eprint("warren: subscribe: the server went away without stopping")
+        return 1
+    }
+    if why == REFUSED {
+        var se = fs.stderr()
+        fs.write_chunk(mut se, w.note) else |_| {}
+        return 1
+    }
+    if why == CLOSED {
+        eprint("warren: subscribe: the server closed the connection: {kept_text(w.note)}")
+        return 1
+    }
+    eprint("warren: subscribe: the server sent a malformed message")
+    1
+}
