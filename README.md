@@ -275,6 +275,13 @@ What the Linux gate measures today is the harness, not a multiplexer:
   wherever the Linux gate runs (the `ci` label, `full-matrix`, trunk pushes,
   the nightly and a dispatch), and its 2 warm-up and 7 measured rounds add
   about 4 to 7 minutes to each of those runs.
+- **What two watchers cost that drive** (`feed-cpu-with-watchers`, on the
+  release build, in the same runs): the same 64 MiB drive of the release
+  build alone, with two watchers subscribed to every event kind, and alone
+  again as the control, in rotating order. The watched median against the
+  unwatched, and the control's, are printed: reported, not held, until three
+  hosted runs give the control band, from which a bound is then chosen. The
+  prediction is that two watchers add under 1%.
 
 [SCREEN-DUMP](docs/SCREEN-DUMP.md) describes the dump, how the reference is
 read, every normalisation by name, and what the mechanism cannot show.

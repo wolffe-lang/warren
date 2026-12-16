@@ -28,6 +28,12 @@ would have decided each run by chance. Every other build is measured and printed
 --single NAME runs one drive of NAME for a profiler outside the process: it prints `SERVER-READY pid=N` once the
 server and its session are up, waits (up to 120 s) for --go-file to exist, then makes the tab that feeds the file.
 
+--watched N runs feed-cpu-with-watchers instead: each round drives the held build, the held build with N watch
+connections (protocol version 2's role 3, each subscribed to every event kind and read by a thread that discards what
+it reads) and the held build again, the A/A control; it prints the watched median against the unwatched and the
+control's, as REPORT, and exits 0 whatever they are: it is reported, not held, until three hosted runs give the
+control band. tmux is not driven.
+
 This is a timing row, and a step of the Linux gate: `tools/gate linux` runs it after the release leaf, on the release
 build (target/release/warren), in #138's drive with 2 warm-up and 7 measured rounds, held to #138's bar of 2.0 and
 the 3% control. A hosted runner is a shared machine; the control is what says a run compared like with like, and a run
@@ -40,9 +46,12 @@ import hashlib
 import os
 from pathlib import Path
 import signal
+import socket
 import statistics
+import struct
 import subprocess
 import sys
+import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -52,6 +61,8 @@ import pane_memory as pm  # noqa: E402  (the scratch layout, the environment, st
 # times tmux on #138's drive, on the bar within the noise, and the bound was a regression guard of 2.25.
 LIMIT, BAR, CONTROL_LIMIT = 2.0, 2.0, 0.03
 STILL, POLL, DRIVE_LIMIT = 1.0, 0.1, 300.0
+# The event kinds a watch connection asks for: 1 to 11 (docs/PROTOCOL.md section 7).
+WATCH_KINDS = 2047
 # #138's drive: tmux keeps history-limit 50000 rows (on this text warren's 2 MiB ring holds about 24,000, at about 87
 # bytes a row, so tmux keeps about twice warren's rows; at its default 2,000 it would keep a twelfth), and the file is
 # #138's, made from its recipe below and held to its digest.
@@ -160,11 +171,90 @@ def held_file(path, sha256):
     return len(data), got
 
 
+def text_bytes(text):
+    """A protocol `str`: a u16 length, then the UTF-8 bytes."""
+    data = text.encode()
+    return struct.pack('<H', len(data)) + data
+
+
+def frame(kind, payload):
+    """One unfragmented frame: a u32 length, the type, flags 0, the payload (docs/PROTOCOL.md section 1)."""
+    return struct.pack('<IBB', len(payload), kind, 0) + payload
+
+
+def watch_hello_frame():
+    """A watch HELLO: versions 2 to 2, role 3, no size, depth 3, TERM xterm-256color, no target, no cwd, no
+    environment (docs/PROTOCOL.md sections 2 and 7)."""
+    payload = (b'WRN\x00' + struct.pack('<HHBHHBI', 2, 2, 3, 0, 0, 3, 0) + text_bytes('xterm-256color') +
+               text_bytes('') + b'\x00' + text_bytes('') + struct.pack('<H', 0))
+    return frame(1, payload)
+
+
+def subscribe_frame(ident, kinds, target, initial):
+    """A SUBSCRIBE (type 0d): id, kinds, target, options (bit 0 initial)."""
+    return frame(13, struct.pack('<II', ident, kinds) + text_bytes(target) + bytes([1 if initial else 0]))
+
+
+def read_frame(sock):
+    """(type, payload) of the next frame; RuntimeError at the end of the stream."""
+    def exactly(n):
+        data = b''
+        while len(data) < n:
+            part = sock.recv(n - len(data))
+            if not part:
+                raise RuntimeError('the watch connection ended')
+            data += part
+        return data
+    length, kind, _flags = struct.unpack('<IBB', exactly(6))
+    return kind, exactly(length)
+
+
+def discard(sock):
+    """Read and drop everything until the stream ends."""
+    try:
+        while sock.recv(65536):
+            pass
+    except OSError:
+        pass
+
+
+def watch_open(path):
+    """A watch connection subscribed to every event kind (WATCH_KINDS), read by a thread from then on."""
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(10)
+    sock.connect(path)
+    sock.sendall(watch_hello_frame())
+    kind, _ = read_frame(sock)
+    if kind != 0x81:
+        raise RuntimeError('a watch HELLO was answered by type %#x, not WELCOME' % kind)
+    sock.sendall(subscribe_frame(1, WATCH_KINDS, '', False))
+    while True:
+        kind, payload = read_frame(sock)
+        if kind == 0x88:
+            if len(payload) < 5 or payload[4] != 0:
+                raise RuntimeError('SUBSCRIBE was refused')
+            break
+    sock.settimeout(None)
+    threading.Thread(target=discard, args=(sock,), daemon=True).start()
+    return sock
+
+
+def watched_report(f, held, n):
+    """feed-cpu-with-watchers' line: the held build with N watchers and the held build again, each against the held
+    build alone. Reported, not held, until three hosted runs give the control band."""
+    alone = f[held]['median']
+    watched = f[held + '-watched']['median']
+    again = f[held + '-again']['median']
+    return ('REPORT feed-cpu-with-watchers watchers=%d unwatched-median-s=%.3f watched-median-s=%.3f '
+            'against-unwatched=%.3f again-against-unwatched=%.3f band=%.2f: reported, not held' % (
+                n, alone, watched, watched / alone, again / alone, CONTROL_LIMIT))
+
+
 def ticks_of(pid):
     return stat_ticks(Path('/proc/%d/stat' % pid).read_text())
 
 
-def drive(binary, tool, out, feed, tag, go_file=None, history=None):
+def drive(binary, tool, out, feed, tag, go_file=None, history=None, watchers=0):
     """One drive; {'tool', 'status', 'cpu_s', 'wall_s'} ('leftover' when the server outlived kill-server)."""
     base = out / 'scratch' / tag
     pm.scratch(base)
@@ -173,6 +263,7 @@ def drive(binary, tool, out, feed, tag, go_file=None, history=None):
     command = "cat '%s'; : > '%s'; exec /bin/sh" % (feed, done)
     sock = str(base / 'tmux.sock')
     server, pid, result = None, None, {'tool': tool}
+    watching = []
     start = time.monotonic()
     try:
         if binary:
@@ -180,6 +271,8 @@ def drive(binary, tool, out, feed, tag, go_file=None, history=None):
             pid = server.pid
             pm.wait_socket(server, base)
             pm.run([binary, 'new', '-d', '-s', 's'], env, base)
+            for _ in range(watchers):
+                watching.append(watch_open(str(base / 'run' / 'default')))
         else:
             pm.run(['tmux', '-S', sock] + tmux_config(base, history) + ['new-session', '-d', '-s', 's', '-x', '80', '-y', '24',
                     '/bin/sh'], env, base)
@@ -212,6 +305,11 @@ def drive(binary, tool, out, feed, tag, go_file=None, history=None):
     except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         result['status'] = 'failed:' + ' '.join(str(error).split())[:200]
     finally:
+        for w in watching:
+            try:
+                w.close()
+            except OSError:
+                pass
         stop = [binary, 'kill-server'] if binary else ['tmux', '-S', sock, 'kill-server']
         try:
             subprocess.run(stop, env=env, cwd=base, capture_output=True, timeout=10)
@@ -256,6 +354,7 @@ def make_parser():
     parser.add_argument('--tmux-history', type=history_value, default=DEFAULT_HISTORY)
     parser.add_argument('--file')
     parser.add_argument('--file-sha256')
+    parser.add_argument('--watched', type=int, help='feed-cpu-with-watchers: the held build with N watchers, reported')
     return parser
 
 
@@ -267,7 +366,7 @@ def main():
         parser.error('each --warren needs a distinct NAME, and tmux and tmux-again are taken')
     held = args.warren[0].split('=', 1)[0]
     version = subprocess.run(['tmux', '-V'], capture_output=True, text=True).stdout.strip()
-    if version != 'tmux 3.4':
+    if version != 'tmux 3.4' and not args.watched:
         print('FAIL feed-cpu-vs-tmux: tmux is %r, not the pinned tmux 3.4' % version, flush=True)
         return 1
     args.out.mkdir(parents=True, exist_ok=True)
@@ -302,6 +401,8 @@ def main():
                   args.tmux_history)
         print(run_line('%s-single' % args.single, r), flush=True)
         return 0 if r['status'] == 'ok' and 'leftover' not in r else 1
+    if args.watched:
+        return watched_main(args, builds[held], held, feed)
     tools = list(builds) + ['tmux', 'tmux-again']
     runs = []
     for rnd in range(args.warmup + args.rounds):
@@ -333,6 +434,31 @@ def main():
         print('FAIL feed-cpu-vs-tmux: ' + '; '.join(why), flush=True)
         return 1
     print('PASS feed-cpu-vs-tmux', flush=True)
+    return 0
+
+
+def watched_main(args, binary, held, feed):
+    """feed-cpu-with-watchers: rounds of the held build alone, with args.watched watchers, and alone again; the report
+    line, and exit 0 whatever it says (reported, not held)."""
+    tools = [held, held + '-watched', held + '-again']
+    runs = []
+    for rnd in range(args.warmup + args.rounds):
+        k = rnd % len(tools)
+        for tool in tools[k:] + tools[:k]:
+            warm = rnd < args.warmup
+            tag = '%s-%s%d' % (tool, 'warm' if warm else '', rnd - (0 if warm else args.warmup))
+            n = args.watched if tool.endswith('-watched') else 0
+            r = drive(binary, tool, args.out, feed, tag, watchers=n)
+            print(run_line(tag, r), flush=True)
+            if not warm:
+                runs.append(r)
+    bad = [r for r in runs if r['status'] != 'ok' or 'leftover' in r]
+    f = figures(runs)
+    if bad or not set(tools) <= set(f):
+        print('REPORT feed-cpu-with-watchers: %d of %d drives not measured or left a server; no figures' % (
+            len(bad), len(runs)), flush=True)
+        return 0
+    print(watched_report(f, held, args.watched), flush=True)
     return 0
 
 
