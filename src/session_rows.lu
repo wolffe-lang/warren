@@ -6261,6 +6261,134 @@ fn escapes_stub(r: Rig) -> str {
     ""
 }
 
+// How `subscribe` ends, each way with its status and its standard error
+// line (docs/CLI.md): no server (3); a word that is no kind (1, before any
+// server is asked); no kind or no target after -t (2); the -t target's
+// session ended (0, after its `ended` record); its output closed (0); a
+// target that leads nowhere (1, the server's reason); a ninth watcher (1,
+// the server's refusal); the server stopping (0); the server killed with no
+// BYE (1); a version 1 server, a stub with its exact REFUSE (1, naming its
+// version); a server that does not list a kind asked for, a stub (1).
+fn row_subscribe_ends(mut r: Rig) -> str {
+    if !client_env(r) { return "env" }
+    var a = sub_warren(r, "none", split_words("subscribe session"))
+    let e1 = sub_check(mut a, "no server", 3, "warren: no server is running\n")
+    if e1.len > 0 { return e1 }
+    var b = sub_warren(r, "bogus", split_words("subscribe bogus"))
+    let e2 = sub_check(mut b, "a word that is no kind", 1, "warren: subscribe: unknown kind: bogus\n")
+    if e2.len > 0 { return e2 }
+    for words in ["subscribe", "subscribe -t", "subscribe --json"] {
+        var u = sub_warren(r, "usage", split_words(words))
+        let st = sub_status(mut u, 5000)
+        if st != 2 || !sub_first_err(u).starts_with("usage: warren subscribe") {
+            return "'{words}': exit {st}: {sub_first_err(u)}; expected exit 2: usage: warren subscribe ..."
+        }
+    }
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var work = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_text(mut work, "$", 5000) { return "no prompt" }
+    var spare = attach(r, 80, 24, "spare", 1) else |e| { return "dial-{e}" }
+    if !client.until_text(mut spare, "$", 5000) { return "spare: no prompt" }
+    var t = sub_warren(r, "target", split_words("subscribe -t work title"))
+    let r1 = sub_until(mut t, "ready - - now", 5000)
+    if r1.len > 0 {
+        sub_end(mut t)
+        return "-t work: " + r1
+    }
+    let ks = ask(r, "kill-session -t work", "")
+    if ks.status != 0 { return "kill-session: {ks.status} {ks.err.trim()}" }
+    let e3 = sub_check(mut t, "the target's session ended", 0, "")
+    if e3.len > 0 { return e3 }
+    let tl = sub_lines(t)
+    if tl.len == 0 || tl[tl.len - 1] != "session s1 s1 ended work" { return "the target's session ended: its last line is not its ended record:{joined(tl)}" }
+    var p = sub_start(r, "pipe", r.warren, split_words("subscribe session"), true)
+    let r2 = sub_until(mut p, "ready - - now", 5000)
+    if r2.len > 0 {
+        sub_end(mut p)
+        return "| head -n 1: " + r2
+    }
+    // head has left after its line: the next record meets a closed pipe.
+    time.sleep(time.millis(200))
+    var n = 0
+    while n < 30 && !fs.exists(p.status) {
+        let _rn = ask(r, if n % 2 == 0 then "rename-session -t spare spare2" else "rename-session -t spare2 spare", "")
+        time.sleep(time.millis(100))
+        n += 1
+    }
+    let e4 = sub_check(mut p, "a closed output", 0, "")
+    if e4.len > 0 { return e4 }
+    var q = sub_warren(r, "nowhere", split_words("subscribe -t nosuch title"))
+    let e5 = sub_check(mut q, "a target that leads nowhere", 1, "warren: subscribe: no-such-session: nosuch\n")
+    if e5.len > 0 { return e5 }
+    var held = List[client.Peer]()
+    var i = 0
+    while i < 8 {
+        var w = watch_dial(r, 2) else |e| { return "dial-{e}" }
+        let ok = watch_ok(mut w)
+        if ok.len > 0 { return "watcher {i + 1}: " + ok }
+        (mut held).push(w)
+        i += 1
+    }
+    var c = sub_warren(r, "ninth", split_words("subscribe session"))
+    let e6 = sub_check(mut c, "a ninth watcher", 1, "warren: subscribe: the server refused: resource limit: at most 8 watchers\n")
+    i = 0
+    while i < held.len {
+        client.hang_up(mut held[i])
+        i += 1
+    }
+    if e6.len > 0 { return e6 }
+    var k = sub_warren(r, "stop", split_words("subscribe session"))
+    let r3 = sub_until(mut k, "ready - - now", 5000)
+    if r3.len > 0 {
+        sub_end(mut k)
+        return "before kill-server: " + r3
+    }
+    let stop = ask(r, "kill-server", "")
+    if stop.status != 0 { return "kill-server: {stop.status} {stop.err.trim()}" }
+    let _s1 = server_ended(mut r)
+    let e7 = sub_check(mut k, "the server stopped", 0, "warren: subscribe: the server stopped\n")
+    if e7.len > 0 { return e7 }
+    client.hang_up(mut spare)
+    client.hang_up(mut work)
+    let again = start_server(mut r, "/bin/sh")
+    if again.len > 0 { return again }
+    var w2 = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_text(mut w2, "$", 5000) { return "no prompt after the restart" }
+    var g = sub_warren(r, "gone", split_words("subscribe session"))
+    let r4 = sub_until(mut g, "ready - - now", 5000)
+    if r4.len > 0 {
+        sub_end(mut g)
+        return "before the server was killed: " + r4
+    }
+    // The server this row started, by its recorded child: SIGKILL, so no BYE.
+    var srv = process.Child { slot: r.server }
+    process.kill(mut srv) else |e| { return "kill: {e}" }
+    let _w = process.wait_status(take srv) else 0 - 1
+    r.started = false
+    client.hang_up(mut w2)
+    let e8 = sub_check(mut g, "the server killed", 1, "warren: subscribe: the server went away without stopping\n")
+    if e8.len > 0 { return e8 }
+    var v1 = stub_start(r, "v1")
+    if v1.why.len > 0 { return v1.why }
+    var o = sub_warren(r, "old", split_words("subscribe session"))
+    let e9 = sub_check(mut o, "a version 1 server", 1,
+        "warren: subscribe: the running server (0.0.7) has no events; restart it with warren kill-server; saved sessions come back\n")
+    let log1 = stub_end(mut v1)
+    if e9.len > 0 { return e9 }
+    if !stub_has(log1, "HELLO versions 2 to 2 role 3") || !stub_has(log1, "STUB sent REFUSE version") {
+        return "the version 1 stub's log: " + log1.trim()
+    }
+    var few = stub_start(r, "few")
+    if few.why.len > 0 { return few.why }
+    var f = sub_warren(r, "few", split_words("subscribe title layout"))
+    let e10 = sub_check(mut f, "a kind the server does not list", 1, "warren: subscribe: the running server does not report layout\n")
+    let log2 = stub_end(mut few)
+    if e10.len > 0 { return e10 }
+    if !log2.contains("STUB no SUBSCRIBE") { return "a SUBSCRIBE was sent for a kind the server does not list: " + log2.trim() }
+    ""
+}
+
 fn run_row(warren: str, name: str) -> str {
     var r = rig(warren, name)
     fresh_state(name)
@@ -6375,6 +6503,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "subscribe-lines" { why = row_subscribe_lines(mut r) }
     else if name == "subscribe-json" { why = row_subscribe_json(mut r) }
     else if name == "subscribe-escapes" { why = row_subscribe_escapes(mut r) }
+    else if name == "subscribe-ends" { why = row_subscribe_ends(mut r) }
     else if name == "runtime-dir-run-user" { why = row_runtime_dir_run_user(r) }
     else if name == "split-runs-command" { why = row_split_runs_command(mut r) }
     else if name == "split-prints-new-id" { why = row_split_prints_new_id(mut r) }
@@ -6406,7 +6535,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes subscribe-ends".split(" ") {
         (mut x).push(n)
     }
     x
