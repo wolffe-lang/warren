@@ -136,11 +136,14 @@ then admits a four-byte status answer exactly at the cap.
 
 ## Also set and unset
 
-`WARREN` (the socket's path) and `WARREN_PANE` (the pane's id) are set.
+`WARREN` (the session's name) and `WARREN_PANE` (the pane's id, `%N`) are
+set. A `warren` verb run in the pane reaches its server through the runtime
+directory (SERVER.md section 5), not through `WARREN`.
 `TMUX`, `TMUX_PANE`, `STY`, `ZELLIJ`, `ZELLIJ_SESSION_NAME`, `ZELLIJ_PANE_ID`
 and `HERDR_ENV` are removed, so a program does not address another
 multiplexer's protocol to warren. `LINES` and `COLUMNS` are removed: the
-pane's size is the pty's.
+pane's size is the pty's. The `pane-environment` session row reads all of
+these back from a pane's program.
 
 ## The directory a program reports (OSC 7)
 
