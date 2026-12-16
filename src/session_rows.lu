@@ -4679,6 +4679,51 @@ fn run_user_case(r: Rig, mine: str, xdg: str, tmp: str) -> str {
     ""
 }
 
+// The variables naming another multiplexer, or a size, that a pane's
+// environment never holds (docs/TERM.md, "Also set and unset").
+fn dropped_markers() -> List[str] {
+    var n = List[str]()
+    for name in "TMUX TMUX_PANE STY ZELLIJ ZELLIJ_SESSION_NAME ZELLIJ_PANE_ID HERDR_ENV LINES COLUMNS".split(" ") {
+        (mut n).push(name)
+    }
+    n
+}
+
+// The first line of a screen that starts with `prefix`, or "".
+fn line_starting(screen: str, prefix: str) -> str {
+    for line in screen.lines() {
+        if line.starts_with(prefix) { return line }
+    }
+    ""
+}
+
+// A pane's environment (docs/TERM.md): the client brings every marker of
+// another multiplexer and both size variables, and the pane's program reads
+// WARREN as the session's name, WARREN_PANE as its own id, warren's TERM and
+// TERM_PROGRAM, and none of the markers.
+fn row_pane_environment(mut r: Rig) -> str {
+    let why = start_server(mut r, self_path() + " --print-env")
+    if why.len > 0 { return why }
+    var names = env_names()
+    var values = env_values()
+    for n in dropped_markers() {
+        (mut names).push(n)
+        (mut values).push("outer")
+    }
+    var p = client.dial(socket(r)) else |e| { return "dial-{e}" }
+    let here = env.cwd() else "/"
+    let _h = client.send(p, 1, client.hello_payload(1, 80, 24, "", 1, here, names, values))
+    if !client.until_kind(mut p, 129, 3000) { return "no WELCOME" }
+    if !client.until_text(mut p, "MARKERS", 5000) { return "the helper printed nothing: " + client.screen_text(p) }
+    let screen = client.screen_text(p)
+    client.hang_up(mut p)
+    let named = line_starting(screen, "NAMES ")
+    if named != "NAMES default %1 xterm-256color warren" { return "WARREN, WARREN_PANE, TERM, TERM_PROGRAM read '{named}'" }
+    let markers = line_starting(screen, "MARKERS")
+    if markers != "MARKERS none" { return "set in the pane: '{markers}'" }
+    ""
+}
+
 fn run_row(warren: str, name: str) -> str {
     var r = rig(warren, name)
     fresh_state(name)
@@ -4775,6 +4820,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "host-name-setup-deadline" { why = row_host_name_setup_deadline(mut r) }
     else if name == "host-name-timeout-fallback" { why = row_host_name_timeout_fallback(mut r) }
     else if name == "host-name-stand-in-fails" { why = row_host_name_stand_in_fails(mut r) }
+    else if name == "pane-environment" { why = row_pane_environment(mut r) }
     else if name == "runtime-dir-run-user" { why = row_runtime_dir_run_user(r) }
     else if name == "split-runs-command" { why = row_split_runs_command(mut r) }
     else if name == "split-prints-new-id" { why = row_split_prints_new_id(mut r) }
@@ -4806,7 +4852,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment".split(" ") {
         (mut x).push(n)
     }
     x
@@ -4854,6 +4900,29 @@ fn print_file(path: str, done: str) -> int {
     var out = fs.stdout()
     fs.write_chunk(mut out, b) else { return 1 }
     fs.write_text(done, "printed\n") else { return 1 }
+    var tty = fs.stdin()
+    while true {
+        let got = fs.read_chunk(mut tty, 256) else { break }
+        if got.len == 0 { break }
+    }
+    0
+}
+
+// The pane-side helper for pane-environment: what this process's
+// environment holds of warren's variables and of every dropped marker, then
+// it waits for its terminal to hang up.
+fn print_env() -> int {
+    let w = env.get("WARREN") else "unset"
+    let pane = env.get("WARREN_PANE") else "unset"
+    let t = env.get("TERM") else "unset"
+    let program = env.get("TERM_PROGRAM") else "unset"
+    print("NAMES {w} {pane} {t} {program}")
+    var set = ""
+    for n in dropped_markers() {
+        if env.has(n) { set = set + " " + n }
+    }
+    let markers = if set.len == 0 then "MARKERS none" else "MARKERS" + set
+    print(markers)
     var tty = fs.stdin()
     while true {
         let got = fs.read_chunk(mut tty, 256) else { break }
@@ -4975,6 +5044,7 @@ fn self_path() -> str {
 fn main() -> int {
     let args = env.args()
     if args.len == 1 && args[0] == "--print-proc" { return print_proc() }
+    if args.len == 1 && args[0] == "--print-env" { return print_env() }
     if args.len == 1 && args[0] == "--title-quotes" { return title_quotes() }
     if args.len == 3 && args[0] == "--key-reader" { return key_reader(args[1], args[2], "") }
     if args.len == 4 && args[0] == "--key-reader" { return key_reader(args[1], args[2], args[3]) }
