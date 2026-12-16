@@ -219,14 +219,16 @@ tmux's goes to a paste buffer, and the paste key (prefix `]`) types it.
 `warren subscribe` watches the server (protocol version 2's watch role) and prints one record a line, written and
 flushed as each event comes, until the server stops or the target's session ends. KIND is one or more of
 `session tab pane focus title cwd bell activity client layout`; `lost` is always printed. With `-t`, only the
-session the target selects (a tab or pane target selects the session that holds it). With `--initial`, the
+session the target selects (a tab or pane target selects the session that holds it), and that session's `ended`
+record is printed, whatever KINDs were asked, before `subscribe` exits. With `--initial`, the
 sessions, tabs and panes there are (as created), each session's focus, each pane's directory and each title a
 program has set come first. A record:
 
     KIND ID SESSION VALUE
 
 KIND, ID and SESSION are single words, ID and SESSION warren's ids (`sN`, `tN`, `pN`, `cN` for a client) or `-`;
-VALUE is the rest of the line and may be empty, so `read -r kind id session value` takes it whole.
+VALUE is the rest of the line and may be empty (then no space follows SESSION), so `read -r kind id session value`
+takes it whole.
 
 | KIND | ID | VALUE |
 |---|---|---|
@@ -247,23 +249,29 @@ In VALUE a backslash is written `\\`, and every byte below 0x20, 0x7f, both byte
 U+009F, which some terminals act on) and every byte that is not valid UTF-8 are written `\xNN`; nothing else is
 escaped. Read left to right, `\\` is a backslash and `\x` with two hex digits is that byte: that gives the exact
 bytes back. `--json` prints one object a line instead, its fields in this order and always present:
-`{"schema":1,"kind":…,"what":…,"session":…,"tab":…,"pane":…,"client":…,"number":…,"text":…}`, `text` escaped as
-VALUE is. What stays: the first three fields' places, every KIND and word above, VALUE's forms, the escaping, the
+`{"schema":1,"kind":…,"what":…,"session":…,"tab":…,"pane":…,"client":…,"number":…,"text":…}`. `what` is the
+record's word (`created`, `selected`, `attached` and so on), `""` for a kind with one value; each id is `"sN"`,
+`"tN"`, `"pN"`, `"cN"` or `null`; `number` is the event's own: a tab's index, an ended pane's status, a
+directory's source (1 `osc7`, 2 `proc`, 3 `start`), a bell's rings, an attached client's columns times 65,536
+plus its rows, the records lost, else 0; `text` is a name, a title or a directory, escaped as VALUE is. What stays: the first three fields' places, every KIND and word above, VALUE's forms, the escaping, the
 `ready` record and `--json`'s schema 1; a new kind is a new first word, which a script skips. What is not promised:
 every intermediate value. Events are state: after any change the latest value is printed, or a `lost` record is.
 
 It exits 0 when the server stops (it says so on standard error), when the target's session ends (after its
 `ended` record) or when its output is closed (a reader such as `head` left); 1 when the server went away without
-stopping, when it refused a KIND or the target, or when the running server is older and has no events (`warren:
-subscribe: the running server (VERSION) has no events; restart it with warren kill-server; saved sessions come
-back`); 3 with no server; 2 for a usage error. While its output is blocked it reads nothing, and the server keeps
+stopping or closed the connection (its reason is printed), when a word is no KIND (decided before any server is
+asked, as a KIND the running server does not report is), when the server refused the target, or when the running
+server is older and has no events (`warren: subscribe: the running server (VERSION) has no events; restart it with
+warren kill-server; saved sessions come back`); 3 with no server; 2 for a usage error. While its output is blocked it reads nothing, and the server keeps
 only the latest values for it: it is never waited for.
 
 `warren get` prints one line per FIELD, in the order asked and escaped as VALUE is, from one snapshot of the
 server. The target selects a pane (a session's or tab's focused pane); FIELD is one of `list --json`'s pane
 fields (`id title cwd cwd_source pid cols rows float`), its tab's (`tab.id tab.name tab.index`) or its session's
-(`session.id session.name session.cols session.rows session.clients`). An unknown FIELD is refused, status 1,
-before anything is printed.
+(`session.id session.name session.cols session.rows session.clients`). A pane whose program has ended prints an
+empty `pid` line. An unknown FIELD is refused, status 1, before anything is printed or any server asked; a target
+that leads nowhere is refused as a verb's is (`warren: get: no-such-session: work`, status 1); 3 with no server; 2
+for a usage error.
 
 To miss nothing between the two: start `subscribe` first and call `get` only after its `ready` record. A `get`
 then reads a state at least as new as every record already printed, and the latest value after any later change
