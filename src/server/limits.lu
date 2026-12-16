@@ -8,6 +8,13 @@ pub const MAX_SESSIONS: int = 16
 pub const MAX_PANES: int = 32
 /// Accepted connections of every role and phase, held at once.
 pub const MAX_CONNECTIONS: int = 32
+/// Watch connections (protocol version 2's role 3) held at once, inside
+/// MAX_CONNECTIONS.
+pub const MAX_WATCHERS: int = 8
+/// Closed and ended panes the server keeps for its watchers to read.
+pub const WATCH_RING: int = 64
+/// The event kinds a version 2 WELCOME lists: 1 to 11, bit k-1 for kind k.
+pub const WATCH_KINDS: int = 2047
 /// Connections accepted and not yet past HELLO, held at once.
 pub const MAX_PENDING: int = 4
 /// Scrollback history bytes retained per pane. The emulator reserves its
