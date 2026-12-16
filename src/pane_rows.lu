@@ -5643,38 +5643,56 @@ fn row_watcher_live_bytes(mut r: Rig) -> str {
     ""
 }
 
+// The pane's program for watcher-never-reads-flat: it waits for `go1`, writes
+// 1,000 titles with a bell every tenth and writes `done` into `done1`; then
+// the same with 100,000 titles, `go2` and `done2`; then it sleeps.
+fn flood_script(go1: str, done1: str, go2: str, done2: str) -> str {
+    let titles = "do printf '\\033]2;n%d\\007' $i; [ $((i % 10)) -eq 0 ] && printf '\\007'; i=$((i+1)); done\n"
+    "while [ ! -f '" + go1 + "' ]; do sleep 0.1; done\n" + "i=0; while [ $i -lt 1000 ]; " + titles + "echo done > '" +
+        done1 + "'\n" + "while [ ! -f '" + go2 + "' ]; do sleep 0.1; done\n" + "i=0; while [ $i -lt 100000 ]; " + titles +
+        "echo done > '" + done2 + "'\nexec sleep 600\n"
+}
+
 // A watcher subscribed to every kind that never reads, beside a pane that
-// writes 100,000 titles and a bell every tenth: the server's live bytes after
-// the first 1,000 titles and after all of them are equal to the byte, and its
-// resident size within 64 KiB. The attached client reads throughout, and the
-// watcher's connection is still open when it reads at the end.
+// writes 100,000 titles and a bell every tenth, with no client attached, so
+// that nothing but the watcher is owed what the pane does: the server's live
+// bytes after the first 1,000 titles and after all of them are equal to the
+// byte, and its resident size within 64 KiB. The watcher's connection is
+// still open when it reads at the end.
 fn row_watcher_never_reads_flat(mut r: Rig) -> str {
     let so = env.get("WARREN_LIVE_SO") else ""
     if so.len == 0 { return "WARREN_LIVE_SO names no counter" }
     if !has_proc() { return "no /proc here" }
     let live = out_file(r, "live-bytes")
+    let go1 = out_file(r, "go-1")
+    let done1 = out_file(r, "done-1")
+    let go2 = out_file(r, "go-2")
+    let done2 = out_file(r, "done-2")
+    fs.remove(go1) else |_| {}
+    fs.remove(done1) else |_| {}
+    fs.remove(go2) else |_| {}
+    fs.remove(done2) else |_| {}
+    let script = out_file(r, "flood.sh")
+    fs.write_text(script, flood_script(go1, done1, go2, done2)) else |e| { return "the script: {e}" }
     env.set("LD_PRELOAD", so) else { return "env" }
     env.set("WARREN_LIVE_FILE", live) else { return "env" }
-    let why = start_server(mut r, "/bin/sh")
+    let why = start_server(mut r, "/bin/sh " + script)
     env.unset("LD_PRELOAD") else |_| {}
     env.unset("WARREN_LIVE_FILE") else |_| {}
     if why.len > 0 { return why }
     let pid = server_pid(r)
     var a = attach(r, 80, 24, "", 1) else |e| { return "dial-{e}" }
-    if !client.until_text(mut a, "$", 5000) { return "no prompt" }
+    if !client.until_kind(mut a, 131, 5000) { return "no image" }
+    client.hang_up(mut a)
     var w = watch_dial(r) else |e| { return "dial-{e}" }
     let sub = watch_initial(mut w)
     if sub.len > 0 { return sub }
-    let first = "i=0; while [ $i -lt 1000 ]; do printf '\\033]2;n%d\\007' $i; [ $((i % 10)) -eq 0 ] && printf '\\007'; i=$((i+1)); done; echo first-$((1+1))\r"
-    let _f = client.input(a, first)
-    if !client.until_text(mut a, "first-2", 60000) { return "the first 1,000 titles: " + client.screen_text(a) }
-    drain(mut a, 300)
+    fs.write_text(go1, "go\n") else |e| { return "go-1: {e}" }
+    if !until_file(done1, "done", 60000) { return "the first 1,000 titles did not end" }
     let la = quiet_live(live)
     let ra = status_field(pid, "VmRSS")
-    let rest = "i=0; while [ $i -lt 100000 ]; do printf '\\033]2;n%d\\007' $i; [ $((i % 10)) -eq 0 ] && printf '\\007'; i=$((i+1)); done; echo all-$((2+2))\r"
-    let _g = client.input(a, rest)
-    if !client.until_text(mut a, "all-4", 300000) { return "100,000 titles: " + client.screen_text(a) }
-    drain(mut a, 300)
+    fs.write_text(go2, "go\n") else |e| { return "go-2: {e}" }
+    if !until_file(done2, "done", 300000) { return "100,000 titles did not end" }
     let lb = quiet_live(live)
     let rb = status_field(pid, "VmRSS")
     print("MEASURE watcher-never-reads-flat live-bytes 1000={la} 100000={lb} server-rss-kb 1000={ra} 100000={rb}")
@@ -5684,8 +5702,8 @@ fn row_watcher_never_reads_flat(mut r: Rig) -> str {
     if m.kind == 0 && m.code != 0 { return "the watcher's connection ended (code {m.code})" }
     if m.kind == 135 { return "the watcher was sent BYE" }
     client.hang_up(mut w)
-    let end = finish(mut r, mut a)
-    if end.len > 0 { return end }
+    let st = stop_server(mut r)
+    if st != 0 { return "server exit {st}" }
     if lb != la { return "live bytes {la} after 1,000 titles and {lb} after 100,000: {lb - la} more" }
     if rb - ra > 64 { return "resident {ra} kB after 1,000 titles and {rb} kB after 100,000: past 64 kB more" }
     ""
