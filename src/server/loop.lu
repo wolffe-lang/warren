@@ -4997,7 +4997,8 @@ fn read_master(mut s: Server, k: int, now: int) {
             s.change += 1
         }
         if ev.kind == 2 {
-            s.panes[k].bells = s.panes[k].bells + 1
+            // One event holds every ring of the read: its value counts them.
+            s.panes[k].bells = s.panes[k].bells + (if ev.value > 0 then ev.value else 1)
             s.change += 1
         }
         var i = 0
