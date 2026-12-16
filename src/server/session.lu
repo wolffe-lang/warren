@@ -211,7 +211,7 @@ pub fn cwd_of(s: Session) -> str {
 // with warren's terminal promise.
 fn dropped(name: str) -> bool {
     name == "TMUX" || name == "TMUX_PANE" || name == "STY" || name == "ZELLIJ" ||
-        name == "ZELLIJ_SESSION_NAME" || name == "ZELLIJ_PANE_ID" || name == "HERDR_ENV" || name == "LINES" ||
+        name == "ZELLIJ_SESSION_NAME" || name == "ZELLIJ_PANE_ID" || name == "LINES" ||
         name == "COLUMNS"
 }
 
