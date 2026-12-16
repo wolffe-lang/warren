@@ -15,9 +15,13 @@ use proto
 /// `welcome_session`: their bytes, emptied and refilled; `kept_text`
 /// reads one as a `str`).
 /// `clipboard` holds the last CLIPBOARD's bytes (refilled in place) and
-/// `clips` counts the CLIPBOARD messages taken.
+/// `clips` counts the CLIPBOARD messages taken. `version` is the protocol
+/// version the connection reads and writes: 1 unless its caller sets the
+/// highest its HELLO named, in which case the WELCOME settles it at the
+/// version the server chose.
 pub struct Peer {
     fd: int,
+    version: int,
     rx: List[byte],
     rx_off: int,
     rx_len: int,
@@ -45,7 +49,7 @@ pub struct Peer {
 
 /// A peer that holds nothing: no connection (`fd` -1), nothing received.
 pub fn no_peer(fd: int) -> Peer {
-    Peer { fd: fd, rx: List[byte](), rx_off: 0, rx_len: 0, image: proto.image(), frames: 0,
+    Peer { fd: fd, version: 1, rx: List[byte](), rx_off: 0, rx_len: 0, image: proto.image(), frames: 0,
         full_frames: 0, last_base: 0, title: List[byte](), bells: 0, ended: false, end_kind: 0, end_code: 0,
         end_text: List[byte](), welcome_session: List[byte](), auto_ack: true, pongs: 0,
         clipboard: List[byte](), clips: 0, chain: List[byte](), chain_kind: 0 }
@@ -93,13 +97,19 @@ pub fn hello_payload(role: int, cols: int, rows: int, target: str, options: int,
 /// its features (bit 0 bracketed paste, 1 focus, 2 SGR mouse) and TERM.
 pub fn hello_with(role: int, cols: int, rows: int, depth: int, features: int, term: str, target: str,
     options: int, cwd: str, names: List[str], values: List[str]) -> List[byte] {
+    hello_ranged(1, 1, role, cols, rows, depth, features, term, target, options, cwd, names, values)
+}
+
+/// A HELLO payload naming the versions it reads, `low` to `high`.
+pub fn hello_ranged(low: int, high: int, role: int, cols: int, rows: int, depth: int, features: int,
+    term: str, target: str, options: int, cwd: str, names: List[str], values: List[str]) -> List[byte] {
     var b = List[byte]()
     proto.put(mut b, 87, 1)
     proto.put(mut b, 82, 1)
     proto.put(mut b, 78, 1)
     proto.put(mut b, 0, 1)
-    proto.put(mut b, 1, 2)
-    proto.put(mut b, 1, 2)
+    proto.put(mut b, low, 2)
+    proto.put(mut b, high, 2)
     proto.put(mut b, role, 1)
     proto.put(mut b, cols, 2)
     proto.put(mut b, rows, 2)
@@ -126,9 +136,9 @@ pub fn send_raw(p: Peer, data: List[byte]) -> bool {
     true
 }
 
-/// Encode and write one unfragmented message.
+/// Encode and write one unfragmented message, at the peer's version.
 pub fn send(p: Peer, kind: int, payload: List[byte]) -> bool {
-    let r = proto.encode(kind, 0, payload)
+    let r = proto.encode_in(p.version, kind, 0, payload)
     if r.code != 0 { return false }
     send_raw(p, r.bytes)
 }
@@ -199,7 +209,7 @@ pub fn next(mut p: Peer, deadline_ms: int) -> Message {
             let n = le(p.rx, p.rx_off, 4)
             let kind = p.rx[p.rx_off + 4] as int
             let flags = p.rx[p.rx_off + 5] as int
-            if n > proto.PHYSICAL_MAX || flags > 1 || !proto.known(kind) {
+            if n > proto.PHYSICAL_MAX || flags > 1 || !proto.known_in(p.version, kind) {
                 return Message { kind: 0, body: List[byte](), code: 2 }
             }
             if p.rx_len - p.rx_off < 6 + n { break }
@@ -225,7 +235,15 @@ pub fn next(mut p: Peer, deadline_ms: int) -> Message {
             for x in p.chain { (mut body).push(x) }
             (mut p.chain).reset()
             p.chain_kind = 0
-            if proto.validate(kind, body) != 0 { return Message { kind: 0, body: List[byte](), code: 2 } }
+            // A WELCOME names the version the server chose, at most the
+            // peer's, and is read by that version's rules.
+            var at = p.version
+            if kind == 129 && body.len >= 2 {
+                let named = (body[0] as int) + (body[1] as int) * 256
+                if named >= 1 && named <= p.version { at = named }
+            }
+            if proto.validate_in(at, kind, body) != 0 { return Message { kind: 0, body: List[byte](), code: 2 } }
+            if kind == 129 { p.version = at }
             return Message { kind: kind, body: body, code: 0 }
         }
         let left = (until - time.monotonic_ns()) / 1000000
