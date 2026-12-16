@@ -214,6 +214,78 @@ tmux's goes to a paste buffer, and the paste key (prefix `]`) types it.
   (status 1). tmux's `-a`, `-A`, `-b`, `-C`, `-N`, `-P`, `-q` and `-T` are
   refused by name.
 
+## Events: `subscribe [-t TARGET] [--initial] [--json] KIND...` and `get [-t TARGET] FIELD...`
+
+`warren subscribe` watches the server (protocol version 2's watch role) and prints one record a line, written and
+flushed as each event comes, until the server stops or the target's session ends. KIND is one or more of
+`session tab pane focus title cwd bell activity client layout`; `lost` is always printed. With `-t`, only the
+session the target selects (a tab or pane target selects the session that holds it). With `--initial`, the
+sessions, tabs and panes there are (as created), each session's focus, each pane's directory and each title a
+program has set come first. A record:
+
+    KIND ID SESSION VALUE
+
+KIND, ID and SESSION are single words, ID and SESSION warren's ids (`sN`, `tN`, `pN`, `cN` for a client) or `-`;
+VALUE is the rest of the line and may be empty, so `read -r kind id session value` takes it whole.
+
+| KIND | ID | VALUE |
+|---|---|---|
+| `session` | sN | `created NAME`, `renamed NAME`, `ended NAME` |
+| `tab` | tN | `created INDEX NAME`, `renamed INDEX NAME`, `selected INDEX NAME`, `closed` |
+| `pane` | pN | `created TAB`, `closed TAB` (by a key or verb), `ended TAB STATUS` (by its program) |
+| `focus` | pN | the active tab |
+| `title` | pN | the title |
+| `cwd` | pN | `SOURCE DIR` (`osc7`, `proc` or `start`) |
+| `bell` | pN | the rings since its last `bell` record |
+| `activity` | tN | |
+| `client` | cN | `attached COLSxROWS`, `detached` |
+| `layout` | tN | |
+| `lost` | `-` | the closed and ended panes dropped before they were read |
+| `ready` | `-` | `initial` after `--initial`'s records, else `now` |
+
+In VALUE a backslash is written `\\`, and every byte below 0x20, 0x7f, both bytes of each C1 control (U+0080 to
+U+009F, which some terminals act on) and every byte that is not valid UTF-8 are written `\xNN`; nothing else is
+escaped. Read left to right, `\\` is a backslash and `\x` with two hex digits is that byte: that gives the exact
+bytes back. `--json` prints one object a line instead, its fields in this order and always present:
+`{"schema":1,"kind":…,"what":…,"session":…,"tab":…,"pane":…,"client":…,"number":…,"text":…}`, `text` escaped as
+VALUE is. What stays: the first three fields' places, every KIND and word above, VALUE's forms, the escaping, the
+`ready` record and `--json`'s schema 1; a new kind is a new first word, which a script skips. What is not promised:
+every intermediate value. Events are state: after any change the latest value is printed, or a `lost` record is.
+
+It exits 0 when the server stops (it says so on standard error), when the target's session ends (after its
+`ended` record) or when its output is closed (a reader such as `head` left); 1 when the server went away without
+stopping, when it refused a KIND or the target, or when the running server is older and has no events (`warren:
+subscribe: the running server (VERSION) has no events; restart it with warren kill-server; saved sessions come
+back`); 3 with no server; 2 for a usage error. While its output is blocked it reads nothing, and the server keeps
+only the latest values for it: it is never waited for.
+
+`warren get` prints one line per FIELD, in the order asked and escaped as VALUE is, from one snapshot of the
+server. The target selects a pane (a session's or tab's focused pane); FIELD is one of `list --json`'s pane
+fields (`id title cwd cwd_source pid cols rows float`), its tab's (`tab.id tab.name tab.index`) or its session's
+(`session.id session.name session.cols session.rows session.clients`). An unknown FIELD is refused, status 1,
+before anything is printed.
+
+To miss nothing between the two: start `subscribe` first and call `get` only after its `ready` record. A `get`
+then reads a state at least as new as every record already printed, and the latest value after any later change
+is printed after it. This prints a session's focused pane's title each time it changes
+([docs/examples/warren-titlebar](examples/warren-titlebar), which the `titlebar-example` row runs as it is):
+
+```sh
+#!/bin/sh
+# warren-titlebar: print session work's focused pane's title whenever it changes.
+focused= seen=
+warren subscribe -t work --initial focus title | while read -r kind id session value; do
+    case $kind in
+    focus) focused=$id; [ -n "$seen" ] && warren get -t "$id" title ;;
+    title) [ "$id" = "$focused" ] && printf '%s\n' "$value" ;;
+    ready) seen=1; [ -n "$focused" ] && warren get -t "$focused" title ;;
+    esac
+done
+```
+
+Only the server's own user may subscribe, as for every verb: another user's process, root among them, is closed
+before anything it sent is read.
+
 ## Saved sessions
 
 Every live session is saved, so that a server that starts again makes it
