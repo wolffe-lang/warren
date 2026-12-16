@@ -1045,3 +1045,67 @@ natively, on the checked machine and under lupin. Differences from tmux, by ruli
 warren's split gives the first pane the smaller half (39 and 40 columns at 80,
 where tmux gives 40 and 39), and a pane under its minimum is hidden where tmux
 keeps 1-row panes.
+
+## 9. Watchers (protocol version 2)
+
+The server reads versions 1 and 2 (PROTOCOL.md section 7). It chooses as
+`proto.negotiate` does; a connection that chose version 1 is served exactly as
+sections 1 to 8 say. A version 2 connection's WELCOME lists every event kind,
+1 to 11, whatever its role.
+
+A watch connection (role 3) joins no session and no size set and is sent no
+image. It is a connection as any other in the projection (`connection_bytes`),
+and at most `MAX_WATCHERS` (8) are held at once, inside the 32 connections; a
+ninth watch HELLO is answered REFUSE resource-limit (7) naming the cap, before
+anything is made for it.
+
+| State | Event | Actions | Next |
+|---|---|---|---|
+| accepted | valid watch HELLO, under the cap and the budget | WELCOME (version 2) | watching |
+| accepted | watch HELLO at the cap or past the budget | REFUSE resource-limit | draining |
+| watching | COMMAND | the verb as a command connection's; one REPLY of its id; stays | watching |
+| watching | SUBSCRIBE | check every kind and the target; REPLY 0, or 1 naming the first fault (nothing changes) | watching |
+| watching | PING | PONG | watching |
+| watching | any other type, a malformed message, a duplicate HELLO | BYE protocol-error if safe | draining or closed |
+| watching | EOF, read or write error | unregister, close | closed |
+
+**What a watcher costs.** Every turn may change what a watcher is owed, and
+none waits for it. The server keeps, per watcher, the values it last sent:
+for each session slot its id, its name's hash and its layout generation, its
+focused pane and its tabs' activity marks; for each pane slot its id, title
+generation, directory source and hash and bells counted; for each tab its id,
+session, index and name hash; for each connection slot whether it was sent
+as attached. These are fixed arrays, made with the connection, at most 4,096
+bytes, and never grow. A server-wide counter moves at every change a watcher
+could be owed; a watcher whose last look is older, with room in its socket,
+is compared against the tables at the turn's end, and what differs is written
+as events, at most `WRITE_BUDGET` bytes a turn, the rest left for the next
+turn the socket takes more. A slow watcher therefore misses intermediate
+values and never the latest, and one that never reads holds only its socket's
+buffer and these arrays.
+
+**Closed and ended panes** cannot be compared once their slot is reused, so
+the server keeps the last 64 of them in one ring of its own (id, session, tab,
+closed or ended, and the status): each watcher holds the position it has read
+to. A watcher more than 64 behind is sent `lost` with the number it missed,
+and moves to the ring's oldest. A pane made and ended between two of a
+watcher's reads is reported by its end alone.
+
+**Initial state.** An accepted SUBSCRIBE with *initial* sets the watcher's
+sent values to nothing for the kinds it asks, so that the same comparison
+writes the current state; the server writes it and then the REPLY, in that
+turn, past `WRITE_BUDGET` if it must (at most the tables' worth). Without
+*initial* the sent values are set to the current state, and only changes
+after the REPLY are written. A target selects one session: a tab or pane
+target selects the session that holds it. `lost` is written whatever was
+asked.
+
+**Trace.** `conn N: watching` at the WELCOME, `conn N: watcher own bytes B` at
+admission, `conn N: SUBSCRIBE kinds K` and the refusals' reasons; the
+projection line counts each watcher as a connection.
+
+**Rows.** The session rows `watch-welcome`, `watch-commands`,
+`watch-subscribe-refusals`, `watch-cap`, `watch-initial`,
+`watch-pane-lifecycle`, `watch-kinds` and `watch-titles-coalesce`; the pane
+rows that read /proc, `watcher-live-bytes`, `watcher-never-reads-flat` and
+`watcher-projection`.
