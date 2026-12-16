@@ -21,6 +21,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools' / 'session'))
 import feed_cpu as fc  # noqa: E402
 
+WATCHED_STEP = ('step feed-cpu-with-watchers python3 -I tools/session/feed_cpu.py --warren head="$root/target/release/warren" '
+                '--watched 2 --out "$root/target/feed-cpu-watched"')
+# protocol version 2's watch HELLO (versions 2 to 2, role 3, no size, depth 3, TERM xterm-256color) and the codec's
+# own SUBSCRIBE golden (src/proto_rows/v2.lu: id 5, kinds 48, target work, initial), each a whole frame.
+WATCH_HELLO = ('29000000010057524e0002000200030000000003000000000e00787465726d2d323536636f6c6f72'
+               '00000000000000')
+SUBSCRIBE_GOLDEN = '0f0000000d0005000000300000000400776f726b01'
 GATE_STEP = ('step feed-cpu-vs-tmux python3 -I tools/session/feed_cpu.py --warren head="$root/target/release/warren" '
              '--out "$root/target/feed-cpu"')
 
@@ -154,6 +161,32 @@ def main():
     want = ('wherever the Linux gate runs', 'the nightly', '4 to 7 minutes')
     missing = [w for w in want if not blocks or w not in blocks[0]]
     case('readme-names-where-it-runs', len(blocks) == 1 and not missing, 'blocks=%d missing=%s' % (len(blocks), missing))
+
+    # feed-cpu-with-watchers: the held build with two watchers against the held build, and the held build again as the
+    # control; a report, never a failure, until three hosted runs give the control band (ruled 2026-12-16).
+    hello = getattr(fc, 'watch_hello_frame', None)
+    got = hello().hex() if hello else None
+    case('watch-hello-frame', got == WATCH_HELLO, 'got=%s' % got)
+    sub = getattr(fc, 'subscribe_frame', None)
+    got = sub(5, 48, 'work', True).hex() if sub else None
+    case('watch-subscribe-golden', got == SUBSCRIBE_GOLDEN, 'got=%s' % got)
+    report = getattr(fc, 'watched_report', None)
+    f = made(8.0, 4.0, 4.0, warren_watched=8.4, warren_again=8.08)
+    line = report(f, 'warren', 2) if report else None
+    want = ('REPORT feed-cpu-with-watchers watchers=2 unwatched-median-s=8.000 watched-median-s=8.400 '
+            'against-unwatched=1.050 again-against-unwatched=1.010 band=0.03: reported, not held')
+    case('watched-report', line == want, 'line=%r' % line)
+    line = report(made(8.0, 4.0, 4.0, warren_watched=16.0, warren_again=8.0), 'warren', 2) if report else ''
+    case('watched-report-not-held', line.startswith('REPORT ') and 'FAIL' not in line, 'line=%r' % line)
+    steps = [' '.join(x.split()) for x in gate if x.startswith('step feed-cpu-with-watchers ')]
+    order = [i for i, x in enumerate(gate) if x.startswith(('step feed-cpu-vs-tmux ', 'step feed-cpu-with-watchers ',
+                                                             'step pane-memory-vs-tmux '))]
+    case('gate-step-watched', steps == [WATCHED_STEP] and len(order) == 3 and
+         gate[order[1]].startswith('step feed-cpu-with-watchers '), 'steps=%s order=%s' % (steps, order))
+    blocks = [' '.join(b.split()) for b in re.split(r'\n(?=- )|\n\n', readme) if 'feed-cpu-with-watchers' in b]
+    want = ('reported, not held', 'three hosted runs', 'two watchers')
+    missing = [w for w in want if not blocks or w not in blocks[0]]
+    case('readme-names-the-watched-report', len(blocks) == 1 and not missing, 'blocks=%d missing=%s' % (len(blocks), missing))
 
     failed = [name for name, ok in results if not ok]
     if failed:
