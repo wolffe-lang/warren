@@ -19,6 +19,7 @@ use std.json
 use std.net
 use std.net.unix
 use std.os
+use std.poll
 use std.process
 use std.signal
 use std.sort
@@ -6442,6 +6443,124 @@ fn ready_then_get(r: Rig, mut s: Sub, i: int) -> str {
     ""
 }
 
+// What a pipe's read end holds within `ms` (one read of at most 64 KiB);
+// `ended` once every writer has closed it.
+struct Got { bytes: List[byte], ended: bool }
+
+fn pipe_read(f: fs.File, ms: int) -> Got {
+    var w = poll.open() else { return Got { bytes: List[byte](), ended: true } }
+    let k = poll.add_file(mut w, f, poll.READ) else { return Got { bytes: List[byte](), ended: true } }
+    let ev = poll.wait(mut w, 0, ms) else { return Got { bytes: List[byte](), ended: true } }
+    poll.remove(mut w, k) else |_| {}
+    poll.close(take w) else |_| {}
+    if ev.ready.len == 0 { return Got { bytes: List[byte](), ended: false } }
+    var g = fs.File { fd: f.fd }
+    let b = fs.read_chunk(mut g, 65536) else { return Got { bytes: List[byte](), ended: true } }
+    let empty = b.len == 0
+    Got { bytes: b, ended: empty }
+}
+
+fn has_byte(b: List[byte], v: int) -> bool {
+    for x in b {
+        if (x as int) == v { return true }
+    }
+    false
+}
+
+fn wchan(pid: int) -> str {
+    (fs.read_text("/proc/{pid}/wchan") else "").trim()
+}
+
+// A reader that stops reading (Linux, where /proc gives the resident size):
+// `subscribe -t work title` writes into a pipe the row does not read while
+// its pane sets 40 titles of about 4,000 bytes (more than a pipe holds, so
+// the client blocks writing), then 100,000 titles, and for 2 s after the
+// last. A blocked client reads nothing (its memory is one message) and the
+// server keeps only the latest title for it: once the row reads, the last
+// record is the last title. The client's resident size stays within 64 KiB
+// of what it was at `ready`, while blocked and after.
+fn row_subscribe_slow_reader(mut r: Rig) -> str {
+    let go = beside(r, "go")
+    let done = beside(r, "done")
+    fs.remove(go) else |_| {}
+    fs.remove(done) else |_| {}
+    let why = start_server(mut r, self_path() + " --title-flood " + go + " " + done)
+    if why.len > 0 { return why }
+    var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_kind(mut a, 131, 5000) { return "no first image" }
+    client.hang_up(mut a)
+    let p = process.pipe() else |e| { return "pipe: {e}" }
+    let null = fs.open_mode("/dev/null", 2) else { return "/dev/null" }
+    let err_path = beside(r, "slow.err")
+    let errf = fs.create(err_path) else |e| { return "the error file: {e}" }
+    var c = process.command(r.warren)
+    for w in split_words("subscribe -t work title") { process.push_arg(mut c, w) }
+    process.set_stdin(mut c, null)
+    process.set_stdout(mut c, p.write)
+    process.set_stderr(mut c, errf)
+    var ch = process.start(c) else |e| { return "the client did not start: {e}" }
+    fs.close(take p.write) else |_| {}
+    let pid = process.pid(ch) else 0 - 1
+    var head = List[byte]()
+    var ended = false
+    let until = now_ms() + 5000
+    while now_ms() < until && !ended && !has_byte(head, 10) {
+        let g = pipe_read(p.read, 100)
+        for b in g.bytes { (mut head).push(b) }
+        ended = g.ended
+    }
+    let first = (str_from_utf8(head) else "").split("\n")[0]
+    if first != "ready - - now" {
+        if !ended { process.kill(mut ch) else |_| {} }
+        let st = process.wait_status(take ch) else 0 - 1
+        let said = (fs.read_text(err_path) else "").lines()
+        return "no 'ready - - now' (exit {st}: {if said.len > 0 then said[0] else ""})"
+    }
+    let rss0 = rss_kb(pid)
+    fs.write_text(go, "go\n") else |e| { return "go: {e}" }
+    if !until_file(done, 120000) {
+        process.kill(mut ch) else |_| {}
+        let _w = process.wait_status(take ch) else 0 - 1
+        return "the pane's flood did not finish in 120 s"
+    }
+    time.sleep(time.millis(2000))
+    let rss1 = rss_kb(pid)
+    let blocked_in = wchan(pid)
+    var last = ""
+    var records = 0
+    var partial = List[byte]()
+    let deadline = now_ms() + 60000
+    var quiet_since = now_ms()
+    while now_ms() < deadline {
+        let g = pipe_read(p.read, 200)
+        if g.ended { break }
+        if g.bytes.len == 0 {
+            if last == "title p1 s1 n99999" && now_ms() - quiet_since > 1000 { break }
+            continue
+        }
+        quiet_since = now_ms()
+        for b in g.bytes {
+            if b == 10 as byte {
+                records += 1
+                last = str_from_utf8(partial) else "<not UTF-8>"
+                (mut partial).reset()
+            } else {
+                (mut partial).push(b)
+            }
+        }
+    }
+    let rss2 = rss_kb(pid)
+    process.kill(mut ch) else |_| {}
+    let _w = process.wait_status(take ch) else 0 - 1
+    fs.close(take p.read) else |_| {}
+    let shown = if last.len > 40 then last[0..40] + "..." else last
+    print("MEASURE subscribe-slow-reader rss-kb ready={rss0} blocked={rss1} after={rss2} records={records} blocked-in='{blocked_in}' last='{shown}'")
+    if last != "title p1 s1 n99999" { return "the last record read was '{shown}', not the last title" }
+    if rss0 < 0 || rss1 < 0 || rss2 < 0 { return "no resident size read ({rss0}, {rss1}, {rss2} kB)" }
+    if rss1 - rss0 > 64 || rss2 - rss0 > 64 { return "the client grew from {rss0} kB at ready to {rss1} kB blocked and {rss2} kB after" }
+    ""
+}
+
 fn run_row(warren: str, name: str) -> str {
     var r = rig(warren, name)
     fresh_state(name)
@@ -6558,6 +6677,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "subscribe-escapes" { why = row_subscribe_escapes(mut r) }
     else if name == "subscribe-ends" { why = row_subscribe_ends(mut r) }
     else if name == "subscribe-ready-then-get" { why = row_subscribe_ready_then_get(mut r) }
+    else if name == "subscribe-slow-reader" { why = row_subscribe_slow_reader(mut r) }
     else if name == "runtime-dir-run-user" { why = row_runtime_dir_run_user(r) }
     else if name == "split-runs-command" { why = row_split_runs_command(mut r) }
     else if name == "split-prints-new-id" { why = row_split_prints_new_id(mut r) }
