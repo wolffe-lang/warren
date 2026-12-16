@@ -1,5 +1,6 @@
 //! member: false
-//! A bounded deterministic fuzz row, Linux only under the gate's memory cap.
+//! A bounded deterministic fuzz row, Linux only under the gate's memory cap:
+//! version 1's types, then version 2's.
 use proto
 
 fn main() -> int {
@@ -51,5 +52,79 @@ fn main() -> int {
     for x in [255, 255] { (mut title).push(x as byte) }
     assert(proto.validate(134, title) == proto.MALFORMED)
     print("PASS proto-fuzz trials={trial} max_input=512 accepted_mutants={accepted} count_bombs=3")
+    v2_fuzz()
+}
+
+// The valid version 2 payloads the mutants start from: a title EVENT, a
+// client EVENT, a SUBSCRIBE.
+fn v2_base(which: int) -> List[byte] {
+    if which == 0 { return proto.event_payload(5, 1, 1, 2, 3, 0, 0, "vim".bytes()) }
+    if which == 1 { return proto.event_payload(9, 1, 1, 0, 0, 4, 80 * 65536 + 24, List[byte]()) }
+    proto.subscribe_payload(5, 48, "work", true)
+}
+
+// Version 2 (docs/PROTOCOL.md section 7), with a generator of its own so
+// that version 1's trials above stay the same: random payloads read as each
+// version 2 type, then valid ones with one to three bytes changed. Every
+// verdict is a named code, an accepted EVENT reads back within its table,
+// and advertised lengths are refused before they are used.
+fn v2_fuzz() -> int {
+    var seed: int = 961748941
+    var trial = 0
+    var random_accepted = 0
+    var mutant_accepted = 0
+    while trial < 10000 {
+        seed = (seed * 48271) % 2147483647
+        let length = seed % 129
+        var bytes = List[byte]()
+        var i = 0
+        while i < length {
+            seed = (seed * 48271) % 2147483647
+            (mut bytes).push((seed % 256) as byte)
+            i = i + 1
+        }
+        for k in [1, 13, 129, 138] {
+            let verdict = proto.validate_in(2, k, bytes)
+            assert(verdict >= 0 && verdict <= proto.UTF8)
+            if verdict == 0 { random_accepted = random_accepted + 1 }
+        }
+        let which = trial % 3
+        var m = v2_base(which)
+        seed = (seed * 48271) % 2147483647
+        var changes = 1 + seed % 3
+        while changes > 0 {
+            seed = (seed * 48271) % 2147483647
+            let at = seed % m.len
+            seed = (seed * 48271) % 2147483647
+            m[at] = (seed % 256) as byte
+            changes = changes - 1
+        }
+        let kind = if which == 2 then 13 else 138
+        let code = proto.validate_in(2, kind, m)
+        assert(code >= 0 && code <= proto.UTF8)
+        let wire = proto.encode_in(2, kind, 0, m)
+        assert(wire.code == code)
+        if code == 0 {
+            mutant_accepted = mutant_accepted + 1
+            let d = proto.decode_in(2, wire.bytes)
+            assert(d.code == 0 && d.kind == kind)
+            if kind == 138 {
+                let e = proto.read_event(m)
+                assert(e.code == 0 && e.kind >= 1 && e.kind <= proto.EVENT_KINDS && e.text.len <= proto.EVENT_TEXT_MAX)
+            }
+        }
+        trial = trial + 1
+    }
+    // An EVENT advertising 4 GiB of text, a SUBSCRIBE a 65,535-byte target.
+    var text_bomb = proto.event_payload(5, 1, 1, 2, 3, 0, 0, List[byte]())
+    text_bomb[22] = 255 as byte
+    text_bomb[23] = 255 as byte
+    text_bomb[24] = 255 as byte
+    text_bomb[25] = 255 as byte
+    assert(proto.validate_in(2, 138, text_bomb) == proto.LIMIT)
+    var target_bomb = List[byte]()
+    for x in [5, 0, 0, 0, 48, 0, 0, 0, 255, 255] { (mut target_bomb).push(x as byte) }
+    assert(proto.validate_in(2, 13, target_bomb) == proto.MALFORMED)
+    print("PASS proto-fuzz-v2 trials={trial} max_input=128 random_accepted={random_accepted} mutant_accepted={mutant_accepted} count_bombs=2")
     0
 }
