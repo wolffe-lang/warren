@@ -103,7 +103,10 @@ fn bad(code: int) -> Result { result(code, 0, 0, 0, List[byte]()) }
 /// Whether a number is a v1 message type; total for any int.
 pub fn known(kind: int) -> bool { (kind >= 1 && kind <= 12) || (kind >= 129 && kind <= 137) }
 /// Whether a number is a message type of `version`; total for any ints.
-pub fn known_in(version: int, kind: int) -> bool { (version == 1 || version == 2) && known(kind) }
+pub fn known_in(version: int, kind: int) -> bool {
+    if version == 2 && (kind == MSG_SUBSCRIBE || kind == MSG_EVENT) { return true }
+    (version == 1 || version == 2) && known(kind)
+}
 fn fragmented(kind: int) -> bool { kind == 4 || kind == 131 || kind == 136 }
 
 /// Logical payload cap; unknown types get the physical bound but are refused.
@@ -229,14 +232,16 @@ fn dimensions(mut r: Reader, empty: bool) {
     check(mut r, size_ok(cols, rows) || (empty && cols == 0 && rows == 0))
 }
 
-fn hello(mut r: Reader) {
+// A watch (role 3) is version 2's, and its proto_min is 2 or more, so that
+// a version 1 server refuses it by version rather than as malformed.
+fn hello(mut r: Reader, version: int) {
     range(mut r, 4, 0x004e5257, 0x004e5257)
     let lo = number(mut r, 2)
     let hi = number(mut r, 2)
     check(mut r, lo <= hi)
     let role = number(mut r, 1)
-    check(mut r, role == 1 || role == 2)
-    dimensions(mut r, role == 2)
+    check(mut r, role == 1 || role == 2 || (version >= 2 && role == ROLE_WATCH && lo >= 2))
+    dimensions(mut r, role >= 2)
     range(mut r, 1, 0, 3)
     range(mut r, 4, 0, 31)
     text(mut r, 1)
@@ -309,6 +314,70 @@ fn frame(mut r: Reader) {
     check(mut r, base != 0 || previous_end == cols * rows)
 }
 
+// The highest `what` of an event kind (docs/PROTOCOL.md section 7).
+fn event_whats(kind: int) -> int {
+    if kind == EVENT_SESSION || kind == EVENT_PANE { return 3 }
+    if kind == EVENT_TAB { return 4 }
+    if kind == EVENT_CLIENT { return 2 }
+    1
+}
+
+// The ids an event kind names: 1 session, 2 tab, 4 pane, 8 client.
+fn event_ids(kind: int) -> int {
+    if kind == EVENT_SESSION { return 1 }
+    if kind == EVENT_TAB || kind == EVENT_ACTIVITY || kind == EVENT_LAYOUT { return 3 }
+    if kind == EVENT_CLIENT { return 9 }
+    if kind == EVENT_LOST { return 0 }
+    7
+}
+
+// Whether an event kind's text may hold bytes: a name, a title, a directory.
+fn event_text(kind: int) -> bool {
+    kind == EVENT_SESSION || kind == EVENT_TAB || kind == EVENT_TITLE || kind == EVENT_CWD
+}
+
+// Whether an event's number is one its kind and what allow.
+fn event_number(kind: int, what: int, n: int) -> bool {
+    if kind == EVENT_TAB { return true }
+    if kind == EVENT_PANE { return what == 3 || n == 0 }
+    if kind == EVENT_CWD { return n >= 1 && n <= 3 }
+    if kind == EVENT_BELL || kind == EVENT_LOST { return n >= 1 }
+    if kind == EVENT_CLIENT {
+        if what == 2 { return n == 0 }
+        return size_ok(n / 65536, n % 65536)
+    }
+    n == 0
+}
+
+// An EVENT: a known kind and one of its whats, exactly the ids it names
+// nonzero, its number, and a text of at most EVENT_TEXT_MAX bytes, empty
+// unless the kind has one.
+fn event(mut r: Reader) {
+    let kind = number(mut r, 1)
+    let what = number(mut r, 1)
+    let session = number(mut r, 4)
+    let tab = number(mut r, 4)
+    let pane = number(mut r, 4)
+    let client = number(mut r, 4)
+    let n = number(mut r, 4)
+    let size = number(mut r, 4)
+    if r.code != 0 { return }
+    if kind < 1 || kind > EVENT_KINDS { fail(mut r, MALFORMED); return }
+    check(mut r, what >= 1 && what <= event_whats(kind))
+    let ids = event_ids(kind)
+    check(mut r, (session != 0) == ((ids & 1) != 0))
+    check(mut r, (tab != 0) == ((ids & 2) != 0))
+    check(mut r, (pane != 0) == ((ids & 4) != 0))
+    check(mut r, (client != 0) == ((ids & 8) != 0))
+    check(mut r, event_number(kind, what, n))
+    if r.code != 0 { return }
+    if size > EVENT_TEXT_MAX { fail(mut r, LIMIT); return }
+    check(mut r, size == 0 || event_text(kind))
+    if r.code != 0 { return }
+    if size > r.bytes.len - r.at { fail(mut r, MALFORMED); return }
+    r.at = r.at + size
+}
+
 /// Validate ONE complete logical payload. Does not infer terminal widths.
 /// This is the message decoder: no allocation based on a declared count.
 /// Duplicate environment names and delta old-image pairing are stateful
@@ -323,7 +392,7 @@ pub fn validate_in(version: int, kind: int, bytes: List[byte]) -> int {
     if !known_in(version, kind) { return UNKNOWN }
     if bytes.len > cap(kind) { return LIMIT }
     var r = reader(bytes)
-    if kind == 1 { hello(mut r) }
+    if kind == 1 { hello(mut r, version) }
     else if kind == 2 {
         range(mut r, 1, 0, 7)
         let k = number(mut r, 1)
@@ -351,16 +420,24 @@ pub fn validate_in(version: int, kind: int, bytes: List[byte]) -> int {
         text(mut r, 1)
     } else if kind == 12 || kind == 137 { let _nonce = number(mut r, 4) }
     else if kind == 129 {
-        range(mut r, 2, 1, 1)
+        range(mut r, 2, version, version)
         range(mut r, 4, 1, 4294967295)
         let _pid = number(mut r, 4)
         text(mut r, 1)
         text(mut r, 1)
+        // Version 2's suffix: the event kinds the server reports, any bits.
+        if version >= 2 { let _events = number(mut r, 4) }
     } else if kind == 130 || kind == 135 {
         let code = number(mut r, 2)
         check(mut r, code >= 1 && code <= 7)
         text(mut r, 0)
     } else if kind == 131 { frame(mut r) }
+    else if kind == MSG_SUBSCRIBE {
+        range(mut r, 4, 1, 4294967295)
+        range(mut r, 4, 1, 4294967295)
+        text(mut r, 1)
+        range(mut r, 1, 0, 1)
+    } else if kind == MSG_EVENT { event(mut r) }
     else if kind == 134 { text(mut r, 0) }
     else if kind == 136 {
         range(mut r, 4, 1, 4294967295)
