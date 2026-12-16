@@ -1092,11 +1092,13 @@ and moves to the ring's oldest. A pane made and ended between two of a
 watcher's reads is reported by its end alone.
 
 **Initial state.** An accepted SUBSCRIBE with *initial* sets the watcher's
-sent values to nothing for the kinds it asks, so that the same comparison
-writes the current state; the server writes it and then the REPLY, in that
-turn, past `WRITE_BUDGET` if it must (at most the tables' worth). Without
-*initial* the sent values are set to the current state, and only changes
-after the REPLY are written. A target selects one session: a tab or pane
+sent values to nothing for the kinds that are state, so that the same
+comparison writes the current state: each session, tab and pane there is,
+as created; each session's focus; each pane's directory; and each pane's
+title once its program has set one. The server writes it and then the REPLY,
+in that turn, past `WRITE_BUDGET` if it must (at most the tables' worth).
+Bells, activity, clients and layout start from the current state, as every
+kind does without *initial*: only changes after the REPLY are written. A target selects one session: a tab or pane
 target selects the session that holds it. `lost` is written whatever was
 asked.
 
