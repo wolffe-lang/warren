@@ -4970,6 +4970,7 @@ fn read_master(mut s: Server, k: int, now: int) {
     }
     let reported = watch_hash(s.panes[k].screen.cwd_storage, s.panes[k].screen.cwd_length)
     vt.feed(mut s.panes[k].screen, got)
+    for b in got { (mut s.told).push(b) }
     // A report of the pane's directory, a title or a bell is a change a
     // watcher may be owed.
     if watch_hash(s.panes[k].screen.cwd_storage, s.panes[k].screen.cwd_length) != reported { s.change += 1 }
