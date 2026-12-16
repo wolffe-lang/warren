@@ -1,0 +1,403 @@
+//! member: true
+//! Protocol version 2's rows (docs/PROTOCOL.md section 7): wire bytes
+//! written from the document alone, round trips with every truncation,
+//! named refusals, and versions 1 and 2 meeting both ways. One PASS or FAIL
+//! line a row; v2_rows answers how many failed.
+use proto
+
+// Bytes from lowercase hexadecimal.
+fn v2_hex(hex: str) -> List[byte] {
+    let chars = hex.bytes()
+    var out = List[byte]()
+    var i = 0
+    while i + 1 < chars.len {
+        var hi = chars[i] as int
+        var lo = chars[i + 1] as int
+        if hi >= 97 { hi = hi - 87 } else { hi = hi - 48 }
+        if lo >= 97 { lo = lo - 87 } else { lo = lo - 48 }
+        (mut out).push((hi * 16 + lo) as byte)
+        i = i + 2
+    }
+    out
+}
+
+fn v2_same(a: List[byte], b: List[byte]) -> bool {
+    if a.len != b.len { return false }
+    var i = 0
+    while i < a.len {
+        if a[i] != b[i] { return false }
+        i = i + 1
+    }
+    true
+}
+
+// A row's line: "" passes, anything else is why it failed.
+fn v2_report(name: str, why: str) -> int {
+    if why.len == 0 {
+        print("PASS proto-v2-{name}")
+        return 0
+    }
+    print("FAIL proto-v2-{name} {why}")
+    1
+}
+
+// The first failure kept: `so_far` if it failed, else whether `got` is `want`.
+fn v2_want(so_far: str, name: str, got: int, want: int) -> str {
+    if so_far.len > 0 { return so_far }
+    if got == want { return "" }
+    "{name}: {proto.refusal(got)}, expected {proto.refusal(want)}"
+}
+
+fn v2_subscribe() -> List[byte] {
+    proto.subscribe_payload(5, 48, "work", true)
+}
+
+fn v2_title() -> List[byte] {
+    proto.event_payload(5, 1, 1, 2, 3, 0, 0, "vim".bytes())
+}
+
+fn v2_attached() -> List[byte] {
+    proto.event_payload(9, 1, 1, 0, 0, 4, 80 * 65536 + 24, List[byte]())
+}
+
+fn v2_lost() -> List[byte] {
+    proto.event_payload(11, 1, 0, 0, 0, 0, 2, List[byte]())
+}
+
+// A WELCOME at `version`: version 2's carries the kinds 1 to 11.
+fn v2_welcome_at(version: int) -> List[byte] {
+    var b = List[byte]()
+    proto.put(mut b, version, 2)
+    proto.put(mut b, 1, 4)
+    proto.put(mut b, 123, 4)
+    proto.put_text(mut b, "default")
+    proto.put_text(mut b, "0.1")
+    if version == 2 { proto.put(mut b, 2047, 4) }
+    b
+}
+
+fn v2_welcome() -> List[byte] {
+    v2_welcome_at(2)
+}
+
+fn v2_welcome_v1() -> List[byte] {
+    v2_welcome_at(1)
+}
+
+// A HELLO naming versions `minimum` to `maximum` and a role; an attach is
+// 80x24, the other roles 0x0.
+fn v2_hello(minimum: int, maximum: int, role: int) -> List[byte] {
+    var b = List[byte]()
+    for c in "WRN\0".bytes() { (mut b).push(c) }
+    proto.put(mut b, minimum, 2)
+    proto.put(mut b, maximum, 2)
+    proto.put(mut b, role, 1)
+    var cols = 0
+    var rows = 0
+    if role == 1 {
+        cols = 80
+        rows = 24
+    }
+    proto.put(mut b, cols, 2)
+    proto.put(mut b, rows, 2)
+    proto.put(mut b, 0, 1)
+    proto.put(mut b, 0, 4)
+    proto.put_text(mut b, "")
+    proto.put_text(mut b, "")
+    proto.put(mut b, 0, 1)
+    proto.put_text(mut b, "/")
+    proto.put(mut b, 0, 2)
+    b
+}
+
+// How many `what` values a kind has (the document's table).
+fn v2_whats(kind: int) -> int {
+    if kind == 1 || kind == 3 { return 3 }
+    if kind == 2 { return 4 }
+    if kind == 9 { return 2 }
+    1
+}
+
+// An EVENT the document's table allows, for each kind and what.
+fn v2_valid_event(kind: int, what: int) -> List[byte] {
+    var session = 1
+    var tab = 2
+    var pane = 3
+    var client = 0
+    var value = 0
+    var text = List[byte]()
+    if kind == 1 || kind == 9 {
+        tab = 0
+        pane = 0
+    }
+    if kind == 2 || kind == 8 || kind == 10 { pane = 0 }
+    if kind == 11 {
+        session = 0
+        tab = 0
+        pane = 0
+        value = 1
+    }
+    if kind == 9 {
+        client = 7
+        if what == 1 { value = 20 * 65536 + 6 }
+    }
+    if kind == 3 && what == 3 { value = 9 }
+    if kind == 2 && what != 3 { value = 1 }
+    if kind == 6 { value = 3 }
+    if kind == 7 { value = 4 }
+    if kind == 1 || kind == 2 || kind == 5 || kind == 6 { text = "work".bytes() }
+    proto.event_payload(kind, what, session, tab, pane, client, value, text)
+}
+
+// An EVENT's verdict, its fields given.
+fn v2_ev(kind: int, what: int, session: int, tab: int, pane: int, client: int, value: int, text: str) -> int {
+    proto.validate_in(2, 138, proto.event_payload(kind, what, session, tab, pane, client, value, text.bytes()))
+}
+
+fn v2_golden(kind: int, body: List[byte], hex: str) -> str {
+    let want = v2_hex(hex)
+    let got = proto.encode_in(2, kind, 0, body)
+    if got.code != 0 { return "type {kind}: encode refused it ({proto.refusal(got.code)})" }
+    if !v2_same(got.bytes, want) { return "type {kind}: the encoded bytes are not the document's" }
+    let d = proto.decode_in(2, want)
+    if d.code != 0 || d.kind != kind || !v2_same(d.bytes, body) { return "type {kind}: the document's bytes do not decode back" }
+    ""
+}
+
+// The bytes computed from the document's tables alone.
+fn v2_goldens() -> str {
+    var why = v2_golden(13, v2_subscribe(), "0f0000000d0005000000300000000400776f726b01")
+    if why.len == 0 {
+        why = v2_golden(138, v2_title(), "1d0000008a00050101000000020000000300000000000000000000000300000076696d")
+    }
+    if why.len == 0 {
+        why = v2_golden(138, v2_attached(), "1a0000008a000901010000000000000000000000040000001800500000000000")
+    }
+    if why.len == 0 {
+        why = v2_golden(138, v2_lost(), "1a0000008a000b01000000000000000000000000000000000200000000000000")
+    }
+    if why.len == 0 {
+        why = v2_golden(129, v2_welcome(), "1c00000081000200010000007b000000070064656661756c740300302e31ff070000")
+    }
+    if why.len == 0 {
+        why = v2_golden(1, v2_hello(2, 2, 3), "1c000000010057524e000200020003000000000000000000000000000001002f0000")
+    }
+    why
+}
+
+fn v2_trip(kind: int, body: List[byte]) -> str {
+    let code = proto.validate_in(2, kind, body)
+    if code != 0 { return "type {kind}: refused ({proto.refusal(code)})" }
+    let e = proto.encode_in(2, kind, 0, body)
+    if e.code != 0 { return "type {kind}: not encoded" }
+    let d = proto.decode_in(2, e.bytes)
+    if d.code != 0 || d.kind != kind || d.flags != 0 || d.used != e.bytes.len || !v2_same(d.bytes, body) {
+        return "type {kind}: the round trip differs"
+    }
+    var n = 0
+    while n < e.bytes.len {
+        var prefix = List[byte]()
+        var i = 0
+        while i < n {
+            (mut prefix).push(e.bytes[i])
+            i = i + 1
+        }
+        if proto.decode_in(2, prefix).code != proto.SHORT { return "type {kind}: a {n}-byte prefix is not short" }
+        n = n + 1
+    }
+    var a = proto.assembly_in(2)
+    if proto.append(mut a, kind, 0, body) != 0 || !a.complete { return "type {kind}: a version 2 assembly refused it" }
+    ""
+}
+
+fn v2_roundtrips() -> str {
+    var why = v2_trip(13, v2_subscribe())
+    if why.len == 0 { why = v2_trip(138, v2_title()) }
+    if why.len == 0 { why = v2_trip(138, v2_attached()) }
+    if why.len == 0 { why = v2_trip(138, v2_lost()) }
+    if why.len == 0 { why = v2_trip(129, v2_welcome()) }
+    if why.len == 0 { why = v2_trip(1, v2_hello(2, 2, 3)) }
+    if why.len == 0 { why = v2_trip(1, v2_hello(1, 2, 1)) }
+    if why.len > 0 { return why }
+    let s = proto.read_subscribe(v2_subscribe())
+    if s.code != 0 || s.id != 5 || s.kinds != 48 || s.target != "work" || !s.initial { return "SUBSCRIBE read back" }
+    let t = proto.read_event(v2_title())
+    if t.code != 0 || t.kind != 5 || t.what != 1 || t.session != 1 || t.tab != 2 || t.pane != 3 || t.client != 0 ||
+        t.number != 0 || !v2_same(t.text, "vim".bytes()) {
+        return "a title EVENT read back"
+    }
+    let c = proto.read_event(v2_attached())
+    if c.code != 0 || c.client != 4 || c.number / 65536 != 80 || c.number % 65536 != 24 { return "a client EVENT read back" }
+    let listed = proto.welcome_events(v2_welcome())
+    if listed != 2047 { return "WELCOME's kinds read back as {listed}" }
+    // Every kind and what the table allows, and none past it.
+    var kind = 1
+    while kind <= 11 {
+        let name = proto.event_name(kind)
+        var what = 1
+        while what <= v2_whats(kind) {
+            let e = proto.read_event(v2_valid_event(kind, what))
+            if e.code != 0 { return "{name} what {what}: refused ({proto.refusal(e.code)})" }
+            if e.kind != kind || e.what != what { return "{name} what {what}: read back as {e.kind}/{e.what}" }
+            what = what + 1
+        }
+        let past = proto.read_event(v2_valid_event(kind, what)).code
+        if past != proto.MALFORMED { return "{name} what {what}: {proto.refusal(past)}, expected malformed" }
+        kind = kind + 1
+    }
+    ""
+}
+
+fn v2_refusals() -> str {
+    var why = v2_want("", "kind 0", v2_ev(0, 1, 1, 0, 0, 0, 0, ""), proto.MALFORMED)
+    why = v2_want(why, "kind 12", v2_ev(12, 1, 1, 0, 0, 0, 0, ""), proto.MALFORMED)
+    why = v2_want(why, "what 0", v2_ev(1, 0, 1, 0, 0, 0, 0, "s"), proto.MALFORMED)
+    why = v2_want(why, "a session's what 4", v2_ev(1, 4, 1, 0, 0, 0, 0, "s"), proto.MALFORMED)
+    why = v2_want(why, "a title without its tab", v2_ev(5, 1, 1, 0, 3, 0, 0, "t"), proto.MALFORMED)
+    why = v2_want(why, "a session naming a pane", v2_ev(1, 1, 1, 0, 3, 0, 0, "s"), proto.MALFORMED)
+    why = v2_want(why, "lost naming a session", v2_ev(11, 1, 1, 0, 0, 0, 1, ""), proto.MALFORMED)
+    why = v2_want(why, "a focus with text", v2_ev(4, 1, 1, 2, 3, 0, 0, "x"), proto.MALFORMED)
+    why = v2_want(why, "a focus with a number", v2_ev(4, 1, 1, 2, 3, 0, 1, ""), proto.MALFORMED)
+    why = v2_want(why, "a cwd learnt from source 0", v2_ev(6, 1, 1, 2, 3, 0, 0, "/"), proto.MALFORMED)
+    why = v2_want(why, "a cwd learnt from source 4", v2_ev(6, 1, 1, 2, 3, 0, 4, "/"), proto.MALFORMED)
+    why = v2_want(why, "a bell of no rings", v2_ev(7, 1, 1, 2, 3, 0, 0, ""), proto.MALFORMED)
+    why = v2_want(why, "lost of nothing", v2_ev(11, 1, 0, 0, 0, 0, 0, ""), proto.MALFORMED)
+    why = v2_want(why, "attached at 0x0", v2_ev(9, 1, 1, 0, 0, 7, 0, ""), proto.MALFORMED)
+    why = v2_want(why, "attached past the area", v2_ev(9, 1, 1, 0, 0, 7, 1000 * 65536 + 1000, ""), proto.MALFORMED)
+    why = v2_want(why, "detached with a size", v2_ev(9, 2, 1, 0, 0, 7, 5, ""), proto.MALFORMED)
+    why = v2_want(why, "a client event without its client", v2_ev(9, 2, 1, 0, 0, 0, 0, ""), proto.MALFORMED)
+    why = v2_want(why, "a closed pane with a status", v2_ev(3, 2, 1, 2, 3, 0, 5, ""), proto.MALFORMED)
+    // A text of 4,097 bytes: its length field raised, the bytes appended.
+    var big = proto.event_payload(5, 1, 1, 2, 3, 0, 0, List[byte]())
+    big[22] = 1 as byte
+    big[23] = 16 as byte
+    var i = 0
+    while i < 4097 {
+        (mut big).push(120 as byte)
+        i = i + 1
+    }
+    why = v2_want(why, "a text of 4,097 bytes", proto.validate_in(2, 138, big), proto.LIMIT)
+    var cut = v2_title()
+    var clipped = List[byte]()
+    i = 0
+    while i < cut.len - 1 {
+        (mut clipped).push(cut[i])
+        i = i + 1
+    }
+    why = v2_want(why, "a text cut short", proto.validate_in(2, 138, clipped), proto.MALFORMED)
+    (mut cut).push(0 as byte)
+    why = v2_want(why, "a trailing byte", proto.validate_in(2, 138, cut), proto.MALFORMED)
+    why = v2_want(why, "a SUBSCRIBE of id 0", proto.validate_in(2, 13, proto.subscribe_payload(0, 48, "", false)), proto.MALFORMED)
+    why = v2_want(why, "a SUBSCRIBE of no kinds", proto.validate_in(2, 13, proto.subscribe_payload(5, 0, "", false)), proto.MALFORMED)
+    var options = proto.subscribe_payload(5, 48, "", false)
+    options[options.len - 1] = 2 as byte
+    why = v2_want(why, "a SUBSCRIBE with option bit 1", proto.validate_in(2, 13, options), proto.MALFORMED)
+    why = v2_want(why, "a target holding NUL", proto.validate_in(2, 13, proto.subscribe_payload(5, 48, "a\0b", false)), proto.MALFORMED)
+    var bad = List[byte]()
+    proto.put(mut bad, 5, 4)
+    proto.put(mut bad, 48, 4)
+    proto.put(mut bad, 2, 2)
+    (mut bad).push(0xc0 as byte)
+    (mut bad).push(0x80 as byte)
+    proto.put(mut bad, 0, 1)
+    why = v2_want(why, "a target that is not UTF-8", proto.validate_in(2, 13, bad), proto.UTF8)
+    // A kind this codec does not know is the server's to refuse, by name.
+    why = v2_want(why, "kind 32 asked for", proto.validate_in(2, 13, proto.subscribe_payload(5, 2147483648, "", false)), 0)
+    why = v2_want(why, "an EVENT marked MORE", proto.encode_in(2, 138, 1, v2_title()).code, proto.RESERVED)
+    why = v2_want(why, "a SUBSCRIBE marked MORE", proto.encode_in(2, 13, 1, v2_subscribe()).code, proto.RESERVED)
+    why
+}
+
+// The plant's row: a watch HELLO needs proto_min 2.
+fn v2_watch_needs_v2() -> str {
+    var why = v2_want("", "a watch HELLO of versions 2 to 2", proto.validate_in(2, 1, v2_hello(2, 2, 3)), 0)
+    why = v2_want(why, "a watch HELLO of versions 1 to 2", proto.validate_in(2, 1, v2_hello(1, 2, 3)), proto.MALFORMED)
+    why = v2_want(why, "a watch HELLO read by version 1", proto.validate_in(1, 1, v2_hello(2, 2, 3)), proto.MALFORMED)
+    why = v2_want(why, "a role 4 HELLO", proto.validate_in(2, 1, v2_hello(2, 2, 4)), proto.MALFORMED)
+    why
+}
+
+fn v2_v1_unchanged() -> str {
+    var why = v2_want("", "SUBSCRIBE read as version 1", proto.validate(13, v2_subscribe()), proto.UNKNOWN)
+    why = v2_want(why, "EVENT read as version 1", proto.validate(138, v2_title()), proto.UNKNOWN)
+    why = v2_want(why, "SUBSCRIBE at version 1", proto.validate_in(1, 13, v2_subscribe()), proto.UNKNOWN)
+    let frame = v2_hex("1d0000008a00050101000000020000000300000000000000000000000300000076696d")
+    why = v2_want(why, "an EVENT frame decoded as version 1", proto.decode(frame).code, proto.UNKNOWN)
+    why = v2_want(why, "an EVENT frame decoded at version 1", proto.decode_in(1, frame).code, proto.UNKNOWN)
+    why = v2_want(why, "an EVENT frame decoded at version 3", proto.decode_in(3, frame).code, proto.UNKNOWN)
+    why = v2_want(why, "version 1's WELCOME at version 1", proto.validate_in(1, 129, v2_welcome_v1()), 0)
+    why = v2_want(why, "version 1's WELCOME at version 2", proto.validate_in(2, 129, v2_welcome_v1()), proto.MALFORMED)
+    why = v2_want(why, "version 2's WELCOME as version 1", proto.validate(129, v2_welcome()), proto.MALFORMED)
+    let w = v2_welcome()
+    var cut = List[byte]()
+    var i = 0
+    while i < w.len - 4 {
+        (mut cut).push(w[i])
+        i = i + 1
+    }
+    why = v2_want(why, "version 2's WELCOME without its kinds", proto.validate_in(2, 129, cut), proto.MALFORMED)
+    var a = proto.assembly()
+    why = v2_want(why, "an EVENT in a version 1 assembly", proto.append(mut a, 138, 0, v2_title()), proto.UNKNOWN)
+    if why.len == 0 && proto.welcome_events(v2_welcome_v1()) != 0 - 1 { why = "version 1's WELCOME lists kinds" }
+    why
+}
+
+fn v2_meet(name: str, low: int, high: int, hello: List[byte], code: int, version: int) -> str {
+    let n = proto.negotiate(low, high, hello)
+    if n.code == code && n.version == version { return "" }
+    "{name}: {proto.refusal(n.code)} at version {n.version}, expected {proto.refusal(code)} at version {version}"
+}
+
+// Versions 1 and 2 meeting, both ways: what the server chooses or does,
+// then what each side reads back.
+fn v2_meeting() -> str {
+    var why = v2_meet("a version 1 client, a version 1 server", 1, 1, v2_hello(1, 1, 1), 0, 1)
+    if why.len == 0 { why = v2_meet("a version 1 client, a version 2 server", 1, 2, v2_hello(1, 1, 1), 0, 1) }
+    if why.len == 0 { why = v2_meet("a version 2 command, a version 1 server", 1, 1, v2_hello(1, 2, 2), 0, 1) }
+    if why.len == 0 { why = v2_meet("a version 2 command, a version 2 server", 1, 2, v2_hello(1, 2, 2), 0, 2) }
+    if why.len == 0 { why = v2_meet("a watch, a version 1 server", 1, 1, v2_hello(2, 2, 3), proto.VERSION, 0) }
+    if why.len == 0 { why = v2_meet("a watch, a version 2 server", 1, 2, v2_hello(2, 2, 3), 0, 2) }
+    if why.len == 0 { why = v2_meet("a watch from version 1, a version 1 server", 1, 1, v2_hello(1, 2, 3), proto.MALFORMED, 0) }
+    if why.len == 0 { why = v2_meet("a client of versions 3 to 4", 1, 2, v2_hello(3, 4, 1), proto.VERSION, 0) }
+    if why.len == 0 { why = v2_meet("a short prefix", 1, 2, v2_hex("57524e000100"), proto.SHORT, 0) }
+    if why.len == 0 { why = v2_meet("bad magic", 1, 2, v2_hex("57525800010001000100"), proto.MALFORMED, 0) }
+    var refuse = List[byte]()
+    proto.put(mut refuse, 1, 2)
+    proto.put_text(mut refuse, "no common protocol version")
+    why = v2_want(why, "REFUSE version read by a version 2 client", proto.validate_in(2, 130, refuse), 0)
+    why = v2_want(why, "REFUSE version read by a version 1 client", proto.validate(130, refuse), 0)
+    why = v2_want(why, "a version 2 server's WELCOME at version 2", proto.validate_in(2, 129, v2_welcome()), 0)
+    if why.len == 0 {
+        if proto.choose(1, 2, 1, 1) != 1 || proto.choose(1, 2, 2, 5) != 2 || proto.choose(1, 1, 2, 2) != 0 ||
+            proto.choose(2, 2, 1, 1) != 0 {
+            why = "choose's edges"
+        }
+    }
+    why
+}
+
+fn v2_names() -> str {
+    let want = "session tab pane focus title cwd bell activity client layout lost".split(" ")
+    var k = 1
+    while k <= 11 {
+        if proto.event_name(k) != want[k - 1] { return "kind {k} is named '{proto.event_name(k)}'" }
+        k = k + 1
+    }
+    if proto.event_name(0) != "" || proto.event_name(12) != "" { return "a kind past the table has a name" }
+    if proto.EVENT_KINDS != 11 || proto.VERSION_MAX != 2 { return "EVENT_KINDS {proto.EVENT_KINDS}, VERSION_MAX {proto.VERSION_MAX}" }
+    ""
+}
+
+/// Every version 2 row; answers how many failed.
+pub fn v2_rows() -> int {
+    var failed = 0
+    failed = failed + v2_report("goldens", v2_goldens())
+    failed = failed + v2_report("roundtrips", v2_roundtrips())
+    failed = failed + v2_report("refusals", v2_refusals())
+    failed = failed + v2_report("watch-needs-v2", v2_watch_needs_v2())
+    failed = failed + v2_report("v1-unchanged", v2_v1_unchanged())
+    failed = failed + v2_report("meeting", v2_meeting())
+    failed = failed + v2_report("event-names", v2_names())
+    print("PROTO-V2-ROWS rows=7 failed={failed}")
+    failed
+}

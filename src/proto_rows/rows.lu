@@ -441,7 +441,8 @@ fn test_connection_transitions() {
     print("PASS server-connection-transition-model rows={cases} invalid=2")
 }
 
-/// Full native rows, including large images and every stalled write offset.
+/// Full native rows, including large images and every stalled write offset;
+/// answers how many of version 2's rows failed (version 1's assert).
 pub fn all() -> int {
     test_version_before_suffix()
     test_connection_transitions()
@@ -453,11 +454,12 @@ pub fn all() -> int {
     test_all_golden_vectors()
     test_partial_write_model()
     test_full_socket_queue()
-    0
+    v2_rows()
 }
 
 /// Compact checked/lupin rows: all message goldens, refusals, wide coverage,
-/// all short fragment splits and the stale-ACK model; no large cost loops.
+/// all short fragment splits, the stale-ACK model and version 2's rows; no
+/// large cost loops. Answers how many of version 2's rows failed.
 pub fn compact() -> int {
     test_version_before_suffix()
     test_connection_transitions()
@@ -465,5 +467,5 @@ pub fn compact() -> int {
     test_wide_and_coverage()
     test_fragment_and_ack_model()
     test_all_golden_vectors()
-    0
+    v2_rows()
 }
