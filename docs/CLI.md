@@ -273,15 +273,22 @@ is printed after it. This prints a session's focused pane's title each time it c
 ```sh
 #!/bin/sh
 # warren-titlebar: print session work's focused pane's title whenever it changes.
+# It exits as warren subscribe does (0 when work or the server ends), its reason on standard error.
 focused= seen=
-warren subscribe -t work --initial focus title | while read -r kind id session value; do
+{ warren subscribe -t work --initial focus title; echo "exit $?"; } | while read -r kind id session value; do
     case $kind in
     focus) focused=$id; [ -n "$seen" ] && warren get -t "$id" title ;;
     title) [ "$id" = "$focused" ] && printf '%s\n' "$value" ;;
     ready) seen=1; [ -n "$focused" ] && warren get -t "$focused" title ;;
+    exit) exit "$id" ;;
     esac
 done
 ```
+
+A pipeline's status is its last command's, here the loop's, unless the shell has `set -o pipefail`, which not
+every `sh` does; so the script sends `subscribe`'s status down the pipe as a last line of its own, `exit N`, which the loop exits with.
+`subscribe` has already said why on standard error. (A script that keeps the pipeline's own status exits 0 when
+`subscribe` could not start.)
 
 Only the server's own user may subscribe, as for every verb: another user's process, root among them, is closed
 before anything it sent is read.

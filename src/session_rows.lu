@@ -6671,16 +6671,28 @@ fn row_get_fields(mut r: Rig) -> str {
 
 // docs/examples/warren-titlebar, run as it is: the file is CLI.md's block
 // byte for byte, and under /bin/sh with the built warren first on PATH it
-// prints session work's focused pane's title at the start, at a title
-// change, at a focus change (the new pane's title, read by `get`) and at
-// the new pane's title change, and nothing for an unfocused pane's title;
-// it ends when work ends.
+// exits as `warren subscribe` does: 3 with no server, warren's reason on
+// standard error; with one, it prints session work's focused pane's title
+// at the start, at a title change, at a focus change (the new pane's title,
+// read by `get`) and at the new pane's title change, and nothing for an
+// unfocused pane's title; it ends, 0, when work ends.
 fn row_titlebar_example(mut r: Rig) -> str {
     let root = repo_root()
     let script = root + "/docs/examples/warren-titlebar"
     let text = fs.read_text(script) else |e| { return "the example: {e}" }
     let doc = fs.read_text(root + "/docs/CLI.md") else |e| { return "CLI.md: {e}" }
     if !doc.contains("```sh\n" + text + "```\n") { return "CLI.md's block is not docs/examples/warren-titlebar, byte for byte" }
+    if !client_env(r) { return "env" }
+    let old_path = env.get("PATH") else "/usr/bin:/bin"
+    let dir = fs.parent(r.warren) else "."
+    env.set("PATH", dir + ":" + old_path) else { return "env" }
+    var n = sub_start(r, "bar-none", "/bin/sh", [script], false)
+    env.set("PATH", old_path) else { return "env" }
+    let none = sub_check(mut n, "no server", 3, "warren: no server is running\n")
+    let printed = file_text(n.out)
+    sub_end(mut n)
+    if none.len > 0 { return none }
+    if printed.len > 0 { return "no server: it printed{joined(printed.lines())}" }
     let why = start_server(mut r, self_path() + " --title-lines")
     if why.len > 0 { return why }
     var spare = attach(r, 80, 24, "spare", 1) else |e| { return "dial-{e}" }
@@ -6692,8 +6704,6 @@ fn row_titlebar_example(mut r: Rig) -> str {
     if t1.len > 0 { return t1 }
     let u1 = until_title(r, "p2", "one")
     if u1.len > 0 { return u1 }
-    let old_path = env.get("PATH") else "/usr/bin:/bin"
-    let dir = fs.parent(r.warren) else "."
     env.set("PATH", dir + ":" + old_path) else { return "env" }
     var s = sub_start(r, "bar", "/bin/sh", [script], false)
     env.set("PATH", old_path) else { return "env" }
