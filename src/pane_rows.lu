@@ -5739,9 +5739,24 @@ fn flood_held(name: str, f: FloodFlat) -> str {
 
 // A watcher subscribed to every kind that never reads, beside the flood, with
 // no client attached so that nothing but the watcher is owed what the pane
-// does: the server stays flat (flood_held).
+// does: the server stays flat (flood_held), and the same flood with no watcher
+// beside it (the unwatched control) moves the server's live bytes from 1,000 to
+// 100,000 titles by exactly as much: what the server takes once in that
+// stretch is its own, not the watcher's.
 fn row_watcher_never_reads_flat(mut r: Rig) -> str {
-    flood_held("watcher-never-reads-flat", flood_flat(mut r, true))
+    let watched = flood_flat(mut r, true)
+    let held = flood_held("watcher-never-reads-flat", watched)
+    if held.len > 0 { return held }
+    let unwatched = flood_flat(mut r, false)
+    let control = flood_held("flood-flat-unwatched", unwatched)
+    if control.len > 0 { return "the unwatched control: " + control }
+    let with = watched.live[1] - watched.live[0]
+    let without = unwatched.live[1] - unwatched.live[0]
+    print("MEASURE watcher-never-reads-flat first-to-100000 watched={with} unwatched={without}")
+    if with != without {
+        return "live bytes from 1,000 to 100,000 titles: {with} more with a watcher, {without} more without"
+    }
+    ""
 }
 
 // The same flood with no watcher: the control that says which of the
