@@ -16,6 +16,7 @@ pub fn usage() -> int {
     io.write_err_line("       warren kill-server | list-sessions | ls | list --json")
     io.write_err_line("       warren VERB [-t TARGET] [ARGUMENT...]  a command line verb on a pane (docs/CLI.md)")
     io.write_err_line("       warren subscribe [-t TARGET] [--initial] [--json] KIND...  the server's events, one a line")
+    io.write_err_line("       warren get [-t TARGET] FIELD...  a pane's fields, one a line")
     io.write_err_line("       warren server              run a server in the foreground")
     io.write_err_line("       warren modules")
     io.write_err_line("       warren vt-dump [--cols N --rows N] [--history-bytes N] [--replay] [FILE|-]")
