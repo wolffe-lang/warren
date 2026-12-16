@@ -5384,6 +5384,71 @@ fn row_watcher_projection(mut r: Rig) -> str {
     ""
 }
 
+// Type `text`, then Enter, into pane `pane` (send-keys): "" or why not.
+fn typed(r: Rig, pane: str, text: str) -> str {
+    var w = split_words("send-keys -t " + pane + " -l")
+    (mut w).push(text)
+    let a = ask_words(r, w, "")
+    if a.status != 0 { return "send-keys -l to {pane}: {a.status} '{a.err.trim()}'" }
+    let e = ask(r, "send-keys -t " + pane + " Enter", "")
+    if e.status != 0 { return "send-keys Enter to {pane}: {e.status} '{e.err.trim()}'" }
+    ""
+}
+
+// A pane slot is reused (tests/vt/reuse-fields.table): a pane that set a
+// title and rang closes, and the next pane takes its slot. The new pane's
+// program sets no title, so no title event names it, and none is in a new
+// watcher's initial state; its one ring is a bell event numbered 1.
+fn row_watch_reused_slot(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_text(mut a, "$", 5000) { return "no prompt" }
+    var w = watch_dial(r, 2) else |e| { return "dial-{e}" }
+    // Kinds pane (3), title (5) and bell (7).
+    let sub = subscribed(mut w, 4 | 16 | 64)
+    if sub.len > 0 { return sub }
+    let s2 = ask(r, "split-right -t work", "")
+    if s2.out != "p2\n" { return "split-right printed '{s2.out.trim()}' ({s2.status})" }
+    let t2 = typed(r, "p2", "printf '\\033]2;old\\007\\007\\007'")
+    if t2.len > 0 { return t2 }
+    let old = lines_until(mut w, "bell:1 ", " p2 ", 5000)
+    let m1 = missing(old, "title:1 ", " p2 c0 n0 old", "p2's title")
+    if m1.len > 0 { return m1 }
+    let cl = ask(r, "close-pane -t p2", "")
+    if cl.status != 0 { return "close-pane: {cl.status} {cl.err.trim()}" }
+    let gone = lines_until(mut w, "pane:2 ", " p2 ", 3000)
+    let m2 = missing(gone, "pane:2 ", " p2 ", "close-pane")
+    if m2.len > 0 { return m2 }
+    // The first free slot is p2's: p3 takes it.
+    let s3 = ask(r, "split-right -t work", "")
+    if s3.out != "p3\n" { return "the second split-right printed '{s3.out.trim()}' ({s3.status})" }
+    let made = lines_until(mut w, "pane:1 ", " p3 ", 3000)
+    let m3 = missing(made, "pane:1 ", " p3 ", "the second split-right")
+    if m3.len > 0 { return m3 }
+    let more = lines_quiet(mut w, 500)
+    if has_line(made, "title:1 ", " p3 ") || has_line(more, "title:1 ", " p3 ") {
+        return "a title event for p3, whose program set none:{joined(made)}{joined(more)}"
+    }
+    var w2 = watch_dial(r, 2) else |e| { return "dial-{e}" }
+    let ok = watch_ok(mut w2)
+    if ok.len > 0 { return "the second watcher: " + ok }
+    let _s = client.send(w2, proto.MSG_SUBSCRIBE, proto.subscribe_payload(1, 16, "", true))
+    let initial = until_reply(mut w2, 3000)
+    if has_line(initial, "title:1 ", "") { return "a title in the initial state, though no program set one:{joined(initial)}" }
+    let t3 = typed(r, "p3", "printf '\\007'")
+    if t3.len > 0 { return t3 }
+    let rang = lines_until(mut w, "bell:1 ", " p3 ", 5000)
+    let m4 = missing(rang, "bell:1 ", " p3 c0 n1 ", "p3's one ring")
+    if m4.len > 0 { return m4 }
+    client.hang_up(mut w2)
+    client.hang_up(mut w)
+    client.hang_up(mut a)
+    let st = stop_server(mut r)
+    if st != 0 { return "server exit {st}" }
+    ""
+}
+
 fn run_row(warren: str, name: str) -> str {
     var r = rig(warren, name)
     fresh_state(name)
@@ -5492,6 +5557,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "watch-kinds" { why = row_watch_kinds(mut r) }
     else if name == "watch-titles-coalesce" { why = row_watch_titles_coalesce(mut r) }
     else if name == "watcher-projection" { why = row_watcher_projection(mut r) }
+    else if name == "watch-reused-slot" { why = row_watch_reused_slot(mut r) }
     else if name == "runtime-dir-run-user" { why = row_runtime_dir_run_user(r) }
     else if name == "split-runs-command" { why = row_split_runs_command(mut r) }
     else if name == "split-prints-new-id" { why = row_split_prints_new_id(mut r) }
@@ -5523,7 +5589,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot".split(" ") {
         (mut x).push(n)
     }
     x
