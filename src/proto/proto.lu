@@ -1,5 +1,8 @@
 //! member: true
-//! Protocol v1's pure bounded codec. See docs/PROTOCOL.md.
+//! The protocol's pure bounded codec, versions 1 and 2. See docs/PROTOCOL.md.
+//! The unversioned entry points (validate, decode, encode, encode_part,
+//! assembly) read version 1; the `_in` forms take the version a connection
+//! chose.
 //! No I/O; frame bytes are not terminal escape sequences.
 
 /// More transport bytes are needed.
@@ -22,6 +25,42 @@ pub const FRAME_MAX: int = 16777216
 pub const REPLY_MAX: int = 8388608
 /// Maximum composed image area in cells.
 pub const GRID_MAX: int = 262144
+/// No version both sides name: the server answers REFUSE version (code 1).
+pub const VERSION: int = 7
+/// The newest version this codec reads (docs/PROTOCOL.md section 7).
+pub const VERSION_MAX: int = 2
+/// HELLO's role for a program that watches the server (version 2).
+pub const ROLE_WATCH: int = 3
+/// Version 2's client message SUBSCRIBE.
+pub const MSG_SUBSCRIBE: int = 13
+/// Version 2's server message EVENT.
+pub const MSG_EVENT: int = 138
+/// The most bytes an EVENT's text holds.
+pub const EVENT_TEXT_MAX: int = 4096
+/// Event kind 1: a session was created, renamed or ended.
+pub const EVENT_SESSION: int = 1
+/// Event kind 2: a tab was created, renamed, closed or selected.
+pub const EVENT_TAB: int = 2
+/// Event kind 3: a pane was created, closed, or ended by its program.
+pub const EVENT_PANE: int = 3
+/// Event kind 4: a session's focus moved to a pane.
+pub const EVENT_FOCUS: int = 4
+/// Event kind 5: a pane's title.
+pub const EVENT_TITLE: int = 5
+/// Event kind 6: a pane's working directory.
+pub const EVENT_CWD: int = 6
+/// Event kind 7: a pane rang the bell.
+pub const EVENT_BELL: int = 7
+/// Event kind 8: output in a tab that is not shown.
+pub const EVENT_ACTIVITY: int = 8
+/// Event kind 9: a client attached or detached.
+pub const EVENT_CLIENT: int = 9
+/// Event kind 10: a tab's tree or floats changed.
+pub const EVENT_LAYOUT: int = 10
+/// Event kind 11: records kept for the watcher were dropped.
+pub const EVENT_LOST: int = 11
+/// The highest event kind this codec knows; a mask's bit k-1 is kind k.
+pub const EVENT_KINDS: int = 11
 
 /// The milestone that implements this module.
 pub fn milestone() -> str { "W2" }
@@ -38,6 +77,7 @@ pub fn refusal(code: int) -> str {
         4 => "reserved-flags",
         5 => "malformed",
         6 => "utf8",
+        7 => "version",
         _ => "invalid-code",
     }
 }
@@ -62,6 +102,8 @@ fn bad(code: int) -> Result { result(code, 0, 0, 0, List[byte]()) }
 
 /// Whether a number is a v1 message type; total for any int.
 pub fn known(kind: int) -> bool { (kind >= 1 && kind <= 12) || (kind >= 129 && kind <= 137) }
+/// Whether a number is a message type of `version`; total for any ints.
+pub fn known_in(version: int, kind: int) -> bool { (version == 1 || version == 2) && known(kind) }
 fn fragmented(kind: int) -> bool { kind == 4 || kind == 131 || kind == 136 }
 
 /// Logical payload cap; unknown types get the physical bound but are refused.
@@ -72,8 +114,8 @@ pub fn cap(kind: int) -> int {
     PHYSICAL_MAX
 }
 
-fn header(kind: int, flags: int) -> int {
-    if !known(kind) { return UNKNOWN }
+fn header_in(version: int, kind: int, flags: int) -> int {
+    if !known_in(version, kind) { return UNKNOWN }
     if flags < 0 || flags > 1 || (flags == 1 && !fragmented(kind)) { return RESERVED }
     0
 }
@@ -272,7 +314,13 @@ fn frame(mut r: Reader) {
 /// Duplicate environment names and delta old-image pairing are stateful
 /// policy checks for the server/image applier, not this byte decoder.
 pub fn validate(kind: int, bytes: List[byte]) -> int {
-    if !known(kind) { return UNKNOWN }
+    validate_in(1, kind, bytes)
+}
+
+/// Validate ONE complete logical payload of `version` (docs/PROTOCOL.md
+/// section 7 for version 2): any other version knows no type.
+pub fn validate_in(version: int, kind: int, bytes: List[byte]) -> int {
+    if !known_in(version, kind) { return UNKNOWN }
     if bytes.len > cap(kind) { return LIMIT }
     var r = reader(bytes)
     if kind == 1 { hello(mut r) }
@@ -344,12 +392,17 @@ pub fn hello_version(bytes: List[byte]) -> Version {
 /// first negotiate HELLO's fixed prefix, then use append/validate for every
 /// complete logical message. A final fragment is not itself a payload.
 pub fn decode(bytes: List[byte]) -> Result {
+    decode_in(1, bytes)
+}
+
+/// As decode, for a connection that chose `version`.
+pub fn decode_in(version: int, bytes: List[byte]) -> Result {
     if bytes.len < 6 { return bad(SHORT) }
     let n = (bytes[0] as int) + (bytes[1] as int) * 256 + (bytes[2] as int) * 65536 + (bytes[3] as int) * 16777216
     let kind = bytes[4] as int
     let flags = bytes[5] as int
     if n > PHYSICAL_MAX { return bad(LIMIT) }
-    let code = header(kind, flags)
+    let code = header_in(version, kind, flags)
     if code != 0 { return bad(code) }
     if n > cap(kind) { return bad(LIMIT) }
     if flags == 1 && n == 0 { return bad(MALFORMED) }
@@ -364,19 +417,29 @@ pub fn decode(bytes: List[byte]) -> Result {
 /// fragment. A final continuation fragment must use encode_part; encode
 /// validates a complete logical payload even for fragmented message types.
 pub fn encode(kind: int, flags: int, bytes: List[byte]) -> Result {
-    let h = header(kind, flags)
+    encode_in(1, kind, flags, bytes)
+}
+
+/// As encode, for a connection that chose `version`.
+pub fn encode_in(version: int, kind: int, flags: int, bytes: List[byte]) -> Result {
+    let h = header_in(version, kind, flags)
     if h != 0 { return bad(h) }
     if flags == 0 {
-        let code = validate(kind, bytes)
+        let code = validate_in(version, kind, bytes)
         if code != 0 { return bad(code) }
     }
-    encode_part(kind, flags, bytes)
+    encode_part_in(version, kind, flags, bytes)
 }
 
 /// Frame a raw fragment; validate the whole message before fragmenting it.
 /// No complete-payload check is possible here. Header and length checks hold.
 pub fn encode_part(kind: int, flags: int, bytes: List[byte]) -> Result {
-    let code = header(kind, flags)
+    encode_part_in(1, kind, flags, bytes)
+}
+
+/// As encode_part, for a connection that chose `version`.
+pub fn encode_part_in(version: int, kind: int, flags: int, bytes: List[byte]) -> Result {
+    let code = header_in(version, kind, flags)
     if code != 0 { return bad(code) }
     if bytes.len > PHYSICAL_MAX || bytes.len > cap(kind) { return bad(LIMIT) }
     if flags == 1 && bytes.len == 0 { return bad(MALFORMED) }
@@ -389,15 +452,20 @@ pub fn encode_part(kind: int, flags: int, bytes: List[byte]) -> Result {
 }
 
 /// A bounded logical-message assembly; fields are codec-owned bookkeeping.
-pub struct Assembly { kind: int, bytes: List[byte], complete: bool, code: int }
-/// Start a new message with no retained payload.
-pub fn assembly() -> Assembly { Assembly { kind: 0, bytes: List[byte](), complete: false, code: 0 } }
+/// `version` is the version its connection chose.
+pub struct Assembly { kind: int, bytes: List[byte], complete: bool, code: int, version: int }
+/// Start a new version 1 message with no retained payload.
+pub fn assembly() -> Assembly { assembly_in(1) }
+/// Start a new message of `version` with no retained payload.
+pub fn assembly_in(version: int) -> Assembly {
+    Assembly { kind: 0, bytes: List[byte](), complete: false, code: 0, version: version }
+}
 
 /// Append a decoded physical payload. Errors are sticky. Consume the
 /// complete assembly, then construct a new one; never reuse an old image.
 pub fn append(mut s: Assembly, kind: int, flags: int, bytes: List[byte]) -> int {
     if s.code != 0 { return s.code }
-    let h = header(kind, flags)
+    let h = header_in(s.version, kind, flags)
     if h != 0 { s.code = h; return h }
     if s.complete || (s.kind != 0 && s.kind != kind) { s.code = MALFORMED; return s.code }
     if bytes.len > PHYSICAL_MAX || bytes.len > cap(kind) - s.bytes.len { s.code = LIMIT; return s.code }
@@ -405,7 +473,7 @@ pub fn append(mut s: Assembly, kind: int, flags: int, bytes: List[byte]) -> int 
     s.kind = kind
     for x in bytes { (mut s.bytes).push(x) }
     if flags == 0 {
-        s.code = validate(kind, s.bytes)
+        s.code = validate_in(s.version, kind, s.bytes)
         s.complete = s.code == 0
     }
     s.code
@@ -431,4 +499,146 @@ pub fn ack(mut s: AckState, seq: int) -> int {
     s.last_ack = seq
     s.pending = 0
     0
+}
+
+/// An event kind's name, as `warren subscribe` spells it; "" for none.
+pub fn event_name(kind: int) -> str {
+    match kind {
+        1 => "session",
+        2 => "tab",
+        3 => "pane",
+        4 => "focus",
+        5 => "title",
+        6 => "cwd",
+        7 => "bell",
+        8 => "activity",
+        9 => "client",
+        10 => "layout",
+        11 => "lost",
+        _ => "",
+    }
+}
+
+/// An EVENT's payload (docs/PROTOCOL.md section 7). A field out of its
+/// range is left out, as `put` leaves it, so the bytes are ones the decoder
+/// refuses; encode_in validates before framing.
+pub fn event_payload(kind: int, what: int, session: int, tab: int, pane: int, client: int, value: int,
+    body: List[byte]) -> List[byte] {
+    var b = List[byte]()
+    put(mut b, kind, 1)
+    put(mut b, what, 1)
+    put(mut b, session, 4)
+    put(mut b, tab, 4)
+    put(mut b, pane, 4)
+    put(mut b, client, 4)
+    put(mut b, value, 4)
+    if body.len <= EVENT_TEXT_MAX { put_bytes(mut b, body) }
+    b
+}
+
+/// An EVENT read back. `code` is 0 for a valid payload, else its refusal
+/// and every other field is zero or empty.
+pub struct EventRecord {
+    code: int,
+    kind: int,
+    what: int,
+    session: int,
+    tab: int,
+    pane: int,
+    client: int,
+    number: int,
+    text: List[byte],
+}
+
+/// Read an EVENT's payload, validating it first.
+pub fn read_event(bytes: List[byte]) -> EventRecord {
+    let code = validate_in(2, MSG_EVENT, bytes)
+    if code != 0 {
+        return EventRecord { code: code, kind: 0, what: 0, session: 0, tab: 0, pane: 0, client: 0, number: 0,
+            text: List[byte]() }
+    }
+    var r = reader(bytes)
+    let kind = number(mut r, 1)
+    let what = number(mut r, 1)
+    let session = number(mut r, 4)
+    let tab = number(mut r, 4)
+    let pane = number(mut r, 4)
+    let client = number(mut r, 4)
+    let n = number(mut r, 4)
+    let size = number(mut r, 4)
+    var got = List[byte]()
+    var i = 0
+    while i < size {
+        (mut got).push(bytes[r.at + i])
+        i = i + 1
+    }
+    EventRecord { code: 0, kind: kind, what: what, session: session, tab: tab, pane: pane, client: client,
+        number: n, text: got }
+}
+
+/// A SUBSCRIBE's payload: `initial` sets options bit 0.
+pub fn subscribe_payload(id: int, kinds: int, target: str, initial: bool) -> List[byte] {
+    var b = List[byte]()
+    put(mut b, id, 4)
+    put(mut b, kinds, 4)
+    put_text(mut b, target)
+    var options = 0
+    if initial { options = 1 }
+    put(mut b, options, 1)
+    b
+}
+
+/// A SUBSCRIBE read back. `code` is 0 for a valid payload, else its refusal
+/// and every other field is zero or empty.
+pub struct Subscription { code: int, id: int, kinds: int, target: str, initial: bool }
+
+/// Read a SUBSCRIBE's payload, validating it first.
+pub fn read_subscribe(bytes: List[byte]) -> Subscription {
+    let code = validate_in(2, MSG_SUBSCRIBE, bytes)
+    if code != 0 { return Subscription { code: code, id: 0, kinds: 0, target: "", initial: false } }
+    var r = reader(bytes)
+    let id = number(mut r, 4)
+    let kinds = number(mut r, 4)
+    let n = number(mut r, 2)
+    let target = str_from_utf8(bytes[r.at..r.at + n]) else ""
+    r.at = r.at + n
+    let options = number(mut r, 1)
+    Subscription { code: 0, id: id, kinds: kinds, target: target, initial: options == 1 }
+}
+
+/// The event kinds a version 2 WELCOME lists (bit k-1 for kind k), or -1
+/// when the payload is not a valid version 2 WELCOME.
+pub fn welcome_events(bytes: List[byte]) -> int {
+    if validate_in(2, 129, bytes) != 0 { return 0 - 1 }
+    let at = bytes.len - 4
+    (bytes[at] as int) + (bytes[at + 1] as int) * 256 + (bytes[at + 2] as int) * 65536 +
+        (bytes[at + 3] as int) * 16777216
+}
+
+/// The highest version in both ranges, `low` to `high` and `minimum` to
+/// `maximum`, or 0 when they do not meet.
+pub fn choose(low: int, high: int, minimum: int, maximum: int) -> int {
+    var top = high
+    if maximum < top { top = maximum }
+    var bottom = low
+    if minimum > bottom { bottom = minimum }
+    if top < bottom || top < 1 { return 0 }
+    top
+}
+
+/// What a server reading versions `low` to `high` does with a HELLO's
+/// payload: `code` 0 and the `version` it serves; VERSION when no version is
+/// common (it answers REFUSE version); otherwise the code that closes the
+/// connection silently, the permanent prefix's or the chosen version's.
+pub struct Negotiation { code: int, version: int }
+
+/// The server's side of a HELLO (docs/PROTOCOL.md sections 1 and 7), pure.
+pub fn negotiate(low: int, high: int, payload: List[byte]) -> Negotiation {
+    let v = hello_version(payload)
+    if v.code != 0 { return Negotiation { code: v.code, version: 0 } }
+    let chosen = choose(low, high, v.minimum, v.maximum)
+    if chosen == 0 { return Negotiation { code: VERSION, version: 0 } }
+    let code = validate_in(chosen, 1, payload)
+    if code != 0 { return Negotiation { code: code, version: 0 } }
+    Negotiation { code: 0, version: chosen }
 }
