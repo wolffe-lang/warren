@@ -5643,6 +5643,55 @@ fn row_watcher_live_bytes(mut r: Rig) -> str {
     ""
 }
 
+// What a watcher costs in resident size, on every host (/proc's VmRSS where
+// there is one, else /bin/ps): one 80x24 session running /bin/cat, then one
+// watcher and then eight, each subscribed to every kind with its initial
+// state read, the server read after a quiet second, three takes a stage.
+// Printed as ranges; no bound here: watcher-live-bytes holds what a watcher
+// keeps, and resident size moves with the allocator's pages.
+fn row_watcher_resident(mut r: Rig) -> str {
+    var takes = List[str]()
+    var turn = 0
+    while turn < 3 {
+        let why = start_server(mut r, "/bin/cat")
+        if why.len > 0 { return why }
+        let pid = server_pid(r)
+        var p = attach(r, 80, 24, "", 1) else |e| { return "dial-{e}" }
+        if !client.until_kind(mut p, 131, 5000) { return "no image" }
+        drain(mut p, 300)
+        time.sleep(time.millis(1000))
+        let r0 = resident_kb(r, pid)
+        var held = List[client.Peer]()
+        var r1 = 0 - 1
+        var i = 0
+        while i < 8 {
+            var w = watch_dial(r) else |e| { return "dial-{e}" }
+            let sub = watch_initial(mut w)
+            if sub.len > 0 { return "watcher {i + 1}: " + sub }
+            (mut held).push(w)
+            i += 1
+            if i == 1 {
+                time.sleep(time.millis(1000))
+                r1 = resident_kb(r, pid)
+            }
+        }
+        time.sleep(time.millis(1000))
+        let r8 = resident_kb(r, pid)
+        i = 0
+        while i < held.len {
+            client.hang_up(mut held[i])
+            i += 1
+        }
+        let end = finish(mut r, mut p)
+        if end.len > 0 { return end }
+        if r0 < 1 || r1 < 1 || r8 < 1 { return "no resident size for the server ({r0} {r1} {r8})" }
+        (mut takes).push("{r0}/{r1}/{r8}")
+        turn += 1
+    }
+    print("MEASURE watcher-resident server-rss-kb 0/1/8-watchers takes={takes[0]} {takes[1]} {takes[2]}")
+    ""
+}
+
 // The pane's program for the never-reads rows: for each stage it waits for
 // `go-N`, writes titles with a bell every tenth, numbered on from the last
 // stage's, to 1,000, then 100,000, then 1,000,000 in all, and writes `done`
@@ -5933,6 +5982,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "watcher-live-bytes" { why = row_watcher_live_bytes(mut r) }
     else if name == "watcher-never-reads-flat" { why = row_watcher_never_reads_flat(mut r) }
     else if name == "flood-flat-unwatched" { why = row_flood_flat_unwatched(mut r) }
+    else if name == "watcher-resident" { why = row_watcher_resident(mut r) }
     else if name == "activity-marks" { why = row_activity_marks(mut r) }
     else if name == "clock" { why = row_clock(mut r) }
     else if name == "clock-tick" { why = row_clock_tick(mut r) }
