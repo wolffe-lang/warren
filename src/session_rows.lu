@@ -6138,6 +6138,129 @@ fn row_subscribe_json(mut r: Rig) -> str {
     kinds_drive(mut r, true)
 }
 
+// The title the escapes row's pane sets: `a\b c`, tab, `d`, newline, `e`,
+// 0x01, `f`, 0x1f, `g`, a byte that is not UTF-8 (FF, which the emulator
+// makes U+FFFD), `h é`. The emulator keeps every other C0 byte in an OSC
+// string and drops DEL and C1 controls from it, so those go in names.
+fn escapes_title_hex() -> str {
+    "615c622063" + "0964" + "0a65" + "0166" + "1f67" + "ff68" + "20c3a9"
+}
+
+// VALUE's escaping (docs/CLI.md), field by field, where each byte can really
+// reach a record: C0 bytes, a backslash and spaces in a title (and U+FFFD
+// as it is); U+009B and U+009D in a session's name; 0x7f, U+009B and a
+// backslash in a tab's name; and, since no server of this version sends a
+// byte that is not UTF-8 (the protocol lets EVENT text hold one), a stub
+// peer's title with one byte or sequence of every class. Line and --json.
+fn row_subscribe_escapes(mut r: Rig) -> str {
+    let why = start_server(mut r, self_path() + " --title-hex " + escapes_title_hex())
+    if why.len > 0 { return why }
+    var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_kind(mut a, 131, 5000) { return "no first image" }
+    let until = now_ms() + 5000
+    var set = false
+    while !set && now_ms() < until {
+        let l = listed(r)
+        set = l.status == 0 && l.out.contains("\"title\":\"a\\\\b c\\u0009d")
+        if !set { time.sleep(time.millis(50)) }
+    }
+    if !set { return "the pane's title was never set: " + listed(r).out.trim() }
+    var s = sub_warren(r, "line", split_words("subscribe -t work --initial title session tab"))
+    var j = sub_warren(r, "json", split_words("subscribe -t work --initial --json title session tab"))
+    let d = escapes_real(mut r, mut s, mut j)
+    sub_end(mut s)
+    sub_end(mut j)
+    client.hang_up(mut a)
+    if d.len > 0 { return d }
+    escapes_stub(r)
+}
+
+fn escapes_real(mut r: Rig, mut s: Sub, mut j: Sub) -> str {
+    let title = "a\\\\b c\\x09d\\x0ae\\x01f\\x1fg\u{fffd}h \u{e9}"
+    let session = "x\\xc2\\x9by\\xc2\\x9dz"
+    let tab = "a\\x7fb\\xc2\\x9bc\\\\d"
+    let i1 = escapes_initial(mut s, false, title)
+    if i1.len > 0 { return i1 }
+    let i2 = escapes_initial(mut j, true, title)
+    if i2.len > 0 { return i2 }
+    var rs = split_words("rename-session -t work")
+    (mut rs).push("x\u{9b}y\u{9d}z")
+    let a1 = ask_words(r, rs, "")
+    if a1.status != 0 { return "rename-session: {a1.status} {a1.err.trim()}" }
+    var rt = split_words("rename-tab -t p1")
+    (mut rt).push("a\u{7f}b\u{9b}c\\d")
+    let a2 = ask_words(r, rt, "")
+    if a2.status != 0 { return "rename-tab: {a2.status} {a2.err.trim()}" }
+    let n1 = escapes_names(mut s, false, session, tab)
+    if n1.len > 0 { return n1 }
+    let n2 = escapes_names(mut j, true, session, tab)
+    if n2.len > 0 { return n2 }
+    let k = ask(r, "kill-server", "")
+    if k.status != 0 { return "kill-server: {k.status} {k.err.trim()}" }
+    let _st = server_ended(mut r)
+    let e1 = sub_check(mut s, "the line client at kill-server", 0, "warren: subscribe: the server stopped\n")
+    if e1.len > 0 { return e1 }
+    sub_check(mut j, "the --json client at kill-server", 0, "warren: subscribe: the server stopped\n")
+}
+
+// The initial title, escaped, before `ready`.
+fn escapes_initial(mut w: Sub, json: bool, title: str) -> str {
+    let ready = form(json, "ready - - initial", json_record("ready", "initial", "", "", "", "", 0, ""))
+    let titled = form(json, "title p1 s1 " + title, json_record("title", "", "s1", "t1", "p1", "", 0, title))
+    let m0 = sub_until(mut w, ready, 5000)
+    if m0.len > 0 { return "at the start: " + m0 }
+    let lines = sub_lines(w)
+    var at_title = 0 - 1
+    var at_ready = 0 - 1
+    var i = 0
+    while i < lines.len {
+        if lines[i] == titled { at_title = i }
+        if lines[i] == ready { at_ready = i }
+        i += 1
+    }
+    if at_title < 0 || at_title > at_ready { return "no '{titled}' before ready:{joined(lines)}" }
+    ""
+}
+
+// The renamed session and tab, escaped.
+fn escapes_names(mut w: Sub, json: bool, session: str, tab: str) -> str {
+    let m2 = sub_record(mut w, json, "session s1 s1 renamed " + session, json_record("session", "renamed", "s1", "", "", "", 0, session), "rename-session")
+    if m2.len > 0 { return m2 }
+    sub_record(mut w, json, "tab t1 s1 renamed 1 " + tab, json_record("tab", "renamed", "s1", "t1", "", "", 1, tab), "rename-tab")
+}
+
+// The stub's events, as each form prints them, byte for byte and in order.
+fn escapes_stub(r: Rig) -> str {
+    let t = stub_title_escaped()
+    let lines = ["ready - - now", "title p1 s1 " + t, "cwd p1 s1 proc /tmp/a b\\\\c", "session s1 s1 renamed w\\xffz",
+        "lost - - 7", "bell p1 s1 2"]
+    let objects = [json_record("ready", "now", "", "", "", "", 0, ""), json_record("title", "", "s1", "t1", "p1", "", 0, t),
+        json_record("cwd", "", "s1", "t1", "p1", "", 2, "/tmp/a b\\\\c"),
+        json_record("session", "renamed", "s1", "", "", "", 0, "w\\xffz"), json_record("lost", "", "", "", "", "", 7, ""),
+        json_record("bell", "", "s1", "t1", "p1", "", 2, "")]
+    var st = stub_start(r, "events")
+    if st.why.len > 0 { return st.why }
+    var failed = ""
+    for json in [false, true] {
+        var words = split_words("subscribe title cwd session bell")
+        if json { (mut words).push("--json") }
+        var s = sub_warren(r, if json then "stub-json" else "stub-line", words)
+        let e = sub_check(mut s, if json then "the --json client beside the stub" else "the line client beside the stub", 0,
+            "warren: subscribe: the server stopped\n")
+        let got = sub_lines(s)
+        sub_end(mut s)
+        if failed.len == 0 && e.len > 0 { failed = e }
+        let want = if json then copy objects else copy lines
+        if failed.len == 0 && str.join("\n", got) != str.join("\n", want) {
+            failed = "beside the stub ({if json then "--json" else "lines"}): got{joined(got)}; expected{joined(want)}"
+        }
+    }
+    let log = stub_end(mut st)
+    if failed.len > 0 { return failed }
+    if !stub_has(log, "SUBSCRIBE id 1 kinds 113 target '' initial false") { return "the stub's log: " + log.trim() }
+    ""
+}
+
 fn run_row(warren: str, name: str) -> str {
     var r = rig(warren, name)
     fresh_state(name)
@@ -6251,6 +6374,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "watcher-flood-echo" { why = row_watcher_flood_echo(mut r) }
     else if name == "subscribe-lines" { why = row_subscribe_lines(mut r) }
     else if name == "subscribe-json" { why = row_subscribe_json(mut r) }
+    else if name == "subscribe-escapes" { why = row_subscribe_escapes(mut r) }
     else if name == "runtime-dir-run-user" { why = row_runtime_dir_run_user(r) }
     else if name == "split-runs-command" { why = row_split_runs_command(mut r) }
     else if name == "split-prints-new-id" { why = row_split_prints_new_id(mut r) }
@@ -6282,7 +6406,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes".split(" ") {
         (mut x).push(n)
     }
     x
