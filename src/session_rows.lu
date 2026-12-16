@@ -6669,6 +6669,81 @@ fn row_get_fields(mut r: Rig) -> str {
     ""
 }
 
+// docs/examples/warren-titlebar, run as it is: the file is CLI.md's block
+// byte for byte, and under /bin/sh with the built warren first on PATH it
+// prints session work's focused pane's title at the start, at a title
+// change, at a focus change (the new pane's title, read by `get`) and at
+// the new pane's title change, and nothing for an unfocused pane's title;
+// it ends when work ends.
+fn row_titlebar_example(mut r: Rig) -> str {
+    let root = repo_root()
+    let script = root + "/docs/examples/warren-titlebar"
+    let text = fs.read_text(script) else |e| { return "the example: {e}" }
+    let doc = fs.read_text(root + "/docs/CLI.md") else |e| { return "CLI.md: {e}" }
+    if !doc.contains("```sh\n" + text + "```\n") { return "CLI.md's block is not docs/examples/warren-titlebar, byte for byte" }
+    let why = start_server(mut r, self_path() + " --title-lines")
+    if why.len > 0 { return why }
+    var spare = attach(r, 80, 24, "spare", 1) else |e| { return "dial-{e}" }
+    if !client.until_kind(mut spare, 131, 5000) { return "spare: no first image" }
+    var w = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_kind(mut w, 131, 5000) { return "work: no first image" }
+    // work's panes are p2 and, after the split, p3.
+    let t1 = typed(r, "p2", "one")
+    if t1.len > 0 { return t1 }
+    let u1 = until_title(r, "p2", "one")
+    if u1.len > 0 { return u1 }
+    let old_path = env.get("PATH") else "/usr/bin:/bin"
+    let dir = fs.parent(r.warren) else "."
+    env.set("PATH", dir + ":" + old_path) else { return "env" }
+    var s = sub_start(r, "bar", "/bin/sh", [script], false)
+    env.set("PATH", old_path) else { return "env" }
+    let d = titlebar_steps(r, mut s)
+    if d.len > 0 {
+        sub_end(mut s)
+        return d
+    }
+    let ks = ask(r, "kill-session -t work", "")
+    if ks.status != 0 { return "kill-session: {ks.status} {ks.err.trim()}" }
+    let st = sub_status(mut s, 5000)
+    let out = file_text(s.out)
+    sub_end(mut s)
+    client.hang_up(mut w)
+    client.hang_up(mut spare)
+    if st != 0 || out != "one\ntwo\nthree\nfour\n" { return "the example ended {st} having printed{joined(out.lines())}; expected one two three four, then 0" }
+    ""
+}
+
+fn titlebar_steps(r: Rig, mut s: Sub) -> str {
+    let m1 = sub_until(mut s, "one", 5000)
+    if m1.len > 0 { return "at the start: " + m1 }
+    let t2 = typed(r, "p2", "two")
+    if t2.len > 0 { return t2 }
+    let m2 = sub_until(mut s, "two", 5000)
+    if m2.len > 0 { return "after a title change: " + m2 }
+    let sp = ask(r, "split-right -t work", "")
+    if sp.out != "p3\n" { return "split-right printed '{sp.out.trim()}'" }
+    let t3 = typed(r, "p3", "three")
+    if t3.len > 0 { return t3 }
+    let u3 = until_title(r, "p3", "three")
+    if u3.len > 0 { return u3 }
+    let nx = ask(r, "focus-next -t work", "")
+    if nx.status != 0 { return "focus-next: {nx.status} {nx.err.trim()}" }
+    let m3 = sub_until(mut s, "three", 5000)
+    if m3.len > 0 { return "after a focus change: " + m3 }
+    let t4 = typed(r, "p3", "four")
+    if t4.len > 0 { return t4 }
+    let m4 = sub_until(mut s, "four", 5000)
+    if m4.len > 0 { return "after the new pane's title change: " + m4 }
+    let t5 = typed(r, "p2", "five")
+    if t5.len > 0 { return t5 }
+    let u5 = until_title(r, "p2", "five")
+    if u5.len > 0 { return u5 }
+    time.sleep(time.millis(300))
+    let out = file_text(s.out)
+    if out != "one\ntwo\nthree\nfour\n" { return "after an unfocused pane's title change it printed{joined(out.lines())}" }
+    ""
+}
+
 fn run_row(warren: str, name: str) -> str {
     var r = rig(warren, name)
     fresh_state(name)
@@ -6787,6 +6862,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "subscribe-ready-then-get" { why = row_subscribe_ready_then_get(mut r) }
     else if name == "subscribe-slow-reader" { why = row_subscribe_slow_reader(mut r) }
     else if name == "get-fields" { why = row_get_fields(mut r) }
+    else if name == "titlebar-example" { why = row_titlebar_example(mut r) }
     else if name == "runtime-dir-run-user" { why = row_runtime_dir_run_user(r) }
     else if name == "split-runs-command" { why = row_split_runs_command(mut r) }
     else if name == "split-prints-new-id" { why = row_split_prints_new_id(mut r) }
@@ -6818,7 +6894,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes subscribe-ends subscribe-ready-then-get get-fields".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes subscribe-ends subscribe-ready-then-get get-fields titlebar-example".split(" ") {
         (mut x).push(n)
     }
     x
