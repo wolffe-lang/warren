@@ -1108,6 +1108,7 @@ projection line counts each watcher as a connection.
 
 **Rows.** The session rows `watch-welcome`, `watch-commands`,
 `watch-subscribe-refusals`, `watch-cap`, `watch-initial`,
-`watch-pane-lifecycle`, `watch-kinds` and `watch-titles-coalesce`; the pane
-rows that read /proc, `watcher-live-bytes`, `watcher-never-reads-flat` and
-`watcher-projection`.
+`watch-pane-lifecycle`, `watch-kinds`, `watch-titles-coalesce` and
+`watcher-projection` (from the trace); and, on Linux, the pane rows that read
+the live-bytes counter and /proc, `watcher-live-bytes` and
+`watcher-never-reads-flat`.

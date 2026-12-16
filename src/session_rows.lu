@@ -5277,6 +5277,61 @@ fn row_watch_titles_coalesce(mut r: Rig) -> str {
     ""
 }
 
+// The figure of the trace's last `watcher own bytes B` line, or -1.
+fn watcher_own_bytes(path: str) -> int {
+    var own = 0 - 1
+    for line in trace_lines(path) {
+        let parts = line.split("watcher own bytes ")
+        if parts.len == 2 { own = parts[1].trim().to_int() else 0 - 1 }
+    }
+    own
+}
+
+// The projection counts each watcher (docs/SERVER.md section 9): eight
+// watchers raise it, each by at most what it counts a connection
+// (`connection_bytes`) and 4,096 bytes; a watcher's own bytes, as its
+// admission's trace line gives them, are under 4,096. Figures from the
+// trace's `memory projected` line after a command before and after.
+fn row_watcher_projection(mut r: Rig) -> str {
+    let path = beside(r, "trace")
+    let why = start_traced(mut r, "/bin/cat", 60000, path)
+    if why.len > 0 { return why }
+    var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    if !client.until_kind(mut a, 131, 5000) { return "no image" }
+    let a0 = ask(r, "ls", "")
+    if a0.status != 0 { return "ls: {a0.status} '{a0.err.trim()}'" }
+    let before = last_memory(path)
+    if before[0] < 0 { return "no memory line before the watchers" }
+    var held = List[client.Peer]()
+    var i = 0
+    while i < 8 {
+        var w = watch_dial(r, 2) else |e| { return "dial-{e}" }
+        let sub = subscribed(mut w, 2047)
+        if sub.len > 0 { return "watcher {i + 1}: " + sub }
+        (mut held).push(w)
+        i += 1
+    }
+    let a8 = ask(r, "ls", "")
+    if a8.status != 0 { return "ls with eight watchers: {a8.status} '{a8.err.trim()}'" }
+    let after = last_memory(path)
+    let per = (after[0] - before[0]) / 8
+    let own = watcher_own_bytes(path)
+    let bound = server.connection_bytes() + 4096
+    print("MEASURE watcher-projection projected 0={before[0]} 8={after[0]} per-watcher={per} watcher-own-bytes={own} bound={bound}")
+    if own < 0 { return "no 'watcher own bytes' line in the trace" }
+    if own >= 4096 { return "a watcher's own bytes {own}, not under 4,096" }
+    if per <= 0 || per > bound { return "{per} projected bytes a watcher, not 1 to {bound}" }
+    i = 0
+    while i < held.len {
+        client.hang_up(mut held[i])
+        i += 1
+    }
+    client.hang_up(mut a)
+    let st = stop_server(mut r)
+    if st != 0 { return "server exit {st}" }
+    ""
+}
+
 fn run_row(warren: str, name: str) -> str {
     var r = rig(warren, name)
     fresh_state(name)
@@ -5384,6 +5439,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "watch-pane-lifecycle" { why = row_watch_pane_lifecycle(mut r) }
     else if name == "watch-kinds" { why = row_watch_kinds(mut r) }
     else if name == "watch-titles-coalesce" { why = row_watch_titles_coalesce(mut r) }
+    else if name == "watcher-projection" { why = row_watcher_projection(mut r) }
     else if name == "runtime-dir-run-user" { why = row_runtime_dir_run_user(r) }
     else if name == "split-runs-command" { why = row_split_runs_command(mut r) }
     else if name == "split-prints-new-id" { why = row_split_prints_new_id(mut r) }
@@ -5415,7 +5471,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection".split(" ") {
         (mut x).push(n)
     }
     x

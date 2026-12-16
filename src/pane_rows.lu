@@ -5542,6 +5542,155 @@ fn row_mouse_float_draw_reporting_child(mut r: Rig) -> str {
     finish(mut r, mut p)
 }
 
+// ---------------- watchers' memory (docs/SERVER.md section 9) ----------------
+
+// A watch connection's HELLO (role 3, versions 2 to 2), framed.
+fn watch_dial(r: Rig) -> client.Peer ! client.DialErrors {
+    var p = client.dial(socket(r))?
+    p.version = 2
+    var none = List[str]()
+    let hello = client.hello_ranged(2, 2, proto.ROLE_WATCH, 0, 0, 3, 0, "xterm-256color", "", 0, "", none, none)
+    let framed = proto.encode_part(1, 0, hello)
+    let _h = client.send_raw(p, framed.bytes)
+    p
+}
+
+// A watcher WELCOMEd at version 2, subscribed to every kind with its initial
+// state, read to the REPLY; or why not.
+fn watch_initial(mut p: client.Peer) -> str {
+    let m = client.next(mut p, 3000)
+    if m.kind != 129 {
+        let code = if m.kind == 130 && m.body.len >= 2 then (m.body[0] as int) + (m.body[1] as int) * 256 else 0 - 1
+        return "watch: type {m.kind} (code {code}) where a WELCOME was due"
+    }
+    if proto.welcome_events(m.body) != 2047 { return "watch: WELCOME lists {proto.welcome_events(m.body)}" }
+    let _s = client.send(p, proto.MSG_SUBSCRIBE, proto.subscribe_payload(1, 2047, "", true))
+    var n = 0
+    while n < 1000 {
+        let e = client.next(mut p, 3000)
+        if e.kind == 136 {
+            if e.body.len < 5 || (e.body[4] as int) != 0 { return "SUBSCRIBE refused" }
+            return ""
+        }
+        if e.kind != proto.MSG_EVENT { return "type {e.kind} (code {e.code}) before the SUBSCRIBE's REPLY" }
+        n += 1
+    }
+    "no REPLY after 1,000 events"
+}
+
+// The counter's least live figure over three reads 300 ms apart, after a
+// quiet second; -1 when it cannot be read.
+fn quiet_live(path: str) -> int {
+    time.sleep(time.millis(1000))
+    var least = 0 - 1
+    var n = 0
+    while n < 3 {
+        let got = live_read(path)
+        if got.why.len > 0 { return 0 - 1 }
+        if least < 0 || got.live < least { least = got.live }
+        time.sleep(time.millis(300))
+        n += 1
+    }
+    least
+}
+
+// What a watcher holds, live (the counter float-live-bound reads, preloaded
+// into the server alone): one 80x24 session running /bin/cat, then one
+// watcher and then eight, each subscribed to every kind with its initial
+// state read; the server read after a quiet second, the least of three reads
+// a stage. A watcher's share from none to eight is at most what the
+// projection counts a connection (`connection_bytes`) and 4,096 bytes.
+fn row_watcher_live_bytes(mut r: Rig) -> str {
+    let so = env.get("WARREN_LIVE_SO") else ""
+    if so.len == 0 { return "WARREN_LIVE_SO names no counter" }
+    if !has_proc() { return "no /proc here" }
+    let live = out_file(r, "live-bytes")
+    env.set("LD_PRELOAD", so) else { return "env" }
+    env.set("WARREN_LIVE_FILE", live) else { return "env" }
+    let why = start_server(mut r, "/bin/cat")
+    env.unset("LD_PRELOAD") else |_| {}
+    env.unset("WARREN_LIVE_FILE") else |_| {}
+    if why.len > 0 { return why }
+    var p = attach(r, 80, 24, "", 1) else |e| { return "dial-{e}" }
+    if !client.until_kind(mut p, 131, 5000) { return "no image" }
+    drain(mut p, 300)
+    let l0 = quiet_live(live)
+    if l0 < 0 { return "no watcher: the counter could not be read ({live})" }
+    var held = List[client.Peer]()
+    var l1 = 0 - 1
+    var i = 0
+    while i < 8 {
+        var w = watch_dial(r) else |e| { return "dial-{e}" }
+        let sub = watch_initial(mut w)
+        if sub.len > 0 { return "watcher {i + 1}: " + sub }
+        (mut held).push(w)
+        i += 1
+        if i == 1 { l1 = quiet_live(live) }
+    }
+    let l8 = quiet_live(live)
+    if l1 < 0 || l8 < 0 { return "with watchers: the counter could not be read" }
+    let per = (l8 - l0) / 8
+    let bound = server.connection_bytes() + 4096
+    print("MEASURE watcher-live-bytes live-bytes 0={l0} 1={l1} 8={l8} first-watcher-bytes={l1 - l0} per-watcher-bytes={per} bound-bytes={bound}")
+    i = 0
+    while i < held.len {
+        client.hang_up(mut held[i])
+        i += 1
+    }
+    let end = finish(mut r, mut p)
+    if end.len > 0 { return end }
+    if per > bound { return "{per} live bytes a watcher from none to eight, past {bound}" }
+    ""
+}
+
+// A watcher subscribed to every kind that never reads, beside a pane that
+// writes 100,000 titles and a bell every tenth: the server's live bytes after
+// the first 1,000 titles and after all of them are equal to the byte, and its
+// resident size within 64 KiB. The attached client reads throughout, and the
+// watcher's connection is still open when it reads at the end.
+fn row_watcher_never_reads_flat(mut r: Rig) -> str {
+    let so = env.get("WARREN_LIVE_SO") else ""
+    if so.len == 0 { return "WARREN_LIVE_SO names no counter" }
+    if !has_proc() { return "no /proc here" }
+    let live = out_file(r, "live-bytes")
+    env.set("LD_PRELOAD", so) else { return "env" }
+    env.set("WARREN_LIVE_FILE", live) else { return "env" }
+    let why = start_server(mut r, "/bin/sh")
+    env.unset("LD_PRELOAD") else |_| {}
+    env.unset("WARREN_LIVE_FILE") else |_| {}
+    if why.len > 0 { return why }
+    let pid = server_pid(r)
+    var a = attach(r, 80, 24, "", 1) else |e| { return "dial-{e}" }
+    if !client.until_text(mut a, "$", 5000) { return "no prompt" }
+    var w = watch_dial(r) else |e| { return "dial-{e}" }
+    let sub = watch_initial(mut w)
+    if sub.len > 0 { return sub }
+    let first = "i=0; while [ $i -lt 1000 ]; do printf '\\033]2;n%d\\007' $i; [ $((i % 10)) -eq 0 ] && printf '\\007'; i=$((i+1)); done; echo first-$((1+1))\r"
+    let _f = client.input(a, first)
+    if !client.until_text(mut a, "first-2", 60000) { return "the first 1,000 titles: " + client.screen_text(a) }
+    drain(mut a, 300)
+    let la = quiet_live(live)
+    let ra = status_field(pid, "VmRSS")
+    let rest = "i=0; while [ $i -lt 100000 ]; do printf '\\033]2;n%d\\007' $i; [ $((i % 10)) -eq 0 ] && printf '\\007'; i=$((i+1)); done; echo all-$((2+2))\r"
+    let _g = client.input(a, rest)
+    if !client.until_text(mut a, "all-4", 300000) { return "100,000 titles: " + client.screen_text(a) }
+    drain(mut a, 300)
+    let lb = quiet_live(live)
+    let rb = status_field(pid, "VmRSS")
+    print("MEASURE watcher-never-reads-flat live-bytes 1000={la} 100000={lb} server-rss-kb 1000={ra} 100000={rb}")
+    if la < 0 || lb < 0 { return "the counter could not be read ({live})" }
+    if ra < 1 || rb < 1 { return "no VmRSS for the server ({ra} {rb})" }
+    let m = client.next(mut w, 2000)
+    if m.kind == 0 && m.code != 0 { return "the watcher's connection ended (code {m.code})" }
+    if m.kind == 135 { return "the watcher was sent BYE" }
+    client.hang_up(mut w)
+    let end = finish(mut r, mut a)
+    if end.len > 0 { return end }
+    if lb != la { return "live bytes {la} after 1,000 titles and {lb} after 100,000: {lb - la} more" }
+    if rb - ra > 64 { return "resident {ra} kB after 1,000 titles and {rb} kB after 100,000: past 64 kB more" }
+    ""
+}
+
 fn run_row(warren: str, name: str) -> str {
     // This row's own state directory (XDG_STATE_HOME), made empty: what one
     // row's server saves is never restored by another's.
@@ -5707,6 +5856,8 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "pane-cost-floats" { why = row_pane_cost_floats(mut r) }
     else if name == "float-cost-bound" { why = row_float_cost_bound(mut r) }
     else if name == "float-live-bound" { why = row_float_live_bound(mut r) }
+    else if name == "watcher-live-bytes" { why = row_watcher_live_bytes(mut r) }
+    else if name == "watcher-never-reads-flat" { why = row_watcher_never_reads_flat(mut r) }
     else if name == "activity-marks" { why = row_activity_marks(mut r) }
     else if name == "clock" { why = row_clock(mut r) }
     else if name == "clock-tick" { why = row_clock_tick(mut r) }
