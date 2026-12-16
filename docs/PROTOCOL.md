@@ -1,9 +1,11 @@
-# Wire protocol v1
+# Wire protocol, versions 1 and 2
 
 This is the byte contract for a second implementation. It describes a local
 Unix-domain stream, not a terminal dialect. The server owns ptys and screens;
 clients own drawing and their terminals. No descriptor is transferred. The
 pure `src/proto` codec does no I/O. SERVER.md specifies connection state.
+Sections 1 to 6 are version 1. Section 7 is version 2, which adds one role
+and two messages and changes nothing else.
 
 ## 1. Transport and version
 
@@ -297,5 +299,106 @@ them on the target machine before accepting clients.
    must not be replayed as trusted escapes.
 
 9. At one column the server may send a width-1 record whose scalar is naturally wide, and the client clips or substitutes; nowhere else.
+
+## 7. Version 2
+
+Version 2 adds a role for programs that watch a server and act on it, and
+two messages: SUBSCRIBE from such a program, EVENT from the server. Every
+rule of sections 1 to 6 holds unless this section says otherwise. A server
+that speaks version 2 serves versions 1 and 2. It chooses the highest version
+both sides name, as section 1 says; a connection that chose version 1 is
+served exactly as before, is sent no version 2 message and may send none.
+On a version 1 connection SUBSCRIBE and EVENT are unknown types, errors as
+any unknown type is.
+
+**HELLO.** Its bytes are version 1's. Role 3 is *watch*. A watch HELLO's
+`proto_min` is 2 or more, so that a version 1 server answers it with REFUSE
+version (code 1) instead of reading role 3 as a malformed version 1 HELLO and
+closing silently; a watch HELLO whose `proto_min` is 1 is malformed. As for
+role 2, both dimensions may be zero, and a watch connection never joins a
+session's size set, never receives FRAME, BELL, TITLE or CLIPBOARD, and never
+sends KEY, MOUSE, PASTE, FOCUS, RESIZE, INPUT, ACK, REDRAW or DETACH.
+
+**WELCOME** on a version 2 connection, whatever its role: `proto` is 2, and
+after `server_version` comes `events u32`, the event kinds this server
+reports, bit k-1 for kind k. The minimum is 18 bytes. A client may find bits
+it does not know; it asks only for kinds it knows and the server lists. On a
+version 1 connection WELCOME is version 1's: `proto` 1 and no suffix.
+
+**Roles.** A command connection (role 2) is as in version 1: one COMMAND,
+one REPLY, then the server drains and closes. A watch connection (role 3)
+may send any number of COMMANDs and SUBSCRIBEs, and PING, each COMMAND and
+SUBSCRIBE answered by one REPLY with its id, in the order they came. Events
+never interleave with a REPLY's fragments.
+
+| Type | Name | Payload in byte order | Minimum bytes |
+|---|---|---|---:|
+| 0d | SUBSCRIBE | id u32, kinds u32, target str, options u8 | 11 |
+| 8a | EVENT | kind u8, what u8, session u32, tab u32, pane u32, client u32, number u32, text bytes | 26 |
+
+**SUBSCRIBE.** `id` is nonzero. `kinds` is nonzero, bit k-1 for kind k; the
+decoder takes any such bits, so that a kind this server does not list is
+refused by the server, by name, and not as a malformed message. `target` is
+a target as CLI.md spells it, with no NUL, or empty for every session.
+`options` bit 0 is *initial*; the other bits are zero. The server answers
+with one REPLY of the same `id`: status 0 when every kind asked for is one
+its WELCOME lists and the target leads somewhere; otherwise status 1, the
+reason in its error text (a kind not listed is named by its number), and
+nothing subscribed. An accepted SUBSCRIBE replaces the connection's
+subscription. With *initial*, the server writes the current state of each
+subscribed kind that is state (focus, title, cwd, and the sessions, tabs and
+panes there are, as created) before the REPLY, in the turn the subscription
+starts, so that no change falls between that state and the events after it;
+the REPLY marks the end of the initial state.
+
+**EVENT.** `kind` is one of the kinds below and `what` one of its values.
+Each id is the number of the session (`sN`), tab (`tN`), pane (`pN`) or
+client the event concerns, and 0 for one it does not: an id the table names
+is nonzero and every other is 0. `number` is 0 where the table gives none.
+`text` is uninterpreted bytes, at most 4,096 (a title or a directory need not
+be UTF-8), and empty where the table gives none.
+
+| kind | name | what | ids | number | text |
+|---:|---|---|---|---|---|
+| 1 | session | 1 created, 2 renamed, 3 ended | session | none | the session's name |
+| 2 | tab | 1 created, 2 renamed, 3 closed, 4 selected | session, tab | any: the tab's index from 1, 0 once closed | the tab's name |
+| 3 | pane | 1 created, 2 closed, 3 ended | session, tab, pane | for ended, the status its program ended with; else none | none |
+| 4 | focus | 1 | session, tab, pane | none | none |
+| 5 | title | 1 | session, tab, pane | none | the pane's title |
+| 6 | cwd | 1 | session, tab, pane | where it was learnt: 1 osc7, 2 proc, 3 start | the directory |
+| 7 | bell | 1 | session, tab, pane | the rings since the last bell event of this pane, at least 1 | none |
+| 8 | activity | 1 | session, tab | none | none |
+| 9 | client | 1 attached, 2 detached | session, client | attached: columns times 65,536 plus rows, a size HELLO allows; detached: none | none |
+| 10 | layout | 1 | session, tab | none | none |
+| 11 | lost | 1 | none | the records dropped, at least 1 | none |
+
+A pane is *closed* when a key or verb closes it, and *ended* when its
+program's end ended it; an ended pane's event waits for that program's
+status at most the closing deadline (SERVER.md section 2). `lost` is sent
+whatever was subscribed, when records the server keeps for a watcher (closed
+and ended panes) were dropped before it read them; the reader then reads
+`list --json` again.
+
+**Events are state, not history,** as TITLE is in section 5. For each kind
+that is state, the server keeps whether something changed for each object,
+and writes the value it has when the watcher's socket takes more, so a slow
+reader misses intermediate values, never the latest. A watcher's pending
+events are bounded by the admission limits and never by how fast things
+change. A watcher that stops reading is never waited for.
+
+**Version 1 and version 2 meeting.**
+- A version 1 client (HELLO 1 to 1) and a version 2 server: version 1, as
+  before.
+- A version 2 attach or command client (HELLO 1 to 2) and a version 1 server:
+  version 1, so the client reads version 1's WELCOME and must not send
+  SUBSCRIBE.
+- A version 2 watch client (HELLO 2 to 2, role 3) and a version 1 server:
+  REFUSE version, encoded as section 1 fixes it for every version.
+- A version 2 client and a version 2 server: version 2.
+- A version 1 peer that receives SUBSCRIBE or EVENT (which a correct version
+  2 peer never sends it) treats it as an unknown type.
+
+`proto.negotiate` is this choice as a pure function of the server's versions
+and a HELLO's bytes; the codec rows hold each case above.
 
 No server, client, socket, pty or process is implemented by this document.
