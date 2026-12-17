@@ -30,7 +30,7 @@ WATCH_HELLO = ('29000000010057524e0002000200030000000003000000000e00787465726d2d
                '00000000000000')
 SUBSCRIBE_GOLDEN = '0f0000000d0005000000300000000400776f726b01'
 GATE_STEP = ('step feed-cpu-vs-tmux python3 -I tools/session/feed_cpu.py --warren head="$root/target/release/warren" '
-             '--out "$root/target/feed-cpu"')
+             '--rounds 15 --out "$root/target/feed-cpu"')
 
 
 def made(held=8.0, tmux=4.25, again=4.26, **more):
@@ -65,6 +65,15 @@ def main():
     got = (getattr(fc, 'LIMIT', None), getattr(fc, 'BAR', None), getattr(fc, 'CONTROL_LIMIT', None),
            getattr(fc, 'DEFAULT_HISTORY', None))
     case('named-limits', got == (2.0, 2.0, 0.03, 50000), 'LIMIT, BAR, CONTROL_LIMIT, DEFAULT_HISTORY = %s' % (got,))
+
+    spread_fn = getattr(fc, 'control_spread', lambda _: None)
+    paired = [{'round': r, 'tool': tool, 'status': 'ok', 'cpu_s': v}
+              for r, x, y in [(0, 4., 4.), (1, 5., 4.5), (2, 4., 4.25)]
+              for tool, v in [('tmux', x), ('tmux-again', y)]]
+    spread = spread_fn(paired)
+    case('paired-control-spread', spread == (3, 0.9, 1.0, 1.0625, 0.0625), 'spread=%s' % (spread,))
+    case('incomplete-control-spread', spread_fn(paired[:-1]) is None and spread_fn(paired + paired[:1]) is None,
+         'missing or duplicate rounds must not report spread')
 
     why = fc.judge(made(8.0, 4.25, 4.39), 'warren')
     case('control-past-3', len(why) == 1 and 'so there is no comparison' in why[0], 'why=%s' % why)
@@ -159,7 +168,7 @@ def main():
          'blocks=%d missing=%s stale=%s' % (len(blocks), missing, stale))
 
     # It says where the step runs (no tier of its own: wherever the Linux gate runs) and what it adds there.
-    want = ('wherever the Linux gate runs', 'the nightly', '4 to 7 minutes')
+    want = ('wherever the Linux gate runs', 'the nightly', '15 measured rounds', 'paired tmux ratios')
     missing = [w for w in want if not blocks or w not in blocks[0]]
     case('readme-names-where-it-runs', len(blocks) == 1 and not missing, 'blocks=%d missing=%s' % (len(blocks), missing))
 
