@@ -3,7 +3,9 @@
 //! written from docs/CLI.md (Events): VALUE's escaping byte class by byte
 //! class, every kind's line and object, the ready record, the kind words,
 //! a listing read back into a snapshot and resolved, and get's lines, an
-//! ended program's empty pid among them. Pure: `wolf test` and lupin.
+//! ended program's empty pid among them. Pure: `wolf test`, and lupin
+//! through `main`.
+use std.io
 use proto
 use cmd
 
@@ -127,4 +129,14 @@ fn test_listing_and_fields() {
     assert(!cmd.snapshot_of("not a listing").ok, "no listing")
     for f in cmd.field_names().split(" ") { assert(cmd.field_known(f), "field {f}") }
     assert(!cmd.field_known("nosuch") && !cmd.field_known("tab") && !cmd.field_known(""), "unknown fields")
+}
+
+fn main() -> int {
+    test_escaping_by_class()
+    test_record_lines()
+    test_record_objects()
+    test_kind_words()
+    test_listing_and_fields()
+    io.write_line("PASS cmd-records-table")
+    0
 }
