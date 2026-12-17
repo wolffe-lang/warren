@@ -5786,6 +5786,25 @@ fn flood_held(name: str, f: FloodFlat) -> str {
     ""
 }
 
+fn flood_first_held(watched: int, unwatched: int) -> str {
+    if watched != unwatched {
+        return "live bytes from 1,000 to 100,000 titles: {watched} more with a watcher, {unwatched} more without"
+    }
+    ""
+}
+
+// The two early deltas from a take whose later samples were flat, and the
+// deltas to refuse. Test the same decision the real flood uses.
+fn row_watcher_flood_first_policy() -> str {
+    if flood_first_held(4104, 0).len > 0 { return "one 4,104-byte chunk refused" }
+    if flood_first_held(4096, 4096).len > 0 { return "matching early deltas refused" }
+    if flood_first_held(4103, 0).len == 0 || flood_first_held(4105, 0).len == 0 ||
+        flood_first_held(8208, 0).len == 0 || flood_first_held(0, 4104).len == 0 {
+        return "an early difference other than one extra watcher chunk was accepted"
+    }
+    ""
+}
+
 // A watcher subscribed to every kind that never reads, beside the flood, with
 // no client attached so that nothing but the watcher is owed what the pane
 // does: the server stays flat (flood_held), and the same flood with no watcher
@@ -5802,10 +5821,7 @@ fn row_watcher_never_reads_flat(mut r: Rig) -> str {
     let with = watched.live[1] - watched.live[0]
     let without = unwatched.live[1] - unwatched.live[0]
     print("MEASURE watcher-never-reads-flat first-to-100000 watched={with} unwatched={without}")
-    if with != without {
-        return "live bytes from 1,000 to 100,000 titles: {with} more with a watcher, {without} more without"
-    }
-    ""
+    flood_first_held(with, without)
 }
 
 // The same flood with no watcher: the control that says which of the
@@ -5979,6 +5995,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "pane-cost-floats" { why = row_pane_cost_floats(mut r) }
     else if name == "float-cost-bound" { why = row_float_cost_bound(mut r) }
     else if name == "float-live-bound" { why = row_float_live_bound(mut r) }
+    else if name == "watcher-flood-first-policy" { why = row_watcher_flood_first_policy() }
     else if name == "watcher-live-bytes" { why = row_watcher_live_bytes(mut r) }
     else if name == "watcher-never-reads-flat" { why = row_watcher_never_reads_flat(mut r) }
     else if name == "flood-flat-unwatched" { why = row_flood_flat_unwatched(mut r) }

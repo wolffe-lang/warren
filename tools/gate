@@ -320,7 +320,7 @@ pane_rows() (
   rc=0
   "$root/target/native/pane-rows" "$root/target/native/warren" || rc=1
   rows=(pane-limit float-pane-limit pane-cost-tabs pane-cost-tabs-160x50 pane-memory-split watcher-resident)
-  if [ "$mode" = linux ]; then rows+=(split-close-cycles pane-cost float-rss-flat pane-cost-floats float-cost-bound float-live-bound watcher-live-bytes watcher-never-reads-flat); fi
+  if [ "$mode" = linux ]; then rows+=(split-close-cycles pane-cost float-rss-flat pane-cost-floats float-cost-bound float-live-bound watcher-live-bytes watcher-flood-first-policy watcher-never-reads-flat); fi
   WARREN_LIVE_SO="$root/target/native/live-bytes.so" "$root/target/native/pane-rows" "$root/target/native/warren" "${rows[@]}" || rc=1
   exit "$rc"
 )
