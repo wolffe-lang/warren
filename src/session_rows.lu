@@ -6471,20 +6471,59 @@ fn wchan(pid: int) -> str {
     (fs.read_text("/proc/{pid}/wchan") else "").trim()
 }
 
-// A reader that stops reading (Linux, where /proc gives the resident size):
-// `subscribe -t work title` writes into a pipe the row does not read while
-// its pane sets 40 titles of about 4,000 bytes (more than a pipe holds, so
-// the client blocks writing), then 100,000 titles, and for 2 s after the
-// last. A blocked client reads nothing (its memory is one message) and the
-// server keeps only the latest title for it: once the row reads, the last
-// record is the last title. The client's resident size stays within 64 KiB
-// of what it was at `ready`, while blocked and after.
+// The records a reader took from the client's pipe, until one equal to
+// `until` or the deadline: how many, how many of them long (over 1,000
+// bytes), the last, and whether the pipe ended. `partial` carries a line
+// begun in one read to the next.
+struct Drained { records: int, long: int, last: str, ended: bool }
+
+fn drain_until(f: fs.File, until: str, ms: int, mut partial: List[byte]) -> Drained {
+    var d = Drained { records: 0, long: 0, last: "", ended: false }
+    let deadline = now_ms() + ms
+    while now_ms() < deadline {
+        let g = pipe_read(f, 200)
+        if g.ended {
+            d.ended = true
+            return d
+        }
+        for b in g.bytes {
+            if b == 10 as byte {
+                d.records += 1
+                if partial.len > 1000 { d.long += 1 }
+                d.last = str_from_utf8(partial) else "<not UTF-8>"
+                (mut partial).reset()
+            } else {
+                (mut partial).push(b)
+            }
+        }
+        if d.last == until { return d }
+    }
+    d
+}
+
+fn shortened(s: str) -> str {
+    if s.len > 40 then s[0..40] + "..." else s
+}
+
+// A reader that stops reading (Linux, where /proc gives the resident size).
+// `subscribe -t work title` writes into a pipe. Its pane sets titles in
+// three rounds: while the row reads every record, 40 pairs of titles (one
+// of about 4,000 bytes, one short, each its own write) and then 400 pairs,
+// ten times the records; then, while the row reads nothing, 40 titles of
+// about 4,000 bytes (more than a pipe holds, so the client blocks writing)
+// and 100,000 titles, and 2 s after the last. A blocked client reads
+// nothing (its memory is one message) and the server keeps only the latest
+// title for it: once the row reads, the last record is the last title. The
+// client's start is its resident size once the first round has run every
+// path a record takes (code first run and the allocator's high-water mark,
+// a first-use cost printed beside `ready` and not held); from there it
+// stays within 64 KiB after ten times the records, while blocked and after.
+// Growth that scales with the records would be megabytes by round 2.
 fn row_subscribe_slow_reader(mut r: Rig) -> str {
-    let go = beside(r, "go")
-    let done = beside(r, "done")
-    fs.remove(go) else |_| {}
-    fs.remove(done) else |_| {}
-    let why = start_server(mut r, self_path() + " --title-flood " + go + " " + done)
+    let at = beside(r, "rounds-")
+    for k in ["go1", "go2", "go3", "done3"] { fs.remove(at + k) else |_| {} }
+    let done = at + "done3"
+    let why = start_server(mut r, self_path() + " --title-rounds " + at)
     if why.len > 0 { return why }
     var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
     if !client.until_kind(mut a, 131, 5000) { return "no first image" }
@@ -6501,34 +6540,40 @@ fn row_subscribe_slow_reader(mut r: Rig) -> str {
     var ch = process.start(c) else |e| { return "the client did not start: {e}" }
     fs.close(take p.write) else |_| {}
     let pid = process.pid(ch) else 0 - 1
-    var head = List[byte]()
-    var ended = false
-    let until = now_ms() + 5000
-    while now_ms() < until && !ended && !has_byte(head, 10) {
-        let g = pipe_read(p.read, 100)
-        for b in g.bytes { (mut head).push(b) }
-        ended = g.ended
-    }
-    let first = (str_from_utf8(head) else "").split("\n")[0]
-    if first != "ready - - now" {
-        if !ended { process.kill(mut ch) else |_| {} }
+    var partial = List[byte]()
+    let d0 = drain_until(p.read, "ready - - now", 5000, mut partial)
+    if d0.last != "ready - - now" {
+        if !d0.ended { process.kill(mut ch) else |_| {} }
         let st = process.wait_status(take ch) else 0 - 1
         let said = (fs.read_text(err_path) else "").lines()
         return "no 'ready - - now' (exit {st}: {if said.len > 0 then said[0] else ""})"
     }
-    let rss0 = rss_kb(pid)
-    fs.write_text(go, "go\n") else |e| { return "go: {e}" }
+    let rss_ready = rss_kb(pid)
+    fs.write_text(at + "go1", "go\n") else |e| { return "go1: {e}" }
+    let d1 = drain_until(p.read, "title p1 s1 end1", 30000, mut partial)
+    let rss_warm = rss_kb(pid)
+    var d2 = Drained { records: 0, long: 0, last: "", ended: false }
+    if d1.last == "title p1 s1 end1" {
+        fs.write_text(at + "go2", "go\n") else |e| { return "go2: {e}" }
+        d2 = drain_until(p.read, "title p1 s1 end2", 60000, mut partial)
+    }
+    let rss_ten = rss_kb(pid)
+    if d1.last != "title p1 s1 end1" || d2.last != "title p1 s1 end2" {
+        process.kill(mut ch) else |_| {}
+        let _w = process.wait_status(take ch) else 0 - 1
+        return "the reading rounds did not end: round 1's last record '{shortened(d1.last)}' ({d1.records}), round 2's '{shortened(d2.last)}' ({d2.records})"
+    }
+    fs.write_text(at + "go3", "go\n") else |e| { return "go3: {e}" }
     if !until_file(done, 120000) {
         process.kill(mut ch) else |_| {}
         let _w = process.wait_status(take ch) else 0 - 1
         return "the pane's flood did not finish in 120 s"
     }
     time.sleep(time.millis(2000))
-    let rss1 = rss_kb(pid)
+    let rss_blocked = rss_kb(pid)
     let blocked_in = wchan(pid)
     var last = ""
     var records = 0
-    var partial = List[byte]()
     let deadline = now_ms() + 60000
     var quiet_since = now_ms()
     while now_ms() < deadline {
@@ -6549,15 +6594,22 @@ fn row_subscribe_slow_reader(mut r: Rig) -> str {
             }
         }
     }
-    let rss2 = rss_kb(pid)
+    let rss_after = rss_kb(pid)
     process.kill(mut ch) else |_| {}
     let _w = process.wait_status(take ch) else 0 - 1
     fs.close(take p.read) else |_| {}
-    let shown = if last.len > 40 then last[0..40] + "..." else last
-    print("MEASURE subscribe-slow-reader rss-kb ready={rss0} blocked={rss1} after={rss2} records={records} blocked-in='{blocked_in}' last='{shown}'")
-    if last != "title p1 s1 n99999" { return "the last record read was '{shown}', not the last title" }
-    if rss0 < 0 || rss1 < 0 || rss2 < 0 { return "no resident size read ({rss0}, {rss1}, {rss2} kB)" }
-    if rss1 - rss0 > 64 || rss2 - rss0 > 64 { return "the client grew from {rss0} kB at ready to {rss1} kB blocked and {rss2} kB after" }
+    print("MEASURE subscribe-slow-reader rss-kb ready={rss_ready} warm={rss_warm} ten={rss_ten} blocked={rss_blocked} after={rss_after} first-use-kb={rss_warm - rss_ready} records={d1.records}/{d2.records}/{records} long={d1.long}/{d2.long} blocked-in='{blocked_in}' last='{shortened(last)}'")
+    if last != "title p1 s1 n99999" { return "the last record read was '{shortened(last)}', not the last title" }
+    if rss_ready < 0 || rss_warm < 0 || rss_ten < 0 || rss_blocked < 0 || rss_after < 0 {
+        return "no resident size read ({rss_ready}, {rss_warm}, {rss_ten}, {rss_blocked}, {rss_after} kB)"
+    }
+    if d1.long == 0 { return "round 1 printed no long record: nothing was warmed" }
+    if d2.records < 5 * d1.records {
+        return "round 2 printed {d2.records} records against round 1's {d1.records}: fewer than five times, no comparison"
+    }
+    if rss_ten - rss_warm > 64 || rss_blocked - rss_warm > 64 || rss_after - rss_warm > 64 {
+        return "the client grew from {rss_warm} kB after round 1 ({d1.records} records) to {rss_ten} kB after round 2 ({d2.records}), {rss_blocked} kB blocked and {rss_after} kB after"
+    }
     ""
 }
 
@@ -7145,37 +7197,69 @@ fn title_lines() -> int {
 // reader that stops reading blocks the client), then the 100,000 titles n0
 // to n99999 as fast as it can, then writes the file DONE; it ends when its
 // terminal hangs up.
-fn flood_titles(go: str, done: str) -> int {
+// A title as a pane sets it: OSC 2, the text, BEL.
+fn title_bytes(text: str) -> List[byte] {
+    var b = List[byte]()
+    for c in "\u{1b}]2;{text}\u{7}".bytes() { (mut b).push(c) }
+    b
+}
+
+// A title of about 4,000 bytes: `prefix` and 3,990 x's.
+fn long_title(prefix: str) -> List[byte] {
+    var b = List[byte]()
+    for c in "\u{1b}]2;{prefix}".bytes() { (mut b).push(c) }
+    var i = 0
+    while i < 3990 {
+        (mut b).push(120 as byte)
+        i += 1
+    }
+    (mut b).push(7 as byte)
+    b
+}
+
+// subscribe-slow-reader's pane: three rounds of titles, each begun when the
+// file `at` + `goK` exists. Rounds 1 and 2 are 40 and 400 pairs (a long
+// title and a short one, each its own write, 4 ms apart), each ended by
+// the title `endK`; round 3 is 40 long titles 20 ms apart and then 100,000
+// titles, after which `at` + `done3` is written.
+fn title_rounds(at: str) -> int {
     let was = term.mode(fs.stdin()) else { return 1 }
     term.set_mode(fs.stdin(), term.raw_bytes(was)) else { return 1 }
-    while !fs.exists(go) { time.sleep(time.millis(10)) }
     var out = fs.stdout()
-    var k = 0
-    while k < 40 {
-        var b = List[byte]()
-        for c in "\u{1b}]2;b{k}-".bytes() { (mut b).push(c) }
+    var k = 1
+    while k <= 2 {
+        while !fs.exists(at + "go{k}") { time.sleep(time.millis(10)) }
+        let pairs = if k == 1 then 40 else 400
         var i = 0
-        while i < 3990 {
-            (mut b).push(120 as byte)
+        while i < pairs {
+            fs.write_chunk(mut out, long_title("L{k}-{i}-")) else { return 1 }
+            time.sleep(time.millis(4))
+            fs.write_chunk(mut out, title_bytes("S{k}-{i}")) else { return 1 }
+            time.sleep(time.millis(4))
             i += 1
         }
-        (mut b).push(7 as byte)
-        fs.write_chunk(mut out, b) else { return 1 }
-        time.sleep(time.millis(20))
+        fs.write_chunk(mut out, title_bytes("end{k}")) else { return 1 }
         k += 1
+    }
+    while !fs.exists(at + "go3") { time.sleep(time.millis(10)) }
+    var j = 0
+    while j < 40 {
+        fs.write_chunk(mut out, long_title("b{j}-")) else { return 1 }
+        time.sleep(time.millis(20))
+        j += 1
     }
     var n = 0
     while n < 100000 {
         var b = List[byte]()
-        var j = 0
-        while j < 1000 && n < 100000 {
+        var m = 0
+        while m < 1000 && n < 100000 {
             for c in "\u{1b}]2;n{n}\u{7}".bytes() { (mut b).push(c) }
             n += 1
-            j += 1
+            m += 1
         }
         fs.write_chunk(mut out, b) else { return 1 }
     }
-    fs.write_text(done, "done\n") else { return 1 }
+    fs.write_text(at + "done3", "done\n") else { return 1 }
     var tty = fs.stdin()
     while true {
         let got = fs.read_chunk(mut tty, 256) else { break }
@@ -7188,7 +7272,7 @@ fn main() -> int {
     let args = env.args()
     if args.len == 2 && args[0] == "--title-hex" { return title_hex(args[1]) }
     if args.len == 1 && args[0] == "--title-lines" { return title_lines() }
-    if args.len == 3 && args[0] == "--title-flood" { return flood_titles(args[1], args[2]) }
+    if args.len == 2 && args[0] == "--title-rounds" { return title_rounds(args[1]) }
     if args.len == 3 && args[0] == "--stub-peer" { return stub_peer(args[1], args[2]) }
     if args.len == 1 && args[0] == "--print-proc" { return print_proc() }
     if args.len == 1 && args[0] == "--print-env" { return print_env() }
