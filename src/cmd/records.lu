@@ -86,7 +86,7 @@ pub fn put_escaped(mut out: List[byte], text: List[byte]) {
             if b == 92 {
                 (mut out).push(92 as byte)
                 (mut out).push(92 as byte)
-            } else if b < 32 || b == 127 {
+            } else if b < 32 {
                 push_hex(mut out, b)
             } else {
                 (mut out).push(text[i])
