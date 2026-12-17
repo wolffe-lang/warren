@@ -6515,10 +6515,12 @@ fn shortened(s: str) -> str {
 // nothing (its memory is one message) and the server keeps only the latest
 // title for it: once the row reads, the last record is the last title. The
 // client's start is its resident size once the first round has run every
-// path a record takes (code first run and the allocator's high-water mark,
-// a first-use cost printed beside `ready` and not held); from there it
-// stays within 64 KiB after ten times the records, while blocked and after.
-// Growth that scales with the records would be megabytes by round 2.
+// path a record takes (code first run and the allocator's high-water mark);
+// from there it stays within 64 KiB after ten times the records, while
+// blocked and after. Growth that scales with the records would be
+// megabytes by round 2. The first use itself, from `ready` to the end of
+// round 1, stays within 512 KiB (about 150 kB seen): a buffer sized by the
+// input would not.
 fn row_subscribe_slow_reader(mut r: Rig) -> str {
     let at = beside(r, "rounds-")
     for k in ["go1", "go2", "go3", "done3"] { fs.remove(at + k) else |_| {} }
@@ -6609,6 +6611,9 @@ fn row_subscribe_slow_reader(mut r: Rig) -> str {
     }
     if rss_ten - rss_warm > 64 || rss_blocked - rss_warm > 64 || rss_after - rss_warm > 64 {
         return "the client grew from {rss_warm} kB after round 1 ({d1.records} records) to {rss_ten} kB after round 2 ({d2.records}), {rss_blocked} kB blocked and {rss_after} kB after"
+    }
+    if rss_warm - rss_ready > 512 {
+        return "the client's first use took {rss_warm - rss_ready} kB, from {rss_ready} kB at ready to {rss_warm} kB after round 1 ({d1.records} records), more than 512"
     }
     ""
 }
