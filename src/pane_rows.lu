@@ -5798,14 +5798,22 @@ fn flood_first_held(watched: int, unwatched: int) -> str {
     ""
 }
 
-// The two early deltas from a take whose later samples were flat, and the
-// deltas to refuse. Test the same decision the real flood uses.
+// Either arm can have warmed the one chunk before its first sample.
+// Equal early deltas alone are not enough: each arm has its own limit.
 fn row_watcher_flood_first_policy() -> str {
-    if flood_first_held(4104, 0).len > 0 { return "one 4,104-byte chunk refused" }
-    if flood_first_held(4096, 4096).len > 0 { return "matching early deltas refused" }
-    if flood_first_held(4103, 0).len == 0 || flood_first_held(4105, 0).len == 0 ||
-        flood_first_held(8208, 0).len == 0 || flood_first_held(0, 4104).len == 0 {
-        return "an early difference other than one extra watcher chunk was accepted"
+    for watched in [0, 4104] {
+        for unwatched in [0, 4104] {
+            if flood_first_held(watched, unwatched).len > 0 {
+                return "valid early deltas refused: watched={watched} unwatched={unwatched}"
+            }
+        }
+    }
+    for invalid in [0 - 4104, 4096, 4103, 4105, 8208] {
+        for other in [0, 4104, invalid] {
+            if flood_first_held(invalid, other).len == 0 || flood_first_held(other, invalid).len == 0 {
+                return "invalid early delta {invalid} accepted beside {other}"
+            }
+        }
     }
     ""
 }
