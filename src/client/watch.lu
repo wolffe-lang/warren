@@ -248,6 +248,7 @@ fn subscribe_turn(mut p: Peer, mut w: Watch) -> int {
             let record = if w.json then cmd.record_json(e) else cmd.record_line(e)
             var out = fs.stdout()
             fs.write_chunk(mut out, record) else { return OUTPUT_CLOSED }
+            for b in record { (mut w.note).push(b) }
         }
         if target_ended { return TARGET_ENDED }
         return ON
