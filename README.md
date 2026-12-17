@@ -273,8 +273,9 @@ What the Linux gate measures today is the harness, not a multiplexer:
   have decided each run by chance. At 50,000 lines tmux keeps about twice the rows warren's 2 MiB
   history ring holds on this text. The step has no tier of its own: it runs
   wherever the Linux gate runs (the `ci` label, `full-matrix`, trunk pushes,
-  the nightly and a dispatch), and its 2 warm-up and 7 measured rounds add
-  about 4 to 7 minutes to each of those runs.
+  the nightly and a dispatch). It runs 2 warm-up and 15 measured rounds and
+  reports the spread of paired tmux ratios, including when the 3% control
+  fails.
 - **What two watchers cost that drive** (`feed-cpu-with-watchers`, on the
   release build, in the same runs): the same 64 MiB drive of the release
   build alone, with two watchers subscribed to every event kind, and alone

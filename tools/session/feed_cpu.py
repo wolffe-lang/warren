@@ -35,10 +35,10 @@ control's, as REPORT, and exits 0 whatever they are: it is reported, not held, u
 control band. tmux is not driven.
 
 This is a timing row, and a step of the Linux gate: `tools/gate linux` runs it after the release leaf, on the release
-build (target/release/warren), in #138's drive with 2 warm-up and 7 measured rounds, held to #138's bar of 2.0 and
+build (target/release/warren), in #138's drive with 2 warm-up and 15 measured rounds, held to #138's bar of 2.0 and
 the 3% control. A hosted runner is a shared machine; the control is what says a run compared like with like, and a run
 whose control is past 3% fails by that reason alone. Measurements on a dedicated machine use the same script with
-other builds and drives. Its pure parts are held by tests/session/feed_cpu_rows.py (feed-cpu-decision) in the unit
+other builds and drives. The paired tmux/tmux ratios are printed even when the 3% control fails. Its pure parts are held by tests/session/feed_cpu_rows.py (feed-cpu-decision) in the unit
 gate.
 """
 import argparse
@@ -139,6 +139,24 @@ def figures(runs):
         if values:
             out[tool] = {'median': statistics.median(values), 'least': min(values), 'n': len(values)}
     return out
+
+
+def control_spread(runs):
+    """Same-round tmux-again/tmux ratios; incomplete pairs cannot give a spread."""
+    by_tool = {'tmux': {}, 'tmux-again': {}}
+    for run in runs:
+        if run['tool'] not in by_tool:
+            continue
+        rows = by_tool[run['tool']]
+        r = run['round']
+        if run['status'] != 'ok' or run['cpu_s'] <= 0 or r in rows:
+            return None
+        rows[r] = run['cpu_s']
+    base, again = by_tool.values()
+    if not base or base.keys() != again.keys():
+        return None
+    ratios = [again[r] / base[r] for r in base]
+    return len(ratios), min(ratios), statistics.median(ratios), max(ratios), statistics.median(abs(x-1) for x in ratios)
 
 
 def judge(f, held, limit=LIMIT, control_limit=CONTROL_LIMIT):
@@ -419,11 +437,17 @@ def main():
             r = drive(binary_of[tool], tool, args.out, feed, tag, history=args.tmux_history)
             print(run_line(tag, r), flush=True)
             if not warm:
-                runs.append(r)
+                runs.append(dict(r, round=rnd - args.warmup))
     why = []
     bad = [r for r in runs if r['status'] != 'ok' or 'leftover' in r]
     if bad:
         why.append('%d of %d drives not measured or left a server' % (len(bad), len(runs)))
+    spread = control_spread(runs)
+    if spread is not None and spread[0] == args.rounds:
+        print('MEASURE feed-cpu pairs=%d min-ratio=%.4f median-ratio=%.4f max-ratio=%.4f '
+              'median-absolute-deviation-from-one=%.4f' % spread, flush=True)
+    else:
+        why.append('incomplete tmux same-round spread')
     f = figures(runs)
     if not {'tmux', 'tmux-again', held} <= set(f):
         why.append('a median is missing')
