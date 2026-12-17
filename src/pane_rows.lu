@@ -5775,7 +5775,7 @@ fn flood_flat(mut r: Rig, watched: bool) -> FloodFlat {
 // What the never-reads rows hold: after the first 100,000 titles (by which
 // the turn's largest read has been seen), 900,000 more leave the server's
 // live bytes equal to the byte and its resident size within 64 KiB. The
-// figure after the first 1,000 is printed beside them, not held.
+// figure after the first 1,000 is printed here; the early check is separate.
 fn flood_held(name: str, f: FloodFlat) -> str {
     if f.why.len > 0 { return f.why }
     print("MEASURE {name} live-bytes 1000={f.live[0]} 100000={f.live[1]} 1000000={f.live[2]} first-to-100000={f.live[1] - f.live[0]} server-rss-kb 1000={f.rss[0]} 100000={f.rss[1]} 1000000={f.rss[2]}")
@@ -5787,12 +5787,14 @@ fn flood_held(name: str, f: FloodFlat) -> str {
 }
 
 // The live counter charges malloc_usable_size, including Wolf's recycled
-// region chunks. One more 4,096-byte chunk costs 4,104 on the Linux
-// allocator. A watcher can hit that scratch high-water after the first
-// sample. Do not waive any other difference, or any late growth.
+// region chunks. One 4,096-byte chunk costs 4,104 on the Linux allocator.
+// Either server can first hit that scratch high-water between samples.
+fn flood_first_delta_held(delta: int) -> bool {
+    delta == 0 || delta == 4104
+}
+
 fn flood_first_held(watched: int, unwatched: int) -> str {
-    let extra = watched - unwatched
-    if extra != 0 && extra != 4104 {
+    if !flood_first_delta_held(watched) || !flood_first_delta_held(unwatched) {
         return "live bytes from 1,000 to 100,000 titles: {watched} more with a watcher, {unwatched} more without"
     }
     ""
@@ -5821,7 +5823,7 @@ fn row_watcher_flood_first_policy() -> str {
 // A watcher subscribed to every kind that never reads, beside the flood, with
 // no client attached so that nothing but the watcher is owed what the pane
 // does: both the watched and the unwatched server stay flat after 100,000.
-// Compare their early changes separately, permitting one scratch chunk.
+// Bound each early change independently: no change or one scratch chunk.
 // Neither reading from the watcher nor a larger late allowance is needed.
 fn row_watcher_never_reads_flat(mut r: Rig) -> str {
     let watched = flood_flat(mut r, true)
