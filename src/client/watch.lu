@@ -8,6 +8,7 @@
 //! target selects.
 use std.env
 use std.fs
+use std.signal
 use proto
 use server
 use cmd
@@ -102,6 +103,9 @@ pub fn subscribe(args: List[str]) -> int {
         return 1
     }
     if named == 0 { return subscribe_usage() }
+    // A reader that leaves (`| head -n 1`) ends the run with 0 and nothing
+    // said: a write to the closed pipe fails, and is not a signal that kills.
+    signal.ignore(signal.broken_pipe()) else |_| {}
     let sock = server.socket_path(server.runtime_dir())
     let long = server.socket_path_problem(sock)
     if long.len > 0 {
