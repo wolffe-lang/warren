@@ -277,7 +277,7 @@ fn subscribe_turn(mut p: Peer, mut w: Watch) -> int {
 fn subscription_end(why: int, w: Watch) -> int {
     if why == STOPPED {
         eprint("warren: subscribe: the server stopped")
-        return 0
+        return 1
     }
     if why == TARGET_ENDED || why == OUTPUT_CLOSED { return 0 }
     if why == GONE {
