@@ -21,15 +21,7 @@ fn put_quoted(mut out: List[byte], text: str) {
     while i < bytes.len {
         let b = bytes[i]
         let v = b as int
-        var escaped = if v < 32 || v == 127 then v else 0 - 1
-        if v == 194 && i + 1 < bytes.len {
-            let tail = bytes[i + 1] as int
-            if tail >= 128 && tail <= 159 {
-                // In C2 80..9F the second byte is also the scalar value.
-                escaped = tail
-                i += 1
-            }
-        }
+        let escaped = if v < 32 || v == 127 then v else 0 - 1
         if v == 34 || v == 92 {
             (mut out).push(92 as byte)
             (mut out).push(b)
