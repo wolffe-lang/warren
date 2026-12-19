@@ -91,6 +91,7 @@ step display-retry-rows python3 -I tests/vt/display_retry_rows.py
 step display-reset-unit python3 -I tests/vt/display_reset_rows.py --unit
 # pane-memory-vs-tmux's verdict on one state, held on hosted readings and at its limits (#169).
 step pane-memory-decision python3 -I tests/session/pane_memory_decision_rows.py
+step list-json-c1-parser python3 -I tests/session/list_json_c1.py --self-test
 # feed-cpu-vs-tmux's pure parts: its verdict, the server's CPU from /proc, a drive's end, its text file (#138).
 step feed-cpu-decision python3 -I tests/session/feed_cpu_rows.py
 # Every field of a pane slot (Pane, Vt) named with what a reuse does to it.
@@ -161,6 +162,7 @@ step checked-keys python3 -I tests/vt/checked_rows.py --out "$root/target/checke
 step checked-toml python3 -I tests/vt/checked_rows.py --out "$root/target/checked-toml" --label checked-toml "$WOLF" config_toml_test
 step checked-pacing python3 -I tests/vt/checked_rows.py --out "$root/target/checked-pacing" --label checked-pacing "$WOLF" pacing_test
 step build "$WOLF" build --deny-warnings src/warren.lu -o "$root/target/native/warren"
+step list-json-c1 python3 -I tests/session/list_json_c1.py --warren "$root/target/native/warren"
 step version-flag python3 -I tests/vt/version_flag.py "$root/target/native/warren"
 step cli-native python3 -I tests/vt/cli_rows.py "$root/target/native/warren"
 step cases-native python3 -I tests/vt/compare_cases.py "$root/target/native/warren"
