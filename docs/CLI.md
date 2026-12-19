@@ -445,6 +445,8 @@ the schema 2 listing of the same state.
   path is used only while it names a directory that exists, so a shell whose
   directory was removed is listed at `start`. On macOS and PAX there is no
   `proc`.
-- Strings are written as they are in UTF-8, with a quote and a backslash
-  escaped and every byte below 0x20, and 0x7f, as `\u00XX`.
+- Strings keep ordinary UTF-8 as it is. Quotes and backslashes are escaped;
+  C0 controls, DEL, and C1 controls (U+0080–U+009F) use lowercase JSON
+  `\u00xx` escapes, so no literal control appears inside a string. JSON
+  readers still get the original characters.
 - A tab's `name` is empty until it is renamed.
