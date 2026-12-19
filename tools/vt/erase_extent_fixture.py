@@ -135,9 +135,12 @@ class Trace:
             # the cell that moved there from the last column; warren keeps it.
             # A second half moving there leaves the reference a lone first half
             # its own two passes read differently: not observable.
-            self.dch_tail.append({'offset': offset, 'end': end, 'count': count, 'screen': self.alternate,
-                                  'row': self.row, 'col': boundary,
-                                  'observable': row.cells[self.cols - 1].width != 0})
+            report = {'offset': offset, 'end': end, 'count': count,
+                      'screen': self.alternate, 'row': self.row, 'col': boundary}
+            observable = row.cells[self.cols - 1].width != 0
+            self.dch_tail.append({**report, 'observable': observable})
+            if not observable:
+                self.reference_exclusions.append({'name': 'DCH-tail-wide-report', **report})
         blanks = [Cell(self.background, contract=insert, reference=insert, changed=True) for _ in range(count)]
         if insert:
             row.cells[first:] = blanks + row.cells[first:self.cols - count]

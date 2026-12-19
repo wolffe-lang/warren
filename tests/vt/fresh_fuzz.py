@@ -188,7 +188,7 @@ def main():
         print('FAIL fresh-reference-exclusion-count cases=%d maximum=5' % len(excluded), flush=True)
         return 1
     (args.out / 'header.json').write_text(json.dumps({key: value for key, value in manifest.items() if key != 'cases'}, indent=2) + '\n')
-    print('FRESH-DRIVE seeds=%d original-dumps=%d paired-dumps-at-most=%d terminal-processes-at-most=%d excluded-RI-HT-mark=%d P2-strategies=2 resize-paths=4' %
+    print('FRESH-DRIVE seeds=%d original-dumps=%d paired-dumps-at-most=%d terminal-processes-at-most=%d reference-excluded=%d P2-strategies=2 resize-paths=4' %
           (args.seeds, len(selected), 3 * len(selected), 9 * len(selected), len(excluded)), flush=True)
 
     def d7(frame, data):
