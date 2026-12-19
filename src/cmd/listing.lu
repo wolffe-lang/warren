@@ -4,8 +4,8 @@
 //! tiled panes in the order they are drawn (bottom first), each pane saying
 //! whether it is a float and its place in the stack. Pure: built from a
 //! target.Snapshot.
-//! Strings are written with a quote and a backslash escaped and every byte
-//! below 0x20, and 0x7f, as `\u00XX`; other UTF-8 as it is. A pane with no
+//! Strings are written with a quote and a backslash escaped, and C0, DEL
+//! and C1 controls as `\u00xx`; other UTF-8 as it is. A pane with no
 //! program has a null pid. Field order is fixed, so two listings of one
 //! state are equal byte for byte.
 
@@ -14,20 +14,33 @@ fn put(mut out: List[byte], text: str) {
 }
 
 fn put_quoted(mut out: List[byte], text: str) {
-    let hex = "0123456789abcdef"
+    let hex = "0123456789abcdef".bytes()
+    let bytes = text.bytes()
     (mut out).push(34 as byte)
-    for b in text.bytes() {
+    var i = 0
+    while i < bytes.len {
+        let b = bytes[i]
         let v = b as int
+        var escaped = if v < 32 || v == 127 then v else 0 - 1
+        if v == 194 && i + 1 < bytes.len {
+            let tail = bytes[i + 1] as int
+            if tail >= 128 && tail <= 159 {
+                // In C2 80..9F the second byte is also the scalar value.
+                escaped = tail
+                i += 1
+            }
+        }
         if v == 34 || v == 92 {
             (mut out).push(92 as byte)
             (mut out).push(b)
-        } else if v < 32 || v == 127 {
+        } else if escaped >= 0 {
             put(mut out, "\\u00")
-            (mut out).push(hex.bytes()[v / 16])
-            (mut out).push(hex.bytes()[v % 16])
+            (mut out).push(hex[escaped / 16])
+            (mut out).push(hex[escaped % 16])
         } else {
             (mut out).push(b)
         }
+        i += 1
     }
     (mut out).push(34 as byte)
 }
