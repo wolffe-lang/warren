@@ -220,7 +220,11 @@ comparisons. Current whole-frame comparisons cover eight cases, 156 census
 streams and five recordings, plus the frozen 32-seed baseline. Named divergences
 and source-triggered report limits have complete-frame fixtures; repaired D9/D13
 and split D15 reference inputs and D10's failed raw reports never become
-candidate-derived goldens. The Linux drive records 200 requested-4KiB streams with bytewise/random
+candidate-derived goldens. The fresh drive names `DCH-tail-wide-report` when
+both the start of the vacated span and the last column held wide continuations
+before a deletion. The reference's two reads then disagree; the case has no
+complete-frame comparison but still runs the candidate replay and resize checks.
+The Linux drive records 200 requested-4KiB streams with bytewise/random
 P2 and primary content/rendition/resize-path checks; the nightly profile uses
 5000 seeds. Both profiles' step limits and drive deadlines are sized from the
 measured pace, and each limit is held to at least twice the slowest green gate
