@@ -78,6 +78,27 @@ def trace_rows():
     row('trace-control-narrow-only', lambda: none(C + b'1;10HQ' + C + b'1;1H' + C + b'7P'))
 
 
+def exclusion_rows():
+    def second_half():
+        from dch_tail_fixture import repair
+        from erase_extent_fixture import trace
+
+        for data, cols, rows, count, col in ((Z1, 80, 24, 35, 45), (LAST_PAIR, 10, 4, 1, 9)):
+            found = trace(data, cols, rows)['reference_exclusions']
+            expected = {'name': 'DCH-tail-wide-report', 'offset': len(data) - len(C + b'%dP' % count),
+                        'end': len(data), 'count': count, 'screen': 0, 'row': 1, 'col': col}
+            assert found == [expected], found
+
+        # The same split boundary with a narrow final cell is still D15.
+        narrow = C + b'1;45H' + WIDE + C + b'1;80HQ' + C + b'1;1H' + C + b'35P'
+        assert trace(narrow, 80, 24)['reference_exclusions'] == []
+        assert len(repair(narrow, 80, 24)[1]) == 1
+        # A wide final cell without that boundary does not exclude the frame.
+        assert trace(Z1[:-len(C + b'35P')] + C + b'36P', 80, 24)['reference_exclusions'] == []
+
+    row('reference-exclusion-second-half', second_half)
+
+
 def split_rows():
     def split_pair_deleted():
         from dch_tail_fixture import repair
@@ -164,6 +185,7 @@ def bound_rows():
 
 def main():
     trace_rows()
+    exclusion_rows()
     split_rows()
     bound_rows()
     if FAILED:
