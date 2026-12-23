@@ -64,6 +64,12 @@ focused pane. `warren.toml` ([CONFIG](docs/CONFIG.md)) decides whether programs
 in panes may write the clipboard too; by default they may not. `vt-dump` is a diagnostic command.
 [MAP](docs/MAP.md) separates what is planned from what is measured.
 
+In 84 detached output tests against tmux 3.4 with equally bounded history,
+Warren used less server CPU and finished sooner in 71 cases, and used less
+peak server memory in 63. It finished sooner in every 80×24 test and every
+wide-text test, but took 2.63 to 3.30 times as long as tmux for ASCII output
+in full 240×80 panes.
+
 ## What is planned
 
 - **A server and clients.** One server per user owns every pseudo-terminal and
