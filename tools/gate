@@ -344,6 +344,7 @@ step client-rows client_rows
 step pane-memory-start python3 -I tools/session/pane_memory.py --warren "$root/target/native/warren" \
   --out "$root/target/pane-memory-start" --start-check
 [ "$mode" = linux ] || exit 0
+step detached-clock-minute python3 -I tests/vt/detached_clock.py "$root/target/native/warren" "$root/target/native/pane-rows"
 # The oracle rows. No step here skips: without the pinned binaries it is red.
 oracle_identity() {
   [ "$(xterm -version)" = 'XTerm(390)' ] || { echo "FAIL oracle-identity: $(xterm -version 2>&1)"; return 1; }

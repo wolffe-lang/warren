@@ -6112,8 +6112,55 @@ fn read_bytes_helper(path: str, count: int) -> int {
     0
 }
 
+// The detached-clock row uses a fresh peer on each side of its silence.
+// Check the very first full image, not a later, corrected delta.
+fn clock_view(dir: str, prime: bool) -> int {
+    let r = Rig { warren: "", dir: dir, server: 0 - 1, started: false }
+    let start = time.unix_ms()
+    var p = attach(r, 240, 82, "s", 0) else { return 2 }
+    if !client.until_kind(mut p, 131, 5000) || p.frames != 1 || p.full_frames != 1 ||
+        p.image.cols != 240 || p.image.rows != 82 || clock_cells_are(p.image) != "" {
+        client.hang_up(mut p)
+        return 2
+    }
+    let ms = time.unix_ms()
+    if start / 60000 != ms / 60000 {
+        client.hang_up(mut p)
+        return 2
+    }
+    let shown = clock_of(p.image)
+    let want = local_hhmm(ms / 1000)
+    let row = if prime { "clock-prime" } else { "clock-reattach-image" }
+    if shown != want {
+        print("FAIL {row} first={shown} expected={want}")
+        client.hang_up(mut p)
+        return 1
+    }
+    print("PASS {row} first={shown} expected={want}")
+    if prime {
+        client.hang_up(mut p)
+        return 0
+    }
+    let boundary = (ms / 60000 + 1) * 60000
+    let next = local_hhmm(boundary / 1000)
+    let until = now_ms() + 62000
+    while now_ms() < until && time.unix_ms() < boundary + 1000 && clock_of(p.image) == shown {
+        if client.step(mut p, 100) < 0 { return 2 }
+    }
+    let late = time.unix_ms() - boundary
+    let actual = clock_of(p.image)
+    client.hang_up(mut p)
+    if actual != next || late < 0 || late >= 1000 {
+        print("FAIL clock-reattach-tick shown={actual} expected={next} late-ms={late}")
+        return 1
+    }
+    print("PASS clock-reattach-tick shown={actual} expected={next} late-ms={late}")
+    0
+}
+
 fn main() -> int {
     let args = env.args()
+    if args.len == 3 && args[0] == "--clock-view" { return clock_view(args[1], args[2] == "prime") }
     if args.len == 3 && args[0] == "--mouse-probe" { return mouse_probe_helper(args[1], args[2].to_int() else 0) }
     if args.len == 3 && args[0] == "--read-bytes" { return read_bytes_helper(args[1], args[2].to_int() else 1) }
     if args.len == 2 && args[0] == "--print-size" { return print_size(args[1]) }
