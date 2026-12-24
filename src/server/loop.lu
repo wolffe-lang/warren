@@ -933,11 +933,12 @@ fn marks_of(s: Server, si: int, tab: int) -> int {
 // connection does not display the bar. Check at departure, not on every
 // poll; zero disables both the deadline and its expiry on unrelated input.
 fn disarm_unused_clock(mut s: Server) {
-    if s.clock_next == 0 { return }
+    if s.clock_next <= 0 { return }
     for session in s.sessions {
         if session.live && session.members > 0 { return }
     }
-    s.clock_next = 0
+    // A negative deadline stays disarmed but remembers the missed boundary.
+    s.clock_next = 0 - s.clock_next
 }
 
 /// The local time's hour and minute (TZ or /etc/localtime; UTC where the
@@ -4462,7 +4463,12 @@ fn hello(mut s: Server, index: int) {
     s.sessions[si].members = s.sessions[si].members + 1
     // A detached server can have missed any number of minutes. Refresh
     // before its first image, without swallowing a tick due to another peer.
-    if s.clock_next == 0 { read_clock(mut s) }
+    if s.clock_next <= 0 {
+        let previous = 0 - s.clock_next
+        read_clock(mut s)
+        // Skip one tick only on reattachment after a missed minute.
+        if previous > 0 && previous < s.clock_next { s.clock_next += 60000 }
+    }
     mark_stale(mut s.conns[index], now_ns())
     recompute_size(mut s, si)
     // A warren.toml that did not parse is named to every attaching client.
