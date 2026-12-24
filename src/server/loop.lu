@@ -935,7 +935,7 @@ fn marks_of(s: Server, si: int, tab: int) -> int {
 fn disarm_unused_clock(mut s: Server) {
     if s.clock_next == 0 { return }
     for session in s.sessions {
-        if session.live && session.members > 0 { return }
+        if session.live { return }
     }
     s.clock_next = 0
 }
