@@ -918,9 +918,11 @@ marked instead (tmux 3.4 draws both rules the same way, measured by its
 `+` once a pane of it wrote while the tab was not shown, and `!` once one rang
 the bell then (the bell itself reaches clients only from the shown tab);
 showing the tab clears `+` and `!`. The clock is the local time (`TZ` or
-`/etc/localtime`; UTC where no zone can be read), read when the server starts
-and again at each minute's boundary, which is the clock's only wake; every
-session's line one is then drawn again.
+`/etc/localtime`; UTC where no zone can be read). The first attached client
+gets the current time in its first image. While any session has an attached
+client, one timer updates the bars of attached sessions at each minute
+boundary. The last client leaving disarms it. Command connections and
+watchers do not display the bar.
 
 **Damage.** A client's image is a delta against what it holds, over what may
 have changed: the rects of the shown panes whose grids changed since its last
