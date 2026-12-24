@@ -937,7 +937,7 @@ fn disarm_unused_clock(mut s: Server) {
     for session in s.sessions {
         if session.live && session.members > 0 { return }
     }
-    s.clock_next = 0
+    s.clock_next = (time.unix_ms() / 60000 + 3) * 60000
 }
 
 /// The local time's hour and minute (TZ or /etc/localtime; UTC where the
