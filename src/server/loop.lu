@@ -295,6 +295,7 @@ fn leave(mut s: Server, index: int) {
     s.conns[index].member = false
     if si >= 0 && si < s.sessions.len && s.sessions[si].live {
         s.sessions[si].members = s.sessions[si].members - 1
+        if s.sessions[si].members == 0 { disarm_unused_clock(mut s) }
         recompute_size(mut s, si)
     }
 }
@@ -544,6 +545,8 @@ fn end_session(mut s: Server, si: int) {
     forget_saved(mut s, si)
     s.sessions[si].live = false
     s.sessions[si].members = 0
+    // An ending peer may still owe its last ACK, but no new bar.
+    disarm_unused_clock(mut s)
     if live_sessions(s) == 0 {
         // A command that ended the last session has its REPLY queued before
         // the stop, as kill-server's is.
@@ -924,6 +927,17 @@ fn marks_of(s: Server, si: int, tab: int) -> int {
         i += 1
     }
     0
+}
+
+// Only attached session members use the clock. A watcher or command
+// connection does not display the bar. Check at departure, not on every
+// poll; zero disables both the deadline and its expiry on unrelated input.
+fn disarm_unused_clock(mut s: Server) {
+    if s.clock_next == 0 { return }
+    for session in s.sessions {
+        if session.live && session.members > 0 { return }
+    }
+    s.clock_next = 0
 }
 
 /// The local time's hour and minute (TZ or /etc/localtime; UTC where the
@@ -4446,6 +4460,9 @@ fn hello(mut s: Server, index: int) {
     s.conns[index].seen_scan = 0 - 1
     s.conns[index].seen_bar = 0 - 1
     s.sessions[si].members = s.sessions[si].members + 1
+    // A detached server can have missed any number of minutes. Refresh
+    // before its first image, without swallowing a tick due to another peer.
+    if s.clock_next == 0 { read_clock(mut s) }
     mark_stale(mut s.conns[index], now_ns())
     recompute_size(mut s, si)
     // A warren.toml that did not parse is named to every attaching client.
@@ -5328,6 +5345,7 @@ fn begin_stop(mut s: Server, why: str) {
     // Every live session is written before any pane hangs up.
     save_sessions(mut s)
     s.stopping = true
+    s.clock_next = 0
     s.stop_deadline = now_ns() + STOPPING_MS * 1000000
     listener_interest(mut s)
     var i = 0
@@ -5396,12 +5414,12 @@ fn timers(mut s: Server, now: int) {
         }
         i += 1
     }
-    // The minute moved: every session's line one is drawn again.
+    // The minute moved: only attached sessions need a new bar.
     if s.clock_next > 0 && time.unix_ms() >= s.clock_next {
         read_clock(mut s)
         var si = 0
         while si < s.sessions.len {
-            if s.sessions[si].live {
+            if s.sessions[si].live && s.sessions[si].members > 0 {
                 s.sessions[si].bar_gen = s.sessions[si].bar_gen + 1
                 session_changed(mut s, si, now)
             }
@@ -5436,8 +5454,8 @@ fn next_deadline_ms(s: Server, now: int) -> int {
         let pass = if s.save_next > now then s.save_next else now
         if at < 0 || pass < at { at = pass }
     }
-    // The clock's next minute, while a session is live.
-    if s.clock_next > 0 && live_sessions(s) > 0 {
+    // The next minute, armed only while a session has a member.
+    if s.clock_next > 0 {
         let left = s.clock_next - time.unix_ms()
         let tick = now + (if left > 0 then left else 0) * 1000000
         if at < 0 || tick < at { at = tick }
@@ -5648,7 +5666,6 @@ pub fn serve() -> int {
         clock_hour: 0, clock_minute: 0, clock_next: 0, host_name: host, save_due: false, save_next: 0,
         watchers: watcher_pool(), ring: new_ring(), change: 0,
     }
-    read_clock(mut s)
     // Saved sessions are made before the socket is there: the first client
     // to dial finds them, and the client that started this server reads
     // what was restored.
