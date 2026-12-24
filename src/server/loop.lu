@@ -945,7 +945,7 @@ fn disarm_unused_clock(mut s: Server) {
 fn read_clock(mut s: Server) {
     let ms = time.unix_ms()
     let sec = ms / 1000
-    s.clock_next = (ms / 60000 + 1) * 60000
+    s.clock_next = (ms / 60000 + 2) * 60000
     let l = time.local(sec) else |_| {
         s.clock_hour = sec % 86400 / 3600
         s.clock_minute = sec % 3600 / 60
