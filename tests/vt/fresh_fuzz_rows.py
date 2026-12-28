@@ -121,6 +121,26 @@ def exercise_observation_plan(out, conflicting, *, unclassified=False):
     assert result['failed'] == int(conflicting > 5) + 2 * unclassified
 
 
+def strict_reference_error_types():
+    import run as oracle
+    import origin_fixture
+
+    # A successful terminal launch can still return inconsistent cell data.
+    # The ordinary origin wrapper must not reinterpret that as cursor metadata.
+    mismatch = [([ord('A')], '-', 0)]
+    with patch.object(oracle, 'run_pass', return_value={}), \
+            patch.object(oracle, 'describe', side_effect=lambda _: oracle.lay_out(mismatch, ['FFBE'], 1, row=7)), \
+            patch.object(origin_fixture, 'finish_d12', side_effect=AssertionError('not a cursor report')), \
+            TemporaryDirectory() as path:
+        work = Path(path)
+        try:
+            origin_fixture.dump(None, work / 'input', 1, 1, work)
+        except oracle.FrameConflict as error:
+            assert error.row == 7
+        else:
+            raise AssertionError('inconsistent cell reports accepted')
+
+
 def main():
     assert profile_settings('pull-request') == (200, 4096)
     assert profile_settings('nightly') == (5000, 4096)
@@ -163,6 +183,7 @@ def main():
             except (AssertionError, KeyError) as error:
                 print(f'FAIL fresh-reference-observed-exclusions {label}: {error}', flush=True)
                 return 1
+    strict_reference_error_types()
     print('PASS fresh-reference-observed-exclusions possible=9 cap=5 below-at-above wrong-row-and-unrelated-refused all-candidate-checks')
     return 0
 
