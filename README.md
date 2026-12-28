@@ -226,10 +226,14 @@ comparisons. Current whole-frame comparisons cover eight cases, 156 census
 streams and five recordings, plus the frozen 32-seed baseline. Named divergences
 and source-triggered report limits have complete-frame fixtures; repaired D9/D13
 and split D15 reference inputs and D10's failed raw reports never become
-candidate-derived goldens. The fresh drive names `DCH-tail-wide-report` when
-both the start of the vacated span and the last column held wide continuations
-before a deletion. The reference's two reads then disagree; the case has no
-complete-frame comparison but still runs the candidate replay and resize checks.
+candidate-derived goldens. The fresh drive names a possible `DCH-tail-wide-report`
+when the start of the vacated span and the last column both held wide
+continuations before a deletion. It still compares the complete frame when the
+reference reads agree. Only a cell-report disagreement on a traced row in the
+active screen excludes the comparison; a missing or malformed report stays
+red. Every case still runs candidate replay and resize checks. The drive reports
+possible and observed exclusions separately and fails after running the cases
+if more than five complete-frame comparisons were excluded.
 The Linux drive records 200 requested-4KiB streams with bytewise/random
 P2 and primary content/rendition/resize-path checks; the nightly profile uses
 5000 seeds. Both profiles' step limits and drive deadlines are sized from the
