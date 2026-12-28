@@ -162,7 +162,8 @@ class Trace:
             if cp != 0x200D and self.ri_offset >= 0 and self.ri_tab_offset >= 0:
                 self.reference_exclusions.append({'name': 'RI-HT-combining-open',
                     'ri_offset': self.ri_offset, 'ht_offset': self.ri_tab_offset,
-                    'mark_offset': offset, 'scalar': 'U+%04X' % cp})
+                    'mark_offset': offset, 'scalar': 'U+%04X' % cp,
+                    'row': self.row, 'screen': self.alternate})
             if cp == 0x200D or (self.col == 1 and not self.pending):
                 return
             row = self.screen[self.row - 1]

@@ -44,6 +44,8 @@ def profile_deadline(name):
 
 
 KNOWN_LIST = ROOT / 'tests/vt/fresh-known.json'
+# Protect complete-frame coverage. A source hint alone does not cost coverage.
+REFERENCE_EXCLUSION_BUDGET = 5
 # The failures a known seed may list: every name the drive gives a case except a
 # reference terminal that never opened its display or died on a signal, which
 # are retried and rate-bounded, never a seed's own defect.
@@ -165,7 +167,7 @@ def main():
     from erase_extent_fixture import trace
     args.out.mkdir(parents=True, exist_ok=False)
     rules = ('D7', 'D9', 'D12', 'D13', 'D15', 'RPT-BRIGHT-BOLD-COLOUR', 'RPT-TABS-COLUMN-ONE')
-    manifest = {'schema': 2, 'seeds': args.seeds, 'requested_bytes': args.bytes,
+    manifest = {'schema': 3, 'seeds': args.seeds, 'requested_bytes': args.bytes,
         'selected_case_count': len(selected), 'diagnostic_selection': args.case,
         'pins_sha256': hashlib.sha256((ROOT / 'warren-oracle.toml').read_bytes()).hexdigest(),
         'fixture_sha256': {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in
@@ -178,18 +180,15 @@ def main():
         'cases': {}, 'failed': 0, 'known': {}, 'fixed': {}, 'display_retries': []}
     started = time.monotonic()
     source_models = {name: trace(data) for name, data in selected.items()}
-    excluded = {name: model['reference_exclusions'] for name, model in source_models.items()
-                if model['reference_exclusions']}
-    manifest['reference_excluded_cases'] = len(excluded)
-    manifest['reference_exclusions'] = excluded
-    if len(excluded) > 5:
-        manifest.update(held_for_exclusion_count=True, failed=1)
-        (args.out / 'result.json').write_text(json.dumps(manifest, indent=2) + '\n')
-        print('FAIL fresh-reference-exclusion-count cases=%d maximum=5' % len(excluded), flush=True)
-        return 1
+    candidates = {name: model['reference_exclusions'] for name, model in source_models.items()
+                  if model['reference_exclusions']}
+    manifest['reference_candidate_cases'] = len(candidates)
+    manifest['reference_candidates'] = candidates
+    manifest['reference_excluded_cases'] = 0
+    manifest['reference_exclusions'] = {}
     (args.out / 'header.json').write_text(json.dumps({key: value for key, value in manifest.items() if key != 'cases'}, indent=2) + '\n')
-    print('FRESH-DRIVE seeds=%d original-dumps=%d paired-dumps-at-most=%d terminal-processes-at-most=%d reference-excluded=%d P2-strategies=2 resize-paths=4' %
-          (args.seeds, len(selected), 3 * len(selected), 9 * len(selected), len(excluded)), flush=True)
+    print('FRESH-DRIVE seeds=%d original-dumps=%d paired-dumps-at-most=%d terminal-processes-at-most=%d reference-candidates=%d P2-strategies=2 resize-paths=4' %
+          (args.seeds, len(selected), 3 * len(selected), 9 * len(selected), len(candidates)), flush=True)
 
     def d7(frame, data):
         result = copy.deepcopy(frame)
@@ -209,7 +208,7 @@ def main():
             source = work / 'input.in'
             source.write_bytes(data)
             entry = {'input_sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data),
-                     'failures': [], 'rules': {}, 'reference_exclusion': excluded.get(name, [])}
+                     'failures': [], 'rules': {}, 'reference_exclusion': []}
             written = None
             stages = []
             retries_before = len(display.retries)
@@ -230,15 +229,32 @@ def main():
                 (work / (label + '.screen')).write_text(screen.dumps(frame))
                 return frame
 
+            def original_reference():
+                try:
+                    return dump_input('reference', data)
+                except oracle.FrameConflict as error:
+                    model = source_models[name]
+                    matches = [trigger for trigger in candidates.get(name, ())
+                               if trigger['row'] == error.row and trigger['screen'] == model['active_alternate']]
+                    if not matches:
+                        raise
+                    entry['reference_exclusion'] = matches
+                    entry['excluded_reference_observation_error'] = str(error)
+                    manifest['reference_exclusions'][name] = matches
+                    manifest['reference_excluded_cases'] += 1
+                    print('REFERENCE-EXCLUDED %s row=%d reasons=%s' % (
+                        name, error.row, ','.join(sorted({item['name'] for item in matches}))), flush=True)
+                    return None
+
             try:
-                reference = dump_input('reference', data)
-                current = stage('D7', reference, {'mode': 'synchronized-output', 'value': d7(reference, data)['modes']['synchronized-output']}, True, True)
-                entry['reference_report_divergences'] = ['D12'] if (work / 'reference/D12.json').exists() else []
-                if entry['reference_report_divergences']:
-                    manifest['rule_counts']['D12']['source_cases'] += 1
-                    manifest['rule_counts']['D12']['cases_with_permitted_delta'] += 1
-                    entry['rules']['D12'] = json.loads((work / 'reference/D12.json').read_text())
-                if not entry['reference_exclusion']:
+                reference = original_reference()
+                if reference is not None:
+                    current = stage('D7', reference, {'mode': 'synchronized-output', 'value': d7(reference, data)['modes']['synchronized-output']}, True, True)
+                    entry['reference_report_divergences'] = ['D12'] if (work / 'reference/D12.json').exists() else []
+                    if entry['reference_report_divergences']:
+                        manifest['rule_counts']['D12']['source_cases'] += 1
+                        manifest['rule_counts']['D12']['cases_with_permitted_delta'] += 1
+                        entry['rules']['D12'] = json.loads((work / 'reference/D12.json').read_text())
                     current_input, injections = background_input(data)
                     if injections:
                         paired = dump_input('background-repaired-reference', current_input)
@@ -280,10 +296,7 @@ def main():
                     written = d7(current, data)
                     (work / 'expected.screen').write_text(screen.dumps(written))
             except (AssertionError, oracle.OracleError, ValueError, OSError, subprocess.TimeoutExpired) as error:
-                if entry['reference_exclusion']:
-                    entry['excluded_reference_observation_error'] = str(error)
-                else:
-                    entry['failures'].append({'name': failure_name(error), 'error': str(error)})
+                entry['failures'].append({'name': failure_name(error), 'error': str(error)})
                 written = None
             command = [args.warren, 'vt-dump', '--history-bytes', '1048576']
             native = subprocess.run(command, input=data, capture_output=True, cwd=ROOT, timeout=30)
@@ -330,10 +343,15 @@ def main():
             (args.out / 'progress.json').write_text(json.dumps({'completed': len(manifest['cases']), 'failed': manifest['failed']}) + '\n')
     manifest['launches'] = display.launches
     rate_verdict(manifest, display)
+    lost = manifest['reference_excluded_cases']
+    if lost > REFERENCE_EXCLUSION_BUDGET:
+        manifest['reference_exclusion_budget_exceeded'] = True
+        manifest['failed'] += 1
+        print('FAIL fresh-reference-exclusion-count cases=%d maximum=%d' % (lost, REFERENCE_EXCLUSION_BUDGET), flush=True)
     (args.out / 'result.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print('FRESH-RULE-COUNTS ' + json.dumps(manifest['rule_counts'], sort_keys=True), flush=True)
     print('FRESH-FUZZ completed=%d requested=%d failed=%d known=%d fixed=%d reference-excluded=%d display-retries=%d launches=%d retry-bound=%d' %
-          (len(manifest['cases']), len(selected), manifest['failed'], len(manifest['known']), len(manifest['fixed']), len(excluded),
+          (len(manifest['cases']), len(selected), manifest['failed'], len(manifest['known']), len(manifest['fixed']), lost,
            len(manifest['display_retries']), display.launches, oracle.retry_bound(display.launches)), flush=True)
     return bool(manifest['failed'])
 
