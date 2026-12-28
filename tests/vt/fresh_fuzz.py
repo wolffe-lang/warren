@@ -343,7 +343,7 @@ def main():
             (args.out / 'progress.json').write_text(json.dumps({'completed': len(manifest['cases']), 'failed': manifest['failed']}) + '\n')
     manifest['launches'] = display.launches
     rate_verdict(manifest, display)
-    lost = manifest['reference_excluded_cases']
+    lost = manifest['reference_candidate_cases']
     if lost > REFERENCE_EXCLUSION_BUDGET:
         manifest['reference_exclusion_budget_exceeded'] = True
         manifest['failed'] += 1
