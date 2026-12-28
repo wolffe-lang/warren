@@ -53,6 +53,14 @@ class OracleError(Exception):
     pass
 
 
+class FrameConflict(OracleError):
+    """Two actual cell reports disagree on this one-based screen row."""
+
+    def __init__(self, row, message):
+        super().__init__(message)
+        self.row = row
+
+
 class DisplayUnavailable(OracleError):
     """The reference terminal gave no answers because it could not open its display."""
     failure_name = 'reference-display-unavailable'
@@ -320,7 +328,7 @@ def code_points(chars):
 REPLACEMENT = 'U+FFFD'
 
 
-def lay_out(clusters, sums, limit):
+def lay_out(clusters, sums, limit, *, row=None):
     """Give print-screen clusters their columns, using the per-cell checksums.
 
     A cell holding code point N answers -N mod 65536. The second half of a
@@ -360,9 +368,12 @@ def lay_out(clusters, sums, limit):
 
     search(0, 0, [])
     if len(found) != 1:
-        raise OracleError('print and checksums %s: %s against %s' % (
+        message = 'print and checksums %s: %s against %s' % (
             'disagree' if not found else 'have two readings',
-            ' '.join(code_points(c[0]) for c in clusters[:12]), ' '.join(sums[:12])))
+            ' '.join(code_points(c[0]) for c in clusters[:12]), ' '.join(sums[:12]))
+        if not found and row is not None:
+            raise FrameConflict(row, message)
+        raise OracleError(message)
     # Print screen writes the second half of a wide character with a rendition
     # as a cell of its own: an SGR with no character after it. That first SGR
     # is the second half's, so the next cell stated its own only if another
@@ -418,7 +429,7 @@ def describe(a):
               'title': title[3:-2].hex(), 'modes': modes, 'rows': [], 'extents': []}
     printed = parse_print(a['print'], rows)
     for r in range(rows):
-        cells = lay_out(printed[r], a['checksums'][r], cols)
+        cells = lay_out(printed[r], a['checksums'][r], cols, row=r + 1)
         screen['extents'].append(len(cells))
         screen['rows'].append(cells)
     return screen
@@ -456,9 +467,9 @@ def finish(screen, a, s):
                 raise OracleError('row %d column %d: the stream uses a separator colour' % (r + 1, col + 1))
             name = from_a[col][1] if col < len(from_a) else 'U+0020'
             if col >= len(from_a) and chars != [0x20]:
-                raise OracleError('row %d: unprinted cell %d is not blank' % (r + 1, col + 1))
+                raise FrameConflict(r + 1, 'row %d: unprinted cell %d is not blank' % (r + 1, col + 1))
             if col < len(from_a) and name != REPLACEMENT and code_points(chars) != name:
-                raise OracleError('row %d column %d: passes A and S disagree on the character' % (r + 1, col + 1))
+                raise FrameConflict(r + 1, 'row %d column %d: passes A and S disagree on the character' % (r + 1, col + 1))
             row.append([2 if wide else 1, name, attrs])
             at += 2
             if wide:                        # the filler in the second half's slot

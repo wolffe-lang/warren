@@ -38,7 +38,7 @@ def contract_screen(a):
         'title':title[3:-2].hex(),'modes':modes,'rows':[],'extents':[]}
     printed=oracle.parse_print(a['print'],rows)
     for number in range(rows):
-        cells=oracle.lay_out(printed[number],a['checksums'][number],cols)
+        cells=oracle.lay_out(printed[number],a['checksums'][number],cols,row=number + 1)
         result['rows'].append(cells); result['extents'].append(len(cells))
     note={'divergence':'D12','absolute_row':row,'region_top':top,'signed_relative_row':relative,
           'reference_cpr_row':cpr[0],'warren_cpr_row':1,'column':col}
@@ -62,6 +62,9 @@ def dump(display,source,cols,rows,work):
     a=oracle.run_pass(display,'A',source,cols,rows,work)
     try:
         frame=oracle.describe(a)
+    except oracle.FrameConflict:
+        # D12 only repairs cursor metadata; a cell-report conflict is not that.
+        raise
     except oracle.OracleError:
         # A nontrigger, changed column or different inconsistency is still red.
         return finish_d12(display,source,cols,rows,work,a)
