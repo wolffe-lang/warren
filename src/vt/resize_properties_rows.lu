@@ -324,6 +324,21 @@ fn test_rows_put_inside_a_wrapped_line() {
     }
 }
 
+// A taller screen shows rows from history above its own. A line across that
+// edge is still one line after the next output, at any later width.
+fn test_a_line_across_a_taller_edge_stays_whole() {
+    var pane = new(4, 1, 4096)
+    feed(mut pane, "abcdefghijklmno".bytes())
+    let text = logical_text(pane)
+    assert(resize(mut pane, 4, 3) == "")
+    assert(pane.primary.wrapped[0] && pane.primary.wrapped[1] && !pane.primary.wrapped[2], "resize-taller-edge-wraps")
+    feed(mut pane, "\u{1b}[H".bytes())
+    assert(pane.primary.line_ids[0] == pane.primary.line_ids[2], "resize-taller-edge-one-line")
+    assert(resize(mut pane, 9, 4) == "")
+    same_ints(logical_text(pane), text)
+    assert(pane.primary.wrapped[0] && pane.primary.extents[1] == 6, "resize-taller-edge-refills")
+}
+
 fn test_resize_peak_charge() {
     region frame(cap: 2097152) {
         var pane = new(8, 4, 1024)
@@ -374,6 +389,7 @@ fn main() -> int {
     test_saved_projection_and_background_paths()
     test_top_row_edits_after_a_long_line()
     test_rows_put_inside_a_wrapped_line()
+    test_a_line_across_a_taller_edge_stays_whole()
     test_resize_peak_charge()
     0
 }
