@@ -245,6 +245,71 @@ fn test_saved_projection_and_background_paths() {
     assert(via.primary.extents[2] == 0)
 }
 
+// Text one logical line holds is one run of offsets: each history record
+// starts where the one before it ended when both have the same id, and so
+// does the screen's first row after the newest record. Returns the first
+// place that breaks this, or empty text.
+fn line_gap(pane: Vt) -> str {
+    var reader = new_history_reader()
+    var id: int = 0 - 1
+    var end: int = 0
+    var at = pane.history.head
+    var record = 0
+    while record < pane.history.records {
+        let owner = history_get_word(pane.history, at, 8, 8)
+        let offset = history_get_word(pane.history, at, 16, 4)
+        if owner == id && offset != end {
+            return "history record {record} starts at {offset}, not {end}"
+        }
+        id = owner
+        end = offset + resize_record_cells(mut reader, pane.history, at)
+        at = (at + history_get_word(pane.history, at, 0, 4)) % pane.history.cap
+        record += 1
+    }
+    let first = pane.primary.line_offsets[0]
+    if record > 0 && pane.primary.line_ids[0] == id && first != end {
+        return "row 1 starts at {first}, not {end}"
+    }
+    ""
+}
+
+// Feed, resize and look back over the whole history: every step keeps each
+// line's offsets joined, and a resize keeps the text.
+fn check_top_edit(cols: int, rows: int, data: str, to_cols: int, to_rows: int) {
+    region turn(cap: 16777216) {
+        var pane = new(cols, rows, 65536)
+        feed(mut pane, data.bytes())
+        let gap = line_gap(pane)
+        if gap != "" { print("GAP {cols}x{rows} to {to_cols}x{to_rows}: {gap}") }
+        assert(gap == "", "resize-top-edit-joins-history")
+        let text = logical_text(pane)
+        assert(resize(mut pane, to_cols, to_rows) == "")
+        same_ints(logical_text(pane), text)
+        assert(line_gap(pane) == "", "resize-top-edit-joins-history")
+        var view = new_view()
+        reserve_view(mut view, to_cols, to_rows)
+        let _back = fill_view(mut view, pane, 1000)
+    }
+}
+
+fn test_top_row_edits_after_a_long_line() {
+    let e = "\u{1b}["
+    check_top_edit(1, 2, "bbb\u{1b}M{e}M;ww", 2, 2)
+    // Every edit that moves the first row, each count, with the edited line
+    // left on the screen and scrolled into history.
+    for final in ["M", "L", "S", "T"] {
+        for count in [1, 3] {
+            for region_rows in ["", "{e}1;2r"] {
+                for tail in ["", "{e}3;1H\r\nx\r\ny"] {
+                    let data = "abcdefg".repeat(3) + "{region_rows}{e}H{e}{count}{final}{tail}"
+                    check_top_edit(4, 3, data, 7, 3)
+                    check_top_edit(4, 3, data, 2, 2)
+                }
+            }
+        }
+    }
+}
+
 fn test_resize_peak_charge() {
     region frame(cap: 2097152) {
         var pane = new(8, 4, 1024)
@@ -293,6 +358,7 @@ fn main() -> int {
     test_alternate_and_hidden_primary()
     test_retained_logical_line_lookback()
     test_saved_projection_and_background_paths()
+    test_top_row_edits_after_a_long_line()
     test_resize_peak_charge()
     0
 }
