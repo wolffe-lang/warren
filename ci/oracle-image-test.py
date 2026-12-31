@@ -156,6 +156,78 @@ class OracleImage(unittest.TestCase):
         self.assertIn('python3 -I "$root/ci/oracle-image" --print-tag', (ROOT / 'tools/in-container').read_text())
 
 
+class ImageTagModes(unittest.TestCase):
+    RECIPE = ('.dockerignore', 'ci/oracle.Containerfile', 'ci/oracle-inputs', 'ci/oracle-inputs.lock',
+              'ci/oracle-image', 'ci/build-network.py', 'ci/release.Containerfile',
+              'ci/release-inputs.lock', 'ci/release-image')
+    BUILDERS = ('oracle-image', 'release-image')
+
+    def checkout(self, name, mask):
+        root = self.dir / name
+        (root / 'ci').mkdir(parents=True)
+        previous = os.umask(mask)
+        try:
+            for item in self.RECIPE:
+                source = ROOT / item
+                executable = bool(source.stat().st_mode & stat.S_IXUSR)
+                mode = 0o777 if executable else 0o666
+                fd = os.open(root / item, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+                with os.fdopen(fd, 'wb') as target:
+                    target.write(source.read_bytes())
+                self.assertEqual(stat.S_IMODE((root / item).stat().st_mode), mode & ~mask)
+        finally:
+            os.umask(previous)
+        return root
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = pathlib.Path(temp.name)
+
+    def printed(self, root, builder):
+        return subprocess.run([sys.executable, '-I', str(root / 'ci' / builder), '--print-tag'], cwd=root,
+                              capture_output=True, text=True, timeout=10)
+
+    def tag(self, root, builder):
+        p = self.printed(root, builder)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertRegex(p.stdout.strip(), r'^wr00-(oracle|release):[a-f0-9]{20}$')
+        return p.stdout.strip()
+
+    def test_tags_ignore_checkout_umask(self):
+        canonical = self.checkout('umask-022', 0o022)
+        group_write = self.checkout('umask-002', 0o002)
+        for builder in self.BUILDERS:
+            with self.subTest(builder=builder):
+                self.assertEqual(self.tag(canonical, builder), self.tag(group_write, builder))
+
+    def test_tags_bind_content_and_executable_state_and_refuse_links(self):
+        root = self.checkout('controls', 0o022)
+        for builder in self.BUILDERS:
+            with self.subTest(builder=builder):
+                recipe = root / 'ci/oracle-inputs'
+                original = self.tag(root, builder)
+                data = recipe.read_bytes()
+                mode = stat.S_IMODE(recipe.stat().st_mode)
+                recipe.write_bytes(data + b'\n')
+                self.assertNotEqual(self.tag(root, builder), original)
+                recipe.write_bytes(data)
+                recipe.chmod(mode ^ 0o111)
+                self.assertNotEqual(self.tag(root, builder), original)
+                recipe.chmod(mode)
+                self.assertEqual(self.tag(root, builder), original)
+                other = recipe.with_name('ordinary-input')
+                recipe.rename(other)
+                recipe.symlink_to(other.name)
+                try:
+                    refused = self.printed(root, builder)
+                    self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+                    self.assertIn('a build input is a symbolic link: ci/oracle-inputs', refused.stdout + refused.stderr)
+                finally:
+                    recipe.unlink()
+                    other.rename(recipe)
+
+
 # The inputs' whole-set bound (ci/oracle-inputs --budget, and ORACLE_INPUTS_BUDGET's default).
 FETCH_BUDGET = 1800
 # Time the image step needs beyond the fetch: the base image, the local install,
@@ -251,6 +323,7 @@ class FetchBudget(unittest.TestCase):
 
 if __name__ == '__main__':
     suite = unittest.TestSuite([unittest.defaultTestLoader.loadTestsFromTestCase(OracleImage),
+                                unittest.defaultTestLoader.loadTestsFromTestCase(ImageTagModes),
                                 unittest.defaultTestLoader.loadTestsFromTestCase(FetchBudget)])
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     print(('PASS' if result.wasSuccessful() else 'FAIL') + ' oracle-image')
