@@ -45,5 +45,48 @@ fn main() -> int {
         return 1
     }
     io.write_line("PASS grid-events-flat-memory")
+    drain_work()
+}
+
+// The work of handing a turn's notifications and replies on: into lists that
+// are kept, a thousand turns charge nothing; into new ones, one turn does.
+fn drain_work() -> int {
+    var reused = 0
+    var fresh = 0
+    region work(cap: 65536) {
+        var pane = vt.new(1, 1, 0)
+        var pattern = "\u{1b}]2;0\u{7}\u{7}\u{1b}[5n".bytes()
+        var notices = List[vt.Notice]()
+        (mut notices).reserve(22)
+        var answers = List[byte]()
+        (mut answers).reserve(256)
+        vt.feed(mut pane, pattern)
+        vt.drain_notices(mut pane, mut notices)
+        vt.drain_answers(mut pane, mut answers)
+        let before = budget.charged(work)
+        var i = 1
+        while i <= 1000 {
+            pattern[4] = (48 + i % 10) as byte
+            vt.feed(mut pane, pattern)
+            vt.drain_notices(mut pane, mut notices)
+            vt.drain_answers(mut pane, mut answers)
+            assert(notices.len == 2 && answers.len == 4)
+            i += 1
+        }
+        reused = budget.charged(work) - before
+        pattern[4] = 65 as byte
+        vt.feed(mut pane, pattern)
+        let once = budget.charged(work)
+        let events = vt.take_events(mut pane)
+        let replies = vt.take_answers(mut pane)
+        assert(events.len == 2 && replies.len == 4)
+        fresh = budget.charged(work) - once
+    }
+    io.write_line("MEASURE drain-work reused-lists turns=1000 charged={reused} new-lists turns=1 charged={fresh}")
+    if reused != 0 || fresh == 0 {
+        io.write_line("FAIL drain-work")
+        return 1
+    }
+    io.write_line("PASS drain-work")
     0
 }
