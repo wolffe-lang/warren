@@ -5869,6 +5869,41 @@ fn row_pane_reply_burst(mut r: Rig) -> str {
     replies_after_output(mut r, "--query-burst", burst_reply())
 }
 
+// A burst past the reply room is given back: after ten of them, a thousand
+// more leave the server's live bytes equal to the byte.
+fn row_pane_burst_flat(mut r: Rig) -> str {
+    let so = env.get("WARREN_LIVE_SO") else ""
+    if so.len == 0 { return "WARREN_LIVE_SO names no counter" }
+    let live = out_file(r, "live-bytes")
+    let go = out_file(r, "go")
+    let done = out_file(r, "done")
+    for n in ["1", "2"] {
+        fs.remove("{go}-{n}") else |_| {}
+        fs.remove("{done}-{n}") else |_| {}
+    }
+    env.set("LD_PRELOAD", so) else { return "env" }
+    env.set("WARREN_LIVE_FILE", live) else { return "env" }
+    env.set("WARREN_LIVE_STEP", "1") else { return "env" }
+    let why = start_server(mut r, "{self_path()} --burst-stages {go} {done}")
+    env.unset("LD_PRELOAD") else |_| {}
+    env.unset("WARREN_LIVE_FILE") else |_| {}
+    env.unset("WARREN_LIVE_STEP") else |_| {}
+    if why.len > 0 { return why }
+    var p = attach(r, 80, 24, "", 1) else |e| { return "dial-{e}" }
+    if !client.until_kind(mut p, 131, 5000) { return "no image" }
+    drain(mut p, 300)
+    var got = List[int]()
+    for n in ["1", "2"] {
+        fs.write_text("{go}-{n}", "go\n") else |e| { return "release stage {n}: {e}" }
+        if !until_file("{done}-{n}", "done", 60000) { return "stage {n} did not end: a burst was not answered exactly" }
+        (mut got).push(quiet_live(live))
+    }
+    print("MEASURE pane-burst-flat live-bytes bursts=10 {got[0]} bursts=1010 {got[1]}")
+    if got[0] < 0 || got[1] < 0 { return "the counter could not be read" }
+    if got[0] != got[1] { return "live bytes {got[0]} after 10 bursts and {got[1]} after 1,010: {got[1] - got[0]} more" }
+    finish(mut r, mut p)
+}
+
 fn run_row(warren: str, name: str) -> str {
     // This row's own state directory (XDG_STATE_HOME), made empty: what one
     // row's server saves is never restored by another's.
@@ -6040,6 +6075,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "flood-flat-unwatched" { why = row_flood_flat_unwatched(mut r) }
     else if name == "pane-replies-after-output" { why = row_pane_replies_after_output(mut r) }
     else if name == "pane-reply-burst" { why = row_pane_reply_burst(mut r) }
+    else if name == "pane-burst-flat" { why = row_pane_burst_flat(mut r) }
     else if name == "watcher-resident" { why = row_watcher_resident(mut r) }
     else if name == "activity-marks" { why = row_activity_marks(mut r) }
     else if name == "clock" { why = row_clock(mut r) }
@@ -6177,6 +6213,38 @@ fn burst_reply() -> str {
     out
 }
 
+// The pane's program for the repeated burst row: ten bursts, then a thousand
+// more, each read back whole before the next is asked, and `done` written
+// into `done-N` after each stage; then it sleeps.
+fn burst_stages_helper(go: str, done: str) -> int {
+    var input = fs.stdin()
+    var output = fs.stdout()
+    let was = term.mode(input) else { return 1 }
+    term.set_mode(input, term.raw_bytes(was)) else { return 1 }
+    let query = burst_query()
+    let expected = burst_reply()
+    for stage in ["1|10", "2|1000"] {
+        let parts = stage.split("|")
+        if !until_file("{go}-{parts[0]}", "go", 60000) { return 1 }
+        var n = 0
+        while n < (parts[1].to_int() else 0) {
+            fs.write_chunk(mut output, query.bytes()) else { return 1 }
+            var reply = List[byte]()
+            while reply.len < expected.len {
+                let bytes = fs.read_chunk(mut input, expected.len - reply.len) else { return 1 }
+                if bytes.len == 0 { return 1 }
+                for b in bytes { (mut reply).push(b) }
+            }
+            let exact = str_from_utf8(reply) else { return 1 }
+            if exact != expected { return 1 }
+            n += 1
+        }
+        fs.write_text("{done}-{parts[0]}", "done") else { return 1 }
+    }
+    time.sleep(time.millis(600000))
+    0
+}
+
 // The detached-clock row uses a fresh peer on each side of its silence.
 // Check the very first full image, not a later, corrected delta.
 fn clock_view(dir: str, prime: bool) -> int {
@@ -6229,6 +6297,7 @@ fn main() -> int {
     if args.len == 3 && args[0] == "--mouse-probe" { return mouse_probe_helper(args[1], args[2].to_int() else 0) }
     if args.len == 3 && args[0] == "--read-bytes" { return read_bytes_helper(args[1], args[2].to_int() else 1) }
     if args.len == 3 && args[0] == "--query-reply" { return query_reply_helper(args[1], args[2], "\u{1b}[5n\u{1b}[2;3H\u{1b}[6n", PANE_QUERY_REPLY) }
+    if args.len == 3 && args[0] == "--burst-stages" { return burst_stages_helper(args[1], args[2]) }
     if args.len == 3 && args[0] == "--query-burst" { return query_reply_helper(args[1], args[2], burst_query(), burst_reply()) }
     if args.len == 2 && args[0] == "--print-size" { return print_size(args[1]) }
     if args.len == 3 && args[0] == "--winch" { return winch_helper(args[1], args[2]) }
