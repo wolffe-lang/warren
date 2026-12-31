@@ -20,6 +20,6 @@ pub fn reuse(mut pane: Vt, cols: int, rows: int) {
     forget_reported_dir(mut pane)
     forget_title(mut pane)
     let _r = resize(mut pane, cols, rows)
-    let _a = take_answers(mut pane)
-    let _e = take_events(mut pane)
+    clear_pending_answers(mut pane)
+    clear_pending_events(mut pane)
 }

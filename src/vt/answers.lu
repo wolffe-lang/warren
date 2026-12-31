@@ -135,14 +135,33 @@ pub fn has_answers(pane: Vt) -> bool {
     pane.answer_length > 0
 }
 
-/// Drain terminal answers in query order, then clear the fixed 4096-byte
-/// queue. Feed never allocates answer records; a query that would exceed
-/// remaining space is dropped whole, leaving room for a later smaller one.
-pub fn take_answers(mut pane: Vt) -> List[byte] {
-    var out = List[byte]()
-    (mut out).reserve(pane.answer_length)
+/// The number of terminal answer bytes waiting to be drained.
+pub fn pending_answers(pane: Vt) -> int {
+    pane.answer_length
+}
+
+/// Empty `out`, append the terminal answers in query order, then clear the
+/// fixed 4096-byte queue. `out` grows only past the room it already has.
+/// Feed never allocates answer records; a query that would exceed remaining
+/// space is dropped whole, leaving room for a later smaller one.
+pub fn drain_answers(mut pane: Vt, mut out: List[byte]) {
+    while out.len > 0 {
+        let _old = (mut out).pop() else { break }
+    }
     var i = 0
     while i < pane.answer_length { (mut out).push(pane.answer_storage[i]); i += 1 }
     pane.answer_length = 0
+}
+
+/// Drop the pending answers without copying them.
+pub fn clear_pending_answers(mut pane: Vt) {
+    pane.answer_length = 0
+}
+
+/// The pending answers as a new list, for a caller that keeps them.
+pub fn take_answers(mut pane: Vt) -> List[byte] {
+    var out = List[byte]()
+    (mut out).reserve(pane.answer_length)
+    drain_answers(mut pane, mut out)
     out
 }

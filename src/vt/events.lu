@@ -220,45 +220,81 @@ fn dispatch_osc(mut pane: Vt) {
     }
 }
 
-fn plain_event(kind: int, private_mode: bool, mode: int, value: int) -> Event {
-    Event { kind: kind, private_mode: private_mode, mode: mode, value: value, payload: List[byte]() }
+/// A pending notification without its bytes, with the kinds of Event. A
+/// kind-4 notice's bytes are read with clipboard_payload.
+pub struct Notice { kind: int, private_mode: bool, mode: int, value: int }
+
+fn notice(kind: int, private_mode: bool, mode: int, value: int) -> Notice {
+    Notice { kind: kind, private_mode: private_mode, mode: mode, value: value }
 }
 
-/// Return coalesced final-state notifications in title, bell, mode-table,
-/// clipboard order, then clear their pending flags and the bell count.
-/// Title bytes remain in Vt. Clipboard reads and invalid writes never enter
-/// the pending state. Allocation is bounded by supported modes and 4096 bytes.
-pub fn take_events(mut pane: Vt) -> List[Event] {
-    var out = List[Event]()
-    (mut out).reserve(22)
+/// Empty `out`, fill it with the coalesced final-state notifications in
+/// title, bell, mode-table, clipboard order, then clear their pending flags
+/// and the bell count. There are at most 22, so a list with that much room
+/// is never grown. Title bytes remain in Vt. Clipboard reads and invalid
+/// writes never enter the pending state.
+pub fn drain_notices(mut pane: Vt, mut out: List[Notice]) {
+    while out.len > 0 {
+        let _old = (mut out).pop() else { break }
+    }
     if pane.events.title_changed {
-        (mut out).push(plain_event(1, false, 0, 0))
+        (mut out).push(notice(1, false, 0, 0))
         pane.events.title_changed = false
     }
     if pane.events.bell_pending {
-        (mut out).push(plain_event(2, false, 0, pane.events.bell_count))
+        (mut out).push(notice(2, false, 0, pane.events.bell_count))
         pane.events.bell_pending = false
         pane.events.bell_count = 0
     }
     var i = 0
     while i < 19 {
         if pane.events.mode_changed[i] {
-            (mut out).push(plain_event(3, i >= 2, event_mode_code(i), pane.mode_values[i]))
+            (mut out).push(notice(3, i >= 2, event_mode_code(i), pane.mode_values[i]))
             pane.events.mode_changed[i] = false
         }
         i += 1
     }
     if pane.events.clipboard_pending {
-        let text = str_from_utf8(pane.events.clipboard_encoded[0..pane.events.clipboard_length]) else {
-            assert(false, "clipboard-storage-utf8")
-            ""
-        }
-        let payload = base64.decode(text) else {
-            assert(false, "clipboard-storage-base64")
-            List[byte]()
-        }
-        (mut out).push(Event { kind: 4, private_mode: false, mode: 0, value: 0, payload: payload })
+        (mut out).push(notice(4, false, 0, 0))
         pane.events.clipboard_pending = false
+    }
+}
+
+/// The decoded bytes of the latest clipboard write, in the caller's region.
+/// Valid after drain_notices has reported kind 4 and before the next feed.
+pub fn clipboard_payload(pane: Vt) -> List[byte] {
+    let text = str_from_utf8(pane.events.clipboard_encoded[0..pane.events.clipboard_length]) else {
+        assert(false, "clipboard-storage-utf8")
+        ""
+    }
+    base64.decode(text) else {
+        assert(false, "clipboard-storage-base64")
+        List[byte]()
+    }
+}
+
+/// Drop the pending notifications without building any record of them.
+pub fn clear_pending_events(mut pane: Vt) {
+    pane.events.title_changed = false
+    pane.events.bell_pending = false
+    pane.events.bell_count = 0
+    var i = 0
+    while i < 19 {
+        pane.events.mode_changed[i] = false
+        i += 1
+    }
+    pane.events.clipboard_pending = false
+}
+
+/// The pending notifications as new records, each with its bytes: what
+/// drain_notices reports, for a caller that keeps them.
+pub fn take_events(mut pane: Vt) -> List[Event] {
+    var notices = List[Notice]()
+    drain_notices(mut pane, mut notices)
+    var out = List[Event]()
+    for n in notices {
+        let payload = if n.kind == 4 { clipboard_payload(pane) } else { List[byte]() }
+        (mut out).push(Event { kind: n.kind, private_mode: n.private_mode, mode: n.mode, value: n.value, payload: payload })
     }
     out
 }
