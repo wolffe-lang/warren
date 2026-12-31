@@ -310,6 +310,20 @@ fn test_top_row_edits_after_a_long_line() {
     }
 }
 
+// A wide glyph that wraps from the last column leaves a row with no cells in
+// front of its line. Rows put between the two are lines of their own, so a
+// shorter screen keeps their text.
+fn test_rows_put_inside_a_wrapped_line() {
+    let e = "\u{1b}["
+    check_top_edit(8, 5, "{e}1;8H中{e}2;1H{e}2L{e}3;1Hkeep{e}4;1H", 9, 1)
+    for final in ["{e}L", "{e}T", "\u{1b}M"] {
+        check_top_edit(8, 2, "{e}2;8H中\r\n{e}H{final}{e}Hkeep{e}2;1H", 9, 1)
+    }
+    for final in ["{e}M", "{e}S"] {
+        check_top_edit(8, 4, "{e}2;8H中{e}1;2r{e}H{final}{e}2;1Hkeep{e}3;1H", 9, 1)
+    }
+}
+
 fn test_resize_peak_charge() {
     region frame(cap: 2097152) {
         var pane = new(8, 4, 1024)
@@ -359,6 +373,7 @@ fn main() -> int {
     test_retained_logical_line_lookback()
     test_saved_projection_and_background_paths()
     test_top_row_edits_after_a_long_line()
+    test_rows_put_inside_a_wrapped_line()
     test_resize_peak_charge()
     0
 }
