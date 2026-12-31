@@ -52,7 +52,8 @@ def tag():
         path = ROOT / name
         if path.is_symlink():
             raise OSError('a build input is a symbolic link: ' + name)
-        mode = format(stat.S_IMODE(path.stat().st_mode), '04o')
+        # Git records owner-executable state, not group or other checkout permissions.
+        mode = '0755' if path.stat().st_mode & stat.S_IXUSR else '0644'
         h.update((name + '\0' + mode + '\0' + hashlib.sha256(path.read_bytes()).hexdigest() + '\n').encode())
     return 'wr00-oracle:' + h.hexdigest()[:20]
 

@@ -150,7 +150,7 @@ class OracleImage(unittest.TestCase):
                  'ci/oracle-image', 'ci/build-network.py')
         for name in names:
             path = ROOT / name
-            mode = format(stat.S_IMODE(path.stat().st_mode), '04o')
+            mode = '0755' if path.stat().st_mode & stat.S_IXUSR else '0644'
             h.update((name + '\0' + mode + '\0' + hashlib.sha256(path.read_bytes()).hexdigest() + '\n').encode())
         self.assertEqual(p.stdout.strip(), 'wr00-oracle:' + h.hexdigest()[:20])
         self.assertIn('python3 -I "$root/ci/oracle-image" --print-tag', (ROOT / 'tools/in-container').read_text())
