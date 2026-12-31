@@ -130,6 +130,11 @@ fn dispatch_query(mut pane: Vt, final: int) -> bool {
     false
 }
 
+/// Whether the pane has terminal answer bytes to drain.
+pub fn has_answers(pane: Vt) -> bool {
+    pane.answer_length > 0
+}
+
 /// Drain terminal answers in query order, then clear the fixed 4096-byte
 /// queue. Feed never allocates answer records; a query that would exceed
 /// remaining space is dropped whole, leaving room for a later smaller one.

@@ -4999,8 +4999,8 @@ fn read_master(mut s: Server, k: int, now: int) {
     s.panes[k].streaming = read_streams(got.len, s.master_read, s.panes[k].read_peak)
     if got.len > s.panes[k].read_peak { s.panes[k].read_peak = got.len }
     s.panes[k].damage = s.panes[k].damage + 1
-    let answers = vt.take_answers(mut s.panes[k].screen)
-    if answers.len > 0 {
+    if vt.has_answers(s.panes[k].screen) {
+        let answers = vt.take_answers(mut s.panes[k].screen)
         let _q = queue_input(mut s.panes[k], answers)
         write_pane(mut s, k)
     }
