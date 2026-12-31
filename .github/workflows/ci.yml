@@ -22,6 +22,9 @@ permissions:
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('warren-{0}-{1}', github.head_ref, contains(github.event.pull_request.labels.*.name, 'full-matrix') && 'full' || 'pr') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  # A pull request labelled plant: every gate step runs and each red one is listed.
+  WARREN_GATE_KEEP_GOING: ${{ contains(github.event.pull_request.labels.*.name, 'plant') && '1' || '0' }}
 jobs:
   # A trunk push runs the commit its pull request's run has just passed (merges
   # are fast-forwards), so the plan leaves it the macOS job already green there:
