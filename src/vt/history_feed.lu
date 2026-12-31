@@ -83,6 +83,24 @@ fn repair_primary_lineage(mut pane: Vt) {
     }
 }
 
+// Rows top..bottom are about to move. The rows beside them that go on from a
+// line across an edge are no longer next to it: they start lines of their
+// own. Only a row whose line has no cells before it needs this here; the
+// lineage repair finds the others by their offsets.
+fn part_moved_rows(mut pane: Vt, top: int, bottom: int, insert: bool) {
+    if insert && pane.primary.line_offsets[top - 1] == 0 {
+        let joined = if top > 1 { pane.primary.wrapped[top - 2] }
+        else {
+            pane.history.records > 0 &&
+                history_get_word(pane.history, history_newest_at(pane.history), 8, 8) == pane.primary.line_ids[0]
+        }
+        if joined { fresh_row_line(mut pane.primary, top) }
+    }
+    if bottom < pane.rows && pane.primary.wrapped[bottom - 1] && pane.primary.line_offsets[bottom] == 0 {
+        fresh_row_line(mut pane.primary, bottom + 1)
+    }
+}
+
 fn retain_primary_row(mut pane: Vt, row: int) {
     prime_primary_coordinate(mut pane, row)
     if pane.history.cap == 0 {
@@ -102,6 +120,7 @@ fn scroll_primary_up(mut pane: Vt, top: int, bottom: int, amount: int) {
         var row = top
         while row < top + count { retain_primary_row(mut pane, row); row += 1 }
     }
+    part_moved_rows(mut pane, top, bottom, false)
     shift_lines(mut pane.primary, pane.cols, top, bottom, count, pane.pen.background, false)
     repair_primary_lineage(mut pane)
 }

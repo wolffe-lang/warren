@@ -125,6 +125,7 @@ fn dispatch_editing(mut pane: Vt, final: int) {
         if pane.active_alternate {
             shift_lines(mut pane.alternate, pane.cols, pane.cursor_row, pane.region_bottom, amount, pane.pen.background, final == 76)
         } else {
+            part_moved_rows(mut pane, pane.cursor_row, pane.region_bottom, final == 76)
             shift_lines(mut pane.primary, pane.cols, pane.cursor_row, pane.region_bottom, amount, pane.pen.background, final == 76)
             // Text moved up over a deleted first row does not go on from the
             // line in history, which ended there: it is a line of its own.

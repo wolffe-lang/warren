@@ -37,6 +37,7 @@ fn reverse_index(mut pane: Vt) {
         if pane.active_alternate {
             shift_lines(mut pane.alternate, pane.cols, pane.region_top, pane.region_bottom, 1, pane.pen.background, true)
         } else {
+            part_moved_rows(mut pane, pane.region_top, pane.region_bottom, true)
             shift_lines(mut pane.primary, pane.cols, pane.region_top, pane.region_bottom, 1, pane.pen.background, true)
             repair_primary_lineage(mut pane)
         }
@@ -89,6 +90,7 @@ fn dispatch_tab_or_scroll(mut pane: Vt, final: int) {
         } else if final == 83 {
             scroll_primary_up(mut pane, pane.region_top, pane.region_bottom, amount)
         } else {
+            part_moved_rows(mut pane, pane.region_top, pane.region_bottom, true)
             shift_lines(mut pane.primary, pane.cols, pane.region_top, pane.region_bottom,
                 amount, pane.pen.background, true)
             repair_primary_lineage(mut pane)
