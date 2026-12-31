@@ -575,6 +575,21 @@ fn row_resize_all_tabs(mut r: Rig) -> str {
     ""
 }
 
+// A program deletes the first row of a line that began in history, then the
+// terminal grows: the session answers, with the text the program left.
+fn row_top_row_deleted_then_resized(mut r: Rig) -> str {
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var p = session(r, 80, 24, "") else |e| { return "dial-{e}" }
+    let _l = client.input(p, "printf '%2500s' '' | tr ' ' a; printf '\\033[H\\033[M'; echo KEPT-$((4+4))\r")
+    if !until_text(mut p, "KEPT-8", 5000) { return "the line and its edit were not drawn:\n" + client.screen_text(p) }
+    let _r = client.resize(p, 100, 30)
+    if !until_rect(mut p, "aaaaaaaaaa", 91, 1, 10, 28, 5000) { return "the line was not laid out at 100 columns:\n" + client.screen_text(p) }
+    let _a = client.input(p, "echo AFTER-$((5+5))\r")
+    if !until_text(mut p, "AFTER-10", 5000) { return "no answer after the resize:\n" + client.screen_text(p) }
+    finish(mut r, mut p)
+}
+
 /// Border glyphs (the box-drawing block) in the image's tab area.
 fn border_cells(img: proto.Image) -> int {
     var n = 0
@@ -5998,6 +6013,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "exit-closes-pane" { why = row_exit_closes_pane(mut r) }
     else if name == "tabs" { why = row_tabs(mut r) }
     else if name == "resize-all-tabs" { why = row_resize_all_tabs(mut r) }
+    else if name == "top-row-deleted-then-resized" { why = row_top_row_deleted_then_resized(mut r) }
     else if name == "zoom" { why = row_zoom(mut r) }
     else if name == "too-small" { why = row_too_small(mut r) }
     else if name == "pane-memory" { why = row_pane_memory(mut r) }
@@ -6119,6 +6135,7 @@ fn all_rows() -> List[str] {
     }
     (mut x).push("pane-replies-after-output")
     (mut x).push("pane-reply-burst")
+    (mut x).push("top-row-deleted-then-resized")
     x
 }
 
