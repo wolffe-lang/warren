@@ -43,4 +43,4 @@ echo "END container-limits exit=$rc secs=$((SECONDS-start))"
 if [ "$#" -eq 0 ]; then set -- bash tools/gate linux; fi
 . "$root/tools/container-run.sh"
 container_run "$engine" "$memory" "$image" \
-  -e WARREN_ARCHIVES -e WARREN_FUZZ_PROFILE -v "$root:$root" -w "$root" -- taskset -c "$cpus" "$@"
+  -e WARREN_ARCHIVES -e WARREN_FUZZ_PROFILE -e WARREN_GATE_KEEP_GOING -v "$root:$root" -w "$root" -- taskset -c "$cpus" "$@"
