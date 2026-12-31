@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The gate. Every END is a real child exit; a step's own output is indented so
 # that only START, END and a red step's FAIL lines sit at column 0.
+# The gate stops at its first red step. WARREN_GATE_KEEP_GOING=1, for a plant's
+# hosted run, runs every step, then names each red one and ends red.
 #   tools/gate unit     needs python3 only
 #   tools/gate macos    the unit steps, then the pinned toolchain, the build, the tests
 #   tools/gate linux    the same, then the oracle rows; run it through tools/in-container,
@@ -15,8 +17,9 @@ export XDG_CACHE_HOME="$HOME/cache"
 export XDG_CONFIG_HOME="$HOME/config"
 export TMPDIR="$root/target/tmp"
 export LC_ALL=C TZ=UTC TERM=dumb
+ends=0 red=0 red_steps=''
 step() {
-  local name=$1 start=$SECONDS rc=0
+  local name=$1 start=$SECONDS rc=0 secs
   shift
   printf 'START %s\n' "$name"
   "$@" > "target/gate/$name.log" 2>&1 || rc=$?
@@ -25,9 +28,24 @@ step() {
   else
     awk '/^FAIL / {print; next} {print "  " $0}' "target/gate/$name.log"
   fi
-  printf 'END %s exit=%s secs=%s\n' "$name" "$rc" "$((SECONDS-start))"
+  secs=$((SECONDS-start))
+  printf 'END %s exit=%s secs=%s\n' "$name" "$rc" "$secs"
+  ends=$((ends+1))
+  if [ "$rc" -ne 0 ] && [ "${WARREN_GATE_KEEP_GOING:-0}" = 1 ]; then
+    red=$((red+1))
+    red_steps="${red_steps}RED-STEP $name exit=$rc secs=$secs"$'\n'
+    return 0
+  fi
   return "$rc"
 }
+keep_going_summary() {
+  local rc=$?
+  [ "${WARREN_GATE_KEEP_GOING:-0}" = 1 ] || return 0
+  if [ "$rc" -eq 0 ] && [ "$red" -ne 0 ]; then rc=1; fi
+  printf '%sGATE-KEEP-GOING ends=%s red=%s gate-exit=%s\n' "$red_steps" "$ends" "$red" "$rc"
+  exit "$rc"
+}
+trap keep_going_summary EXIT
 modules_run() {
   # The module list names all seven modules and their milestones.
   local rc=0
