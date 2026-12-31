@@ -25,6 +25,11 @@ const KEY_LISTENER: int = 1
 const KEY_CONN: int = 2
 const KEY_MASTER: int = 3
 
+// The room kept for a pane's terminal answers on their way to its input
+// queue: ordinary replies fit. A larger burst is copied in the turn's
+// scratch instead, which gives it back.
+const ANSWER_ROOM: int = 256
+
 /// The whole server.
 pub struct Server {
     place: Start,
@@ -48,6 +53,10 @@ pub struct Server {
     // a command and there was no client to tell (bytes the server keeps:
     // a turn's region may not leave a str in it).
     told: List[byte],
+    // One pane's drained terminal answers and notifications at a time, in
+    // room reserved once: a read makes no list to hand them on.
+    answers: List[byte],
+    notices: List[vt.Notice],
     // The one server-wide reply buffer: a REPLY past its connection's share
     // (the event cap) is sent from here, one at a time. Its storage grows in
     // place to the largest reply sent (8 MiB and fragment headers at most)
@@ -4999,38 +5008,50 @@ fn read_master(mut s: Server, k: int, now: int) {
     s.panes[k].streaming = read_streams(got.len, s.master_read, s.panes[k].read_peak)
     if got.len > s.panes[k].read_peak { s.panes[k].read_peak = got.len }
     s.panes[k].damage = s.panes[k].damage + 1
-    if vt.has_answers(s.panes[k].screen) {
-        let answers = vt.take_answers(mut s.panes[k].screen)
-        let _q = queue_input(mut s.panes[k], answers)
+    let waiting = vt.pending_answers(s.panes[k].screen)
+    if waiting > 0 {
+        if waiting <= ANSWER_ROOM {
+            vt.drain_answers(mut s.panes[k].screen, mut s.answers)
+            let _q = queue_input(mut s.panes[k], s.answers[0..s.answers.len])
+        } else {
+            let burst = vt.take_answers(mut s.panes[k].screen)
+            let _q = queue_input(mut s.panes[k], burst)
+        }
         write_pane(mut s, k)
     }
-    let events = vt.take_events(mut s.panes[k].screen)
+    vt.drain_notices(mut s.panes[k].screen, mut s.notices)
     let focused = is_focused(s, k)
     let active = in_active_tab(s, k)
     var titled = false
-    for ev in events {
-        if ev.kind == 1 {
+    var rang = false
+    var n = 0
+    while n < s.notices.len {
+        let kind = s.notices[n].kind
+        let value = s.notices[n].value
+        n += 1
+        if kind == 1 {
             titled = true
             s.change += 1
         }
-        if ev.kind == 2 {
+        if kind == 2 {
             // One event holds every ring of the read: its value counts them.
-            s.panes[k].bells = s.panes[k].bells + (if ev.value > 0 then ev.value else 1)
+            s.panes[k].bells = s.panes[k].bells + (if value > 0 then value else 1)
             s.change += 1
+            rang = true
+        }
+        if kind == 4 {
+            tell_clipboard(mut s, si, vt.clipboard_payload(s.panes[k].screen))
+            continue
         }
         var i = 0
         while i < s.conns.len {
             if s.conns[i].live && s.conns[i].member && s.conns[i].session == si {
                 var ok = true
-                if ev.kind == 1 && focused {
+                if kind == 1 && focused {
                     let title = s.panes[k].screen.title_storage[0..s.panes[k].screen.title_length]
                     ok = send_title(mut s.conns[i], title)
-                } else if ev.kind == 2 && active {
+                } else if kind == 2 && active {
                     ok = send(mut s.conns[i], 132, List[byte]())
-                } else if ev.kind == 4 && ev.payload.len <= 65536 && s.settings.clipboard_programs &&
-                        s.conns[i].features & 8 != 0 {
-                    // A program's own clipboard write, only when warren.toml allows it.
-                    ok = send(mut s.conns[i], 133, bytes_payload(ev.payload))
                 }
                 if !ok { terminal(mut s, i, 135, 5, "too slow") }
             }
@@ -5046,10 +5067,7 @@ fn read_master(mut s: Server, k: int, now: int) {
     }
     // Output (and a bell) in a tab that is not shown marks the tab.
     if !active && si >= 0 && s.sessions[si].live && s.sessions[si].generation == s.panes[k].session_gen {
-        var bits = MARK_ACTIVITY
-        for ev in events {
-            if ev.kind == 2 { bits = bits | MARK_BELL }
-        }
+        let bits = if rang { MARK_ACTIVITY | MARK_BELL } else { MARK_ACTIVITY }
         let tab = layout.tab_of(s.sessions[si].layout, s.panes[k].id)
         if tab >= 0 { mark_tab(mut s, si, tab, bits) }
     }
@@ -5061,6 +5079,19 @@ fn read_master(mut s: Server, k: int, now: int) {
     if s.panes[k].shown && si >= 0 {
         s.sessions[si].last_output = now
         session_changed(mut s, si, now)
+    }
+}
+
+// A program's own clipboard write, to its session's clients that take one,
+// only when warren.toml allows it.
+fn tell_clipboard(mut s: Server, si: int, payload: List[byte]) {
+    if payload.len > 65536 || !s.settings.clipboard_programs { return }
+    var i = 0
+    while i < s.conns.len {
+        if s.conns[i].live && s.conns[i].member && s.conns[i].session == si && s.conns[i].features & 8 != 0 {
+            if !send(mut s.conns[i], 133, bytes_payload(payload)) { terminal(mut s, i, 135, 5, "too slow") }
+        }
+        i += 1
     }
 }
 
@@ -5652,10 +5683,14 @@ pub fn serve() -> int {
         return 1
     }
     let host = machine_name()
+    var answers = List[byte]()
+    (mut answers).reserve(ANSWER_ROOM)
+    var notices = List[vt.Notice]()
+    (mut notices).reserve(22)
     var s = Server {
         place: place, w: waiter, listen_key: 0 - 1, listening: false,
         conns: conns, sessions: List[Session](), panes: List[Pane](), orphans: List[int](), key_kind: List[int](),
-        key_owner: List[int](), key_gen: List[int](), next_id: 0, next_pane: 1, next_session: 1, next_tab: 1, told: List[byte](), reply: List[byte](), reply_len: 0, reply_off: 0, reply_conn: 0 - 1, reply_gen: 0,
+        key_owner: List[int](), key_gen: List[int](), next_id: 0, next_pane: 1, next_session: 1, next_tab: 1, told: List[byte](), answers: answers, notices: notices, reply: List[byte](), reply_len: 0, reply_off: 0, reply_conn: 0 - 1, reply_gen: 0,
         reply_waiters: List[int](), reply_waiter_gens: List[int](), reply_wait_ms: reply_wait, hold_stop: false, stop_owed: false, stopping: false, stop_deadline: 0,
         started: now_ns(), idle_since: now_ns(), lifetime: lifetime_ms * 1000000, pid: env.pid(),
         version: vt.package_version(), again: false, need_slot: false, need_pane: false, need_view: false, settings: load_settings(), want_cols: 0,
