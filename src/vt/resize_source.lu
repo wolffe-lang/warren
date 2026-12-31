@@ -41,6 +41,11 @@ fn run_resize_window(mut pane: Vt, cols: int, first: int, last: int, emit: bool)
     }
     if preserve_rows {
         let prefix_rows = pane.resize_state.flow.row
+        // The last row laid out from history goes on into the screen's first.
+        if emit && prefix_rows >= first && prefix_rows <= last &&
+                pane.resize_state.flow.line_id == pane.resize_state.snapshot.line_ids[0] {
+            pane.resize_state.output.wrapped[prefix_rows - first] = true
+        }
         var row = 1
         while row <= pane.resize_state.original_rows {
             let target = prefix_rows + row
