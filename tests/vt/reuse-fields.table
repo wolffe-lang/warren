@@ -61,7 +61,7 @@ Vt cwd_length reset reuse>forget_reported_dir
 Vt local_host reset spawn_pane_in>set_local_host
 Vt local_host_length reset spawn_pane_in>set_local_host
 Vt mode_values reset @ris>change_mode_value
-Vt events reset reuse>take_events
+Vt events reset reuse>clear_pending_events
 Vt scrollback_cap_bytes kept -- the server's one history cap, the same for every pane
 Vt answer_storage kept -- contents only: nothing reads past answer_length
 Vt answer_length reset @ris
