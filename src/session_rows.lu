@@ -1917,6 +1917,57 @@ fn row_capture_full_ring(mut r: Rig) -> str {
     ""
 }
 
+// A wrapped line is captured whole: each row of its text is a row of the
+// capture, in order.
+fn row_capture_wrapped_line(mut r: Rig) -> str {
+    let path = beside(r, "line.in")
+    var b = List[byte]()
+    var n = 0
+    while n < 40000 {
+        let digits = "{n}"
+        for c in digits.bytes() { (mut b).push(c) }
+        var k = digits.len
+        while k < 80 {
+            (mut b).push(46 as byte)
+            k += 1
+        }
+        n += 1
+    }
+    fs.write_bytes(path, b) else { return "write the line" }
+    let done = path + ".printed"
+    fs.remove(done) else |_| {}
+    let why = pane_session(mut r, self_path() + " --print-file " + path + " " + done)
+    if why.len > 0 { return why }
+    if !until_file(done, 30000) { return "the line was not printed" }
+    time.sleep(time.millis(300))
+    let t0 = now_ms()
+    let a = ask_long(r, split_words("capture-pane -p -S - -t a"), 10000)
+    let ms = now_ms() - t0
+    if a.status != 0 {
+        // End the server here, so that the row fails by its own name.
+        var ch = process.Child { slot: r.server }
+        process.kill(mut ch) else |e| { return "kill: {e}" }
+        let _st = process.wait_status(take ch) else 0 - 1
+        r.started = false
+        return "capture-pane -p -S - of a wrapped line: status {a.status} after {ms} ms '{a.err.trim()}'"
+    }
+    print("MEASURE capture-wrapped-line bytes={a.out.len} ms={ms}")
+    if a.out.len <= 1048576 { return "the capture is {a.out.len} bytes: the ring did not fill past 1 MiB" }
+    var next = 0 - 1
+    for line in a.out.lines() {
+        if line.len == 0 { continue }
+        let dots = line.find(".") else { return "a row without its dots: '{line}'" }
+        let k = line[0..dots].to_int() else { return "a row without its number: '{line}'" }
+        if line.len != 80 { return "row {k} is {line.len} bytes" }
+        if next >= 0 && k != next { return "row {k} follows row {next - 1}: the capture is not whole" }
+        next = k + 1
+    }
+    if next != 40000 { return "the capture ends at row {next - 1}, not 39999" }
+    let l = ask_words(r, split_words("ls"), "")
+    if l.status != 0 { return "the server did not go on: ls {l.status}" }
+    ""
+}
+
 // A capture past the protocol's 8 MiB is refused by name (status 1), and the
 // server goes on: a full ring whose every cell changes the whole rendition
 // (nine attributes, two RGB colours) captured with -e.
@@ -6954,6 +7005,7 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "capture-cases" { why = row_capture_cases(mut r) }
     else if name == "capture-register" { why = row_capture_register(mut r) }
     else if name == "capture-full-ring" { why = row_capture_full_ring(mut r) }
+    else if name == "capture-wrapped-line" { why = row_capture_wrapped_line(mut r) }
     else if name == "capture-over-cap" { why = row_capture_over_cap(mut r) }
     if r.started { let _s = stop_server(mut r) }
     why
@@ -6961,7 +7013,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes subscribe-ends subscribe-ready-then-get get-fields titlebar-example".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-wrapped-line capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes subscribe-ends subscribe-ready-then-get get-fields titlebar-example".split(" ") {
         (mut x).push(n)
     }
     x
