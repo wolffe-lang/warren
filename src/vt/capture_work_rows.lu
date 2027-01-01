@@ -1,0 +1,95 @@
+//! member: false
+//! What a capture of history reads, and what it writes.
+
+use std.env
+use std.io
+
+fn run_work() {
+    var pane = new(80, 4, 65536)
+    let chunk = "abcdefghij".repeat(8).bytes()
+    var i = 0
+    while i < 240 {
+        feed(mut pane, chunk)
+        i += 1
+    }
+    var out = List[byte]()
+    io.write_line("BEGIN long-line-plain")
+    let n1 = capture_text(pane, 0 - 1000, 3, false, false, mut out, 1048576)
+    assert(n1 > 0 && out.len == n1, "work-plain-len")
+    io.write_line("END-CASE long-line-plain")
+
+    io.write_line("BEGIN long-line-escapes-join")
+    let n2 = capture_text(pane, 0 - 1000, 3, true, true, mut out, 1048576)
+    assert(n2 > 0 && out.len == n2, "work-ej-len")
+    io.write_line("END-CASE long-line-escapes-join")
+}
+
+fn check_long_line_output() {
+    // 1. A wrapped line that goes on into the live screen.
+    var pane = new(8, 2, 16384)
+    var expected_joined = List[byte]()
+    var i = 0
+    while i < 50 {
+        let ch = (97 + (i % 26)) as byte
+        var k = 0
+        while k < 8 {
+            let b = [ch]
+            feed(mut pane, b)
+            (mut expected_joined).push(ch)
+            k += 1
+        }
+        i += 1
+    }
+    var out = List[byte]()
+    let nj = capture_text(pane, 0 - 1000, 1, false, true, mut out, 65536)
+    assert(nj == expected_joined.len + 1, "long-join-len")
+    var j = 0
+    while j < expected_joined.len {
+        assert(out[j] == expected_joined[j], "long-join-byte")
+        j += 1
+    }
+    assert(out[expected_joined.len] == 10 as byte, "long-join-nl")
+
+    // Without join: 50 rows of 8 chars + '\n' each = 450 bytes.
+    let np = capture_text(pane, 0 - 1000, 1, false, false, mut out, 65536)
+    assert(np == 50 * 9, "long-plain-len")
+    assert(out[0] == 97 as byte && out[8] == 10 as byte && out[9] == 98 as byte, "long-plain-rows")
+
+    // Middle slice of the single wrapped line (rows -30..-21 = 10 rows).
+    let nm = capture_text(pane, 0 - 30, 0 - 21, false, false, mut out, 65536)
+    assert(nm == 10 * 9, "long-mid-len")
+    // With 48 history rows and 2 live rows, -30 is 0-based row 18 (ch = 97 + 18 = 's').
+    assert(out[0] == (97 + 18) as byte && out[9 * 9] == (97 + (27 % 26)) as byte, "long-mid-chars")
+
+    // Middle slice with join: all 10 rows joined into one 80-byte line + '\n'.
+    let nmj = capture_text(pane, 0 - 30, 0 - 21, false, true, mut out, 65536)
+    assert(nmj == 81, "long-mid-join-len")
+    assert(out[0] == (97 + 18) as byte && out[80] == 10 as byte, "long-mid-join-byte")
+
+    // Cap enforcement returns -1 and empties out.
+    let ncap = capture_text(pane, 0 - 1000, 1, false, false, mut out, 100)
+    assert(ncap == 0 - 1 && out.len == 0, "long-cap-refused")
+
+    // 2. Colors, wide glyphs, combining marks, BCE trailing paint, and empty lines.
+    var rich = new(6, 2, 16384)
+    feed(mut rich, "\r\n\u{1b}[31;44maé\u{301}中文字\u{1b}[42m\u{1b}[K\r\n\r\n\u{1b}[0m1234567890abcdef".bytes())
+    let nr = capture_text(rich, 0 - 100, 1, true, false, mut out, 65536)
+    assert(nr > 0, "rich-escapes-len")
+    let s = str_from_utf8(out) else ""
+    assert(s.len == nr, "rich-utf8")
+    // Verify combining mark and wide chars survived across wrapped history rows.
+    let nr2 = capture_text(rich, 0 - 100, 1, false, true, mut out, 65536)
+    let s2 = str_from_utf8(out) else ""
+    assert(nr2 > 0 && s2 == "\naé\u{301}中文字\n\n1234567890abcdef\n", "rich-join-exact")
+}
+
+fn main() -> int {
+    let args = env.args()
+    if args.len == 1 && args[0] == "work" {
+        run_work()
+        return 0
+    }
+    check_long_line_output()
+    io.write_line("PASS capture-work-equivalence")
+    0
+}
