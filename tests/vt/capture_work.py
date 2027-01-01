@@ -34,6 +34,17 @@ def instrument(vt_dir):
     codec.write_text(text)
 
 
+def lose_second_mark(vt_dir):
+    """A fault the fixed texts do not hold: a cell's second combining mark is dropped."""
+    capture = vt_dir / 'capture.lu'
+    capture.write_text(replace_once(
+        capture.read_text(),
+        '                    else if view.scratch.cells[cell_at].mark2 == 0 { view.scratch.cells[cell_at].mark2 = cp as u32 }\n',
+        '',
+        'second mark',
+    ))
+
+
 def observations(output):
     counts = {}
     active = None
@@ -88,6 +99,18 @@ def main():
             if result.returncode or 'PASS capture-work-equivalence' not in result.stdout:
                 raise ValueError(f'equiv exited {result.returncode}: {result.stdout.strip()} {result.stderr.strip()}')
             print(result.stdout.strip())
+        with tempfile.TemporaryDirectory(prefix='capture-planted-', dir=out) as temp:
+            src = Path(temp) / 'src'
+            shutil.copytree(ROOT / 'src', src)
+            lose_second_mark(src / 'vt')
+            binary = Path(temp) / 'capture-planted'
+            subprocess.run([args.wolf, 'build', '--deny-warnings', str(src / 'vt/capture_work_rows.lu'),
+                            '-o', str(binary)], check=True, timeout=120)
+            result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
+            # DIFFERS is printed by the comparison, which runs only once the fixed texts have passed.
+            if result.returncode == 0 or not result.stdout.startswith('DIFFERS '):
+                raise ValueError(f'the comparison missed a lost mark: exit {result.returncode}: {result.stdout.strip()}')
+            print('PASS capture-comparison-sees-a-lost-mark')
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         print(f'FAIL capture-work: {error}')
         return 1
