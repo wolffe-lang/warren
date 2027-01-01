@@ -149,6 +149,7 @@ step history-extent-rows-build "$WOLF" build --deny-warnings src/vt/history_exte
 step history-extent-property "$root/target/native/history-extent-rows"
 step history-coordinate-work python3 -I tests/vt/history_coordinate_work.py "$WOLF"
 step scroll-work python3 -I tests/vt/scroll_rows.py scroll-work "$WOLF"
+step capture-work python3 -I tests/vt/capture_work.py "$WOLF"
 step scroll-rows-build "$WOLF" build --deny-warnings src/vt/scroll_rows.lu -o "$root/target/native/scroll-rows"
 step scroll-equivalence python3 -I tests/vt/scroll_rows.py scroll-equivalence "$root/target/native/scroll-rows" native
 step lupin-source stage_lupin_source
@@ -288,7 +289,7 @@ session_rows() (
     list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies
     reply-projection reply-memory-refused
     send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes
-    capture-cases capture-register capture-full-ring capture-over-cap
+    capture-cases capture-register capture-full-ring capture-wrapped-line capture-over-cap
     pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited split-starts-in-pane-cwd split-reported-missing
     split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline
     host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file
