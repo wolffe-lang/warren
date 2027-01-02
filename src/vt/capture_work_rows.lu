@@ -30,7 +30,7 @@ fn check_long_line_output() {
     var expected_joined = List[byte]()
     var i = 0
     while i < 50 {
-        let ch = (97 + (i % 26)) as byte
+        let ch = (97 + i % 26) as byte
         var k = 0
         while k < 8 {
             let b = [ch]
@@ -59,7 +59,7 @@ fn check_long_line_output() {
     let nm = capture_text(pane, 0 - 30, 0 - 21, false, false, mut out, 65536)
     assert(nm == 10 * 9, "long-mid-len")
     // With 48 history rows and 2 live rows, -30 is 0-based row 18 (ch = 97 + 18 = 's').
-    assert(out[0] == (97 + 18) as byte && out[9 * 9] == (97 + (27 % 26)) as byte, "long-mid-chars")
+    assert(out[0] == (97 + 18) as byte && out[9 * 9] == (97 + 27 % 26) as byte, "long-mid-chars")
 
     // Middle slice with join: all 10 rows joined into one 80-byte line + '\n'.
     let nmj = capture_text(pane, 0 - 30, 0 - 21, false, true, mut out, 65536)
@@ -72,7 +72,10 @@ fn check_long_line_output() {
 
     // 2. Colors, wide glyphs, combining marks, BCE trailing paint, and empty lines.
     var rich = new(6, 2, 16384)
-    feed(mut rich, "\r\n\u{1b}[31;44maé\u{301}中文字\u{1b}[42m\u{1b}[K\r\n\r\n\u{1b}[0m1234567890abcdef".bytes())
+    feed(
+        mut rich,
+        "\r\n\u{1b}[31;44maé\u{301}中文字\u{1b}[42m\u{1b}[K\r\n\r\n\u{1b}[0m1234567890abcdef".bytes(),
+    )
     let nr = capture_text(rich, 0 - 100, 1, true, false, mut out, 65536)
     assert(nr > 0, "rich-escapes-len")
     let s = str_from_utf8(out) else ""
@@ -84,7 +87,15 @@ fn check_long_line_output() {
 }
 
 // The same capture, a screenful of rows laid at a time from each line's start.
-fn capture_by_screens(pane: Vt, first: int, last: int, escapes: bool, join: bool, mut out: List[byte], cap: int) -> int {
+fn capture_by_screens(
+    pane: Vt,
+    first: int,
+    last: int,
+    escapes: bool,
+    join: bool,
+    mut out: List[byte],
+    cap: int,
+) -> int {
     (mut out).reset()
     let cols = pane.cols
     let rows = pane.rows
@@ -142,12 +153,30 @@ fn capture_by_screens(pane: Vt, first: int, last: int, escapes: bool, join: bool
                         blank_row(mut view.scratch, cols, row, 0 - 1)
                         row += 1
                     }
-                    let _laid = view_lay_line(mut view, pane.history, at, line_last, cols, c1, c2, true)
+                    let _laid = view_lay_line(
+                        mut view,
+                        pane.history,
+                        at,
+                        line_last,
+                        cols,
+                        c1,
+                        c2,
+                        true,
+                    )
                     row = 1
                     while row <= c2 - c1 + 1 {
                         let absolute = index + c1 + row - 2
-                        let wraps = view.scratch.wrapped[row - 1] || (c1 + row - 1 == n && into_live)
-                        capture_row(view.scratch, cols, row, escapes, join, join && wraps && absolute < b, mut pen, mut out)
+                        let wraps = view.scratch.wrapped[row - 1] || c1 + row - 1 == n && into_live
+                        capture_row(
+                            view.scratch,
+                            cols,
+                            row,
+                            escapes,
+                            join,
+                            join && wraps && absolute < b,
+                            mut pen,
+                            mut out,
+                        )
                         row += 1
                     }
                     if out.len > cap {
@@ -167,9 +196,27 @@ fn capture_by_screens(pane: Vt, first: int, last: int, escapes: bool, join: bool
     while absolute <= b {
         let row = absolute - held + 1
         if pane.active_alternate {
-            capture_row(pane.alternate, cols, row, escapes, join, join && pane.alternate.wrapped[row - 1] && absolute < b, mut pen, mut out)
+            capture_row(
+                pane.alternate,
+                cols,
+                row,
+                escapes,
+                join,
+                join && pane.alternate.wrapped[row - 1] && absolute < b,
+                mut pen,
+                mut out,
+            )
         } else {
-            capture_row(pane.primary, cols, row, escapes, join, join && pane.primary.wrapped[row - 1] && absolute < b, mut pen, mut out)
+            capture_row(
+                pane.primary,
+                cols,
+                row,
+                escapes,
+                join,
+                join && pane.primary.wrapped[row - 1] && absolute < b,
+                mut pen,
+                mut out,
+            )
         }
         if out.len > cap {
             (mut out).reset()
@@ -213,7 +260,9 @@ fn check_same_as_by_screens(from: int, count: int) {
             var pane = new(cols, rows, if draw(mut seed, 3) == 0 { 400 } else { 65536 })
             var step = 0
             while step < 30 { feed(mut pane, piece(mut seed, cols).bytes()); step += 1 }
-            if draw(mut seed, 3) == 0 { let _r = resize(mut pane, 1 + draw(mut seed, 12), 1 + draw(mut seed, 5)) }
+            if draw(mut seed, 3) == 0 {
+                let _r = resize(mut pane, 1 + draw(mut seed, 12), 1 + draw(mut seed, 5))
+            }
             var ask = 0
             while ask < 8 {
                 let first = draw(mut seed, 120) - 110
@@ -222,11 +271,23 @@ fn check_same_as_by_screens(from: int, count: int) {
                 var got = List[byte]()
                 var want = List[byte]()
                 let n = capture_text(pane, first, last, ask % 2 == 1, ask % 4 > 1, mut got, cap)
-                let m = capture_by_screens(pane, first, last, ask % 2 == 1, ask % 4 > 1, mut want, cap)
+                let m = capture_by_screens(
+                    pane,
+                    first,
+                    last,
+                    ask % 2 == 1,
+                    ask % 4 > 1,
+                    mut want,
+                    cap,
+                )
                 var same = n == m && got.len == want.len
                 var i = 0
                 while same && i < got.len { same = got[i] == want[i]; i += 1 }
-                if !same { io.write_line("DIFFERS trial={trial} ask={ask} {pane.cols}x{pane.rows} {first}..{last} cap={cap}: {n} and {m} bytes") }
+                if !same {
+                    io.write_line(
+                        "DIFFERS trial={trial} ask={ask} {pane.cols}x{pane.rows} {first}..{last} cap={cap}: {n} and {m} bytes",
+                    )
+                }
                 assert(same, "capture-same-as-by-screens")
                 ask += 1
             }
