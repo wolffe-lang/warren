@@ -1,0 +1,314 @@
+//! member: false
+//! What a capture of history reads, and what it writes.
+
+use std.env
+use std.io
+
+fn run_work() {
+    var pane = new(80, 4, 65536)
+    let chunk = "abcdefghij".repeat(8).bytes()
+    var i = 0
+    while i < 240 {
+        feed(mut pane, chunk)
+        i += 1
+    }
+    var out = List[byte]()
+    io.write_line("BEGIN long-line-plain")
+    let n1 = capture_text(pane, 0 - 1000, 3, false, false, mut out, 1048576)
+    assert(n1 > 0 && out.len == n1, "work-plain-len")
+    io.write_line("END-CASE long-line-plain")
+
+    io.write_line("BEGIN long-line-escapes-join")
+    let n2 = capture_text(pane, 0 - 1000, 3, true, true, mut out, 1048576)
+    assert(n2 > 0 && out.len == n2, "work-ej-len")
+    io.write_line("END-CASE long-line-escapes-join")
+}
+
+fn check_long_line_output() {
+    // 1. A wrapped line that goes on into the live screen.
+    var pane = new(8, 2, 16384)
+    var expected_joined = List[byte]()
+    var i = 0
+    while i < 50 {
+        let ch = (97 + i % 26) as byte
+        var k = 0
+        while k < 8 {
+            let b = [ch]
+            feed(mut pane, b)
+            (mut expected_joined).push(ch)
+            k += 1
+        }
+        i += 1
+    }
+    var out = List[byte]()
+    let nj = capture_text(pane, 0 - 1000, 1, false, true, mut out, 65536)
+    assert(nj == expected_joined.len + 1, "long-join-len")
+    var j = 0
+    while j < expected_joined.len {
+        assert(out[j] == expected_joined[j], "long-join-byte")
+        j += 1
+    }
+    assert(out[expected_joined.len] == 10 as byte, "long-join-nl")
+
+    // Without join: 50 rows of 8 chars + '\n' each = 450 bytes.
+    let np = capture_text(pane, 0 - 1000, 1, false, false, mut out, 65536)
+    assert(np == 50 * 9, "long-plain-len")
+    assert(out[0] == 97 as byte && out[8] == 10 as byte && out[9] == 98 as byte, "long-plain-rows")
+
+    // Middle slice of the single wrapped line (rows -30..-21 = 10 rows).
+    let nm = capture_text(pane, 0 - 30, 0 - 21, false, false, mut out, 65536)
+    assert(nm == 10 * 9, "long-mid-len")
+    // With 48 history rows and 2 live rows, -30 is 0-based row 18 (ch = 97 + 18 = 's').
+    assert(out[0] == (97 + 18) as byte && out[9 * 9] == (97 + 27 % 26) as byte, "long-mid-chars")
+
+    // Middle slice with join: all 10 rows joined into one 80-byte line + '\n'.
+    let nmj = capture_text(pane, 0 - 30, 0 - 21, false, true, mut out, 65536)
+    assert(nmj == 81, "long-mid-join-len")
+    assert(out[0] == (97 + 18) as byte && out[80] == 10 as byte, "long-mid-join-byte")
+
+    // Cap enforcement returns -1 and empties out.
+    let ncap = capture_text(pane, 0 - 1000, 1, false, false, mut out, 100)
+    assert(ncap == 0 - 1 && out.len == 0, "long-cap-refused")
+
+    // 2. Colors, wide glyphs, combining marks, BCE trailing paint, and empty lines.
+    var rich = new(6, 2, 16384)
+    feed(
+        mut rich,
+        "\r\n\u{1b}[31;44maé\u{301}中文字\u{1b}[42m\u{1b}[K\r\n\r\n\u{1b}[0m1234567890abcdef".bytes(),
+    )
+    let nr = capture_text(rich, 0 - 100, 1, true, false, mut out, 65536)
+    assert(nr > 0, "rich-escapes-len")
+    let s = str_from_utf8(out) else ""
+    assert(s.len == nr, "rich-utf8")
+    // Verify combining mark and wide chars survived across wrapped history rows.
+    let nr2 = capture_text(rich, 0 - 100, 1, false, true, mut out, 65536)
+    let s2 = str_from_utf8(out) else ""
+    assert(nr2 > 0 && s2 == "\naé\u{301}中文字\n\n1234567890abcdef\n", "rich-join-exact")
+}
+
+// The same capture, a screenful of rows laid at a time from each line's start.
+fn capture_by_screens(
+    pane: Vt,
+    first: int,
+    last: int,
+    escapes: bool,
+    join: bool,
+    mut out: List[byte],
+    cap: int,
+) -> int {
+    (mut out).reset()
+    let cols = pane.cols
+    let rows = pane.rows
+    var view = new_view()
+    reserve_view(mut view, cols, rows)
+    let with_history = !pane.active_alternate && pane.history.records > 0 && pane.history.cap > 0
+    // How many rows history holds at this width.
+    var held = 0
+    if with_history {
+        var at = pane.history.head
+        var k = 0
+        while k < pane.history.records {
+            let line_last = capture_line_last(pane.history, at, pane.history.records - k)
+            held += view_lay_line(mut view, pane.history, at, line_last, cols, 1, 1, false)
+            k += capture_line_records(pane.history, at, line_last)
+            at = (line_last + history_get_word(pane.history, line_last, 0, 4)) % pane.history.cap
+        }
+    }
+    let total = held + rows
+    var a = held + first
+    var b = held + last
+    if a < 0 { a = 0 }
+    if a > total - 1 { a = total - 1 }
+    if b < 0 { b = 0 }
+    if b > total - 1 { b = total - 1 }
+    if b < a {
+        let t = a
+        a = b
+        b = t
+    }
+    var pen = CapturePen { flags: 0, fg: 0 - 1, bg: 0 - 1 }
+    // History's rows among a..b, a logical line at a time.
+    if with_history && a < held {
+        var at = pane.history.head
+        var k = 0
+        var index = 0
+        while k < pane.history.records && index <= b {
+            let line_last = capture_line_last(pane.history, at, pane.history.records - k)
+            let id = history_get_word(pane.history, at, 8, 8)
+            let n = view_lay_line(mut view, pane.history, at, line_last, cols, 1, 1, false)
+            k += capture_line_records(pane.history, at, line_last)
+            if index + n - 1 >= a {
+                var r1 = a - index + 1
+                if r1 < 1 { r1 = 1 }
+                var r2 = b - index + 1
+                if r2 > n { r2 = n }
+                // The newest line may go on into the live screen's first row.
+                let into_live = k == pane.history.records && pane.primary.line_ids[0] == id
+                var c1 = r1
+                while c1 <= r2 {
+                    var c2 = c1 + rows - 1
+                    if c2 > r2 { c2 = r2 }
+                    var row = 1
+                    while row <= c2 - c1 + 1 {
+                        blank_row(mut view.scratch, cols, row, 0 - 1)
+                        row += 1
+                    }
+                    let _laid = view_lay_line(
+                        mut view,
+                        pane.history,
+                        at,
+                        line_last,
+                        cols,
+                        c1,
+                        c2,
+                        true,
+                    )
+                    row = 1
+                    while row <= c2 - c1 + 1 {
+                        let absolute = index + c1 + row - 2
+                        let wraps = view.scratch.wrapped[row - 1] || c1 + row - 1 == n && into_live
+                        capture_row(
+                            view.scratch,
+                            cols,
+                            row,
+                            escapes,
+                            join,
+                            join && wraps && absolute < b,
+                            mut pen,
+                            mut out,
+                        )
+                        row += 1
+                    }
+                    if out.len > cap {
+                        (mut out).reset()
+                        return 0 - 1
+                    }
+                    c1 = c2 + 1
+                }
+            }
+            index += n
+            at = (line_last + history_get_word(pane.history, line_last, 0, 4)) % pane.history.cap
+        }
+    }
+    // The live rows among a..b.
+    var absolute = a
+    if absolute < held { absolute = held }
+    while absolute <= b {
+        let row = absolute - held + 1
+        if pane.active_alternate {
+            capture_row(
+                pane.alternate,
+                cols,
+                row,
+                escapes,
+                join,
+                join && pane.alternate.wrapped[row - 1] && absolute < b,
+                mut pen,
+                mut out,
+            )
+        } else {
+            capture_row(
+                pane.primary,
+                cols,
+                row,
+                escapes,
+                join,
+                join && pane.primary.wrapped[row - 1] && absolute < b,
+                mut pen,
+                mut out,
+            )
+        }
+        if out.len > cap {
+            (mut out).reset()
+            return 0 - 1
+        }
+        absolute += 1
+    }
+    out.len
+}
+
+fn draw(mut seed: List[int], n: int) -> int {
+    seed[0] = (seed[0] * 1103515245 + 12345) % 2147483648
+    seed[0] / 4096 % n
+}
+
+fn piece(mut seed: List[int], cols: int) -> str {
+    let e = "\u{1b}["
+    let k = draw(mut seed, 14)
+    let n = 1 + draw(mut seed, cols * 4)
+    if k < 4 { return "abcdefg hij ".repeat(1 + n / 8) }
+    if k == 4 { return "中" }
+    if k == 5 { return "a\u{301}\u{302}\u{303}" }
+    if k == 6 { return "\u{301}" }
+    if k == 7 { return "{e}3{n % 8};4{n % 7}m" }
+    if k == 8 { return "{e}{n % 10}m" }
+    if k == 9 { return "{e}K" }
+    if k == 10 { return "\t " }
+    if k == 11 { return "中文字".repeat(1 + n / 4) }
+    "\r\n"
+}
+
+// Seeded panes, ranges, flags and bounds: every answer and every byte equals
+// the capture laid a screenful at a time.
+fn check_same_as_by_screens(from: int, count: int) {
+    var trial = from
+    while trial < from + count {
+        region turn(cap: 268435456) {
+            var seed: List[int] = [trial * 7919 + 104729]
+            let cols = 1 + draw(mut seed, 12)
+            let rows = 1 + draw(mut seed, 5)
+            var pane = new(cols, rows, if draw(mut seed, 3) == 0 { 400 } else { 65536 })
+            var step = 0
+            while step < 30 { feed(mut pane, piece(mut seed, cols).bytes()); step += 1 }
+            if draw(mut seed, 3) == 0 {
+                let _r = resize(mut pane, 1 + draw(mut seed, 12), 1 + draw(mut seed, 5))
+            }
+            var ask = 0
+            while ask < 8 {
+                let first = draw(mut seed, 120) - 110
+                let last = draw(mut seed, 120) - 110
+                let cap = if draw(mut seed, 4) == 0 { draw(mut seed, 300) } else { 1048576 }
+                var got = List[byte]()
+                var want = List[byte]()
+                let n = capture_text(pane, first, last, ask % 2 == 1, ask % 4 > 1, mut got, cap)
+                let m = capture_by_screens(
+                    pane,
+                    first,
+                    last,
+                    ask % 2 == 1,
+                    ask % 4 > 1,
+                    mut want,
+                    cap,
+                )
+                var same = n == m && got.len == want.len
+                var i = 0
+                while same && i < got.len { same = got[i] == want[i]; i += 1 }
+                if !same {
+                    io.write_line(
+                        "DIFFERS trial={trial} ask={ask} {pane.cols}x{pane.rows} {first}..{last} cap={cap}: {n} and {m} bytes",
+                    )
+                }
+                assert(same, "capture-same-as-by-screens")
+                ask += 1
+            }
+        }
+        trial += 1
+    }
+    io.write_line("PASS capture-same-as-by-screens panes={count}")
+}
+
+fn main() -> int {
+    let args = env.args()
+    if args.len == 1 && args[0] == "work" {
+        run_work()
+        return 0
+    }
+    if args.len == 2 && args[0] == "compare" {
+        check_same_as_by_screens(1000, args[1].to_int() else 0)
+        return 0
+    }
+    check_long_line_output()
+    check_same_as_by_screens(0, 300)
+    io.write_line("PASS capture-work-equivalence")
+    0
+}
