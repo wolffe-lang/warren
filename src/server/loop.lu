@@ -2642,6 +2642,27 @@ fn command_field(body: List[byte], which: int) -> str {
 /// A pane's working directory and where it was learnt.
 struct PaneDir { path: str, source: str }
 
+// The directory /proc names for `pid`, or "" where there is none.
+fn proc_dir(pid: int) -> str {
+    let link = fs.read_link("/proc/{pid}/cwd") else List[byte]()
+    let named = str_from_utf8(link) else ""
+    if named.starts_with("/") && is_directory(named) { return named }
+    ""
+}
+
+// Whether `pid` runs its pane's program yet. A pane's child is a copy of this
+// server, in this server's directory, until it becomes the program: the same
+// file with the same arguments. (A pane may run warren: then only the file
+// is the same.)
+fn program_began(pid: int) -> bool {
+    let file = fs.read_link("/proc/{pid}/exe") else { return false }
+    let own = fs.read_link("/proc/self/exe") else { return true }
+    if (str_from_utf8(file) else "?") != (str_from_utf8(own) else "") { return true }
+    let words = fs.read_bytes("/proc/{pid}/cmdline") else { return false }
+    let mine = fs.read_bytes("/proc/self/cmdline") else { return true }
+    words.len > 0 && (str_from_utf8(words) else "?") != (str_from_utf8(mine) else "")
+}
+
 // A pane's working directory: the directory its program last reported by
 // OSC 7 (`osc7`), else the one /proc names for its live program (`proc`,
 // where the host has it), else the directory its program started in
@@ -2651,12 +2672,14 @@ struct PaneDir { path: str, source: str }
 fn pane_dir(s: Server, k: int) -> PaneDir {
     let reported = vt.reported_dir(s.panes[k].screen)
     if reported.len > 0 && is_directory(reported) { return PaneDir { path: reported, source: "osc7" } }
-    if s.panes[k].child_live && s.panes[k].pid > 0 {
-        let link = fs.read_link("/proc/{s.panes[k].pid}/cwd") else List[byte]()
-        let named = str_from_utf8(link) else ""
-        if named.starts_with("/") && is_directory(named) { return PaneDir { path: named, source: "proc" } }
-    }
     let started = str_from_utf8(s.panes[k].start_dir) else ""
+    if s.panes[k].child_live && s.panes[k].pid > 0 {
+        var named = proc_dir(s.panes[k].pid)
+        // Any other directory is the program's only once there is one: until
+        // then it is this server's. Read again, for it may have begun since.
+        if named.len > 0 && named != started { named = if program_began(s.panes[k].pid) { proc_dir(s.panes[k].pid) } else { "" } }
+        if named.len > 0 { return PaneDir { path: named, source: "proc" } }
+    }
     if started.len > 0 && is_directory(started) { return PaneDir { path: started, source: "start" } }
     PaneDir { path: cwd_of(s.sessions[s.panes[k].session]), source: "start" }
 }
