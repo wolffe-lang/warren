@@ -2204,6 +2204,91 @@ fn row_pane_cwd_from_osc7(mut r: Rig) -> str {
     w
 }
 
+// A `:` line, as the frames of its keys.
+fn put_line(mut out: List[byte], version: int, line: str) {
+    var keys = [32, 58]
+    for b in line.bytes() { (mut keys).push(b as int) }
+    (mut keys).push(13)
+    var i = 0
+    while i < keys.len {
+        var b = List[byte]()
+        proto.put(mut b, if i == 0 { 4 } else { 0 }, 1)
+        proto.put(mut b, if keys[i] == 13 { 1 } else { 0 }, 1)
+        proto.put(mut b, if keys[i] == 13 { 13 } else { keys[i] }, 4)
+        let f = proto.encode_in(version, 2, 0, b)
+        for x in f.bytes { (mut out).push(x) }
+        i += 1
+    }
+}
+
+// Two splits and a layout save arrive in one write, so the second split and
+// the save meet a pane whose program has not begun. Both must use the
+// directory that pane was told to start in, never the server's. Thirty
+// rounds; on one processor the program cannot have begun in any of them.
+fn row_pane_dir_before_program(mut r: Rig) -> str {
+    let dir = layout_home(r)
+    let away = beside(r, "away")
+    fs.create_dir_all(away) else |e| { return "mkdir: {e}" }
+    let want = resolved(away)
+    let why = start_server(mut r, "/bin/sh")
+    if why.len > 0 { return why }
+    var a = client.dial(socket(r)) else |e| { return "dial-{e}" }
+    let _h = client.send(a, 1, client.hello_payload(1, 80, 40, "work", 1, want, env_names(), env_values()))
+    if !client.until_text(mut a, "$", 5000) { return "no prompt: " + client.screen_text(a) }
+    let here = resolved(env.cwd() else "/")
+    var splits = 0
+    var saves = 0
+    var seen = ""
+    var round = 0
+    while round < 30 {
+        var keys = List[byte]()
+        put_line(mut keys, a.version, "split-down")
+        put_line(mut keys, a.version, "split-down")
+        put_line(mut keys, a.version, "layout save at{round}")
+        if !client.send_raw(a, keys) { return "the keys were not sent" }
+        let file = "{dir}/at{round}.toml"
+        if !until_file(file, 5000) { return "no layout was saved: " + client.screen_text(a) }
+        time.sleep(time.millis(100))
+        let text = fs.read_text(file) else |e| { return "the layout file: {e}" }
+        if text.contains("\"{here}\"") { saves += 1 }
+        let l = listed(r)
+        if l.status != 0 { return l.err }
+        let second = listed_cwd(l.out, "p{2 * round + 3}").split("|")[0]
+        if second.len == 0 { return "the second split was not made: " + client.screen_text(a) }
+        if second != want { splits += 1; seen = second }
+        for id in [2 * round + 2, 2 * round + 3] {
+            let c = ask(r, "close-pane -t p{id}", "")
+            if c.status != 0 { return "close-pane: {c.status} '{c.err.trim()}'" }
+        }
+        round += 1
+    }
+    client.hang_up(mut a)
+    print("MEASURE pane-dir-before-program rounds={round} splits-elsewhere={splits} saves-elsewhere={saves}")
+    if splits > 0 { return "{splits} of {round} splits started in {seen}, not {want}" }
+    if saves > 0 { return "{saves} of {round} saved layouts name {here}" }
+    ""
+}
+
+// Linux: a program that is warren itself is believed like any other once it
+// has begun, though its file is the server's own.
+fn row_pane_cwd_from_proc_warren(mut r: Rig) -> str {
+    let moved = beside(r, "moved")
+    fs.create_dir_all(moved) else |e| { return "mkdir: {e}" }
+    let here = env.cwd() else "/"
+    let warren = resolved(r.warren)
+    let script = beside(r, "move.sh")
+    fs.write_text(script, "WARREN_RUNTIME_DIR='{here}/{r.dir}'; export WARREN_RUNTIME_DIR; cd '{moved}' || exit 1; exec '{warren}' subscribe bell\n") else |e| { return "the script: {e}" }
+    let why = start_server(mut r, "/bin/sh " + script)
+    if why.len > 0 { return why }
+    var a = attach(r, 80, 24, "work", 1) else |e| { return "dial-{e}" }
+    let w = until_cwd(r, "p1", resolved(moved) + "|proc")
+    time.sleep(time.millis(300))
+    let still = until_cwd(r, "p1", resolved(moved) + "|proc")
+    client.hang_up(mut a)
+    if w.len > 0 { return w }
+    still
+}
+
 // Linux: a shell that moves without a report is listed where /proc says it
 // is, learnt from `proc`.
 fn row_pane_cwd_from_proc(mut r: Rig) -> str {
@@ -6863,6 +6948,8 @@ fn run_row(warren: str, name: str) -> str {
     else if name == "split-in-dir" { why = row_split_in_dir(mut r) }
     else if name == "pane-cwd-from-osc7" { why = row_pane_cwd_from_osc7(mut r) }
     else if name == "pane-cwd-from-proc" { why = row_pane_cwd_from_proc(mut r) }
+    else if name == "pane-cwd-from-proc-warren" { why = row_pane_cwd_from_proc_warren(mut r) }
+    else if name == "pane-dir-before-program" { why = row_pane_dir_before_program(mut r) }
     else if name == "pane-cwd-start" { why = row_pane_cwd_start(mut r) }
     else if name == "pane-cwd-not-inherited" { why = row_pane_cwd_not_inherited(mut r) }
     else if name == "pane-title-not-inherited" { why = row_pane_title_not_inherited(mut r) }
@@ -6961,7 +7048,7 @@ fn run_row(warren: str, name: str) -> str {
 
 fn all_rows() -> List[str] {
     var x = List[str]()
-    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes subscribe-ends subscribe-ready-then-get get-fields titlebar-example".split(" ") {
+    for n in "echo split-every-byte bad-first-frame refusals hello-timeout stale-and-future-ack fragment-interleave two-sizes never-ack-beside-active detach-reattach ctrl-c-is-a-byte inherited-ignore-reset session-end last-output late-child-reaped command start-lock max-pending max-sessions max-connections memory-budget resize-crossing-image too-slow last-output-after-ack close-causes prompt-frame prompt-frame-minute verb-split-target verb-refused-target verb-inside-pane list-json ids-never-reused kill-session-ends rename-session detach-from-shell split-in-dir split-runs-command split-prints-new-id create-refusals-change-nothing command-exits-at-once title-flood-survives title-on-focus list-json-over-queue reply-slow-reader reply-reader-over reply-reader-under reply-fast-reader two-large-replies reply-projection reply-memory-refused send-keys-bytes send-keys-refusals send-keys-skips-bindings send-keys-all-or-nothing capture-screen capture-escapes capture-cases capture-register capture-full-ring capture-over-cap pane-cwd-from-osc7 pane-cwd-start pane-cwd-not-inherited pane-title-not-inherited pane-start-dir-kept saved-on-change saved-once-a-second saved-at-stop saved-follows-rename saved-removed-at-end stop-writes-in-bound saved-off restore-after-kill-server restore-keeps-cwd restore-commands-not-run restore-off restore-refused-kept restore-printed restore-discard restore-after-kill layout-load-saved-file new-a-existing new-a-ignores-c-l new-a-at-once split-starts-in-pane-cwd split-reported-missing split-reported-file host-name-this-host host-name-stand-in host-name-stand-in-observed host-name-setup-deadline host-name-timeout-fallback host-name-stand-in-fails runtime-dir-run-user layout-save-writes-file layout-load-adds-tabs layout-refused-changes-nothing layout-program-missing layout-too-many-panes layout-too-small layout-unknown-name layout-relative-cwd layout-path-save-load layout-save-bound new-l-makes-session layout-save-load-round-trip pane-dir-before-program list-json-floats-schema-3 float-verbs-socket layout-save-floats saved-session-floats layout-load-float-too-big pane-environment credentials-unread-attach credentials-unread-command watch-welcome watch-commands watch-subscribe-refusals watch-cap watch-initial watch-pane-lifecycle watch-kinds watch-titles-coalesce watcher-projection watch-reused-slot watch-bells-counted watcher-flood-echo subscribe-lines subscribe-json subscribe-escapes subscribe-ends subscribe-ready-then-get get-fields titlebar-example".split(" ") {
         (mut x).push(n)
     }
     x
