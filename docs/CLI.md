@@ -438,7 +438,7 @@ the schema 2 listing of the same state.
 - `cwd` is the pane's working directory, and `cwd_source` where it was learnt.
   `osc7` means the directory the pane's program last reported with OSC 7
   ([TERM](TERM.md)). `proc` means the directory `/proc` names for its program,
-  on Linux, while the program runs. `start` means the directory its program
+  on Linux, from the moment the program has begun until it ends. `start` means the directory its program
   started in (`-c DIR`, a layout file leaf's `cwd`, or the directory of the
   pane it was split from), or its session's start directory once that one is
   gone, used when neither of the others is available. A reported or read
